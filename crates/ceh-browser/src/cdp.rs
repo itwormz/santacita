@@ -686,11 +686,10 @@ impl CdpWire {
     fn perform_actions(&mut self, params: &Value, window: Duration, overall: Instant, pressed: &mut bool) -> Result<Value, ProtocolError> {
         let mut modifiers: u8 = 0;
         let mut centres: HashMap<String, (f64, f64)> = HashMap::new();
+        // The element the cursor last moved to and the offset from its centre: the press goes there.
+        let mut target: Option<(String, (f64, f64))> = None;
         for source in params["actions"].as_array().into_iter().flatten() {
-            let actions = source["actions"].as_array().map(Vec::as_slice).unwrap_or_default();
-            // The last move onto an element is the one the button goes down at.
-            let final_move = actions.iter().rposition(|a| a["type"] == "pointerMove" && a["origin"]["element"]["sharedId"].is_string());
-            for (index, action) in actions.iter().enumerate() {
+            for action in source["actions"].as_array().into_iter().flatten() {
                 let duration = Duration::from_millis(action["duration"].as_u64().unwrap_or(0).min(10_000));
                 let deadline = (Instant::now() + duration + window).min(overall);
                 match action["type"].as_str().unwrap_or("") {
@@ -698,16 +697,11 @@ impl CdpWire {
                     "pointerMove" => {
                         let (dx, dy) = (action["x"].as_f64().unwrap_or(0.0), action["y"].as_f64().unwrap_or(0.0));
                         // One read for the moves on the way (each read is a round trip, a slow browser makes many
-                        // of them a slow click); the final move reads again, so an element that a hover or a layout
-                        // change moved meanwhile is pressed where it is now. A failed second read keeps the first.
+                        // of them a slow click); the press reads the element again (see below).
+                        target = action["origin"]["element"]["sharedId"].as_str().map(|shared| (shared.to_owned(), (dx, dy)));
                         let base = match action["origin"]["element"]["sharedId"].as_str() {
                             Some(shared) => match centres.get(shared).copied() {
-                                Some(centre) if Some(index) != final_move => centre,
-                                Some(centre) => {
-                                    let fresh = self.center(shared, deadline).unwrap_or(centre);
-                                    centres.insert(shared.to_owned(), fresh);
-                                    fresh
-                                }
+                                Some(centre) => centre,
                                 None => {
                                     let centre = self.center(shared, deadline)?;
                                     centres.insert(shared.to_owned(), centre);
@@ -730,6 +724,17 @@ impl CdpWire {
                     }
                     "pointerDown" | "pointerUp" => {
                         let down = action["type"] == "pointerDown";
+                        // A hover or a layout change during the gesture may have moved the element: right before the
+                        // button goes down its place is read again and the cursor follows it. When it cannot be read,
+                        // nothing is pressed and the click can be tried again.
+                        if down && let Some((shared, (dx, dy))) = &target {
+                            let centre = self.center(shared, deadline).map_err(|_| ProtocolError::NotPerformed)?;
+                            let (x, y) = (centre.0 + dx, centre.1 + dy);
+                            if (x - self.pointer.0).abs() > 0.5 || (y - self.pointer.1).abs() > 0.5 {
+                                self.page("Input.dispatchMouseEvent", json!({"type":"mouseMoved","x":x,"y":y,"modifiers":modifiers}), deadline)?;
+                                self.pointer = (x, y);
+                            }
+                        }
                         let (x, y) = self.pointer;
                         *pressed = true;
                         self.page(
