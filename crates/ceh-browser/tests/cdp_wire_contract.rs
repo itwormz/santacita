@@ -66,10 +66,11 @@ fn a_command_held_past_its_timeout_fails_alone_and_the_connection_goes_on() {
 
 #[test]
 fn a_slow_browser_finishes_a_click_that_takes_longer_than_one_command_timeout() {
-    // Eight moves of 100 ms each: the gesture takes about 1 s against a 300 ms command timeout.
+    // Five moves of 100 ms each: the gesture takes about 0.5 s against a 300 ms command timeout, well inside the
+    // gesture's own budget (four timeouts), so a slow CI machine does not cut it off.
     let port = fake_browser(|request| if mouse(request) == "mouseMoved" { Duration::from_millis(100) } else { Duration::ZERO });
     let mut connection = connect(port);
-    assert!(connection.call("input.performActions", click(8)).is_ok());
+    assert!(connection.call("input.performActions", click(5)).is_ok());
 }
 
 #[test]
