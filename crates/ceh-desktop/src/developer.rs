@@ -216,8 +216,14 @@ fn private_folder(path: &Path) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The recording switch is one for the whole process: tests that turn it or read it run one at a time.
+    static LEARNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn learning_lock() -> std::sync::MutexGuard<'static, ()> {
+        LEARNING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     #[test]
     fn the_recording_is_turned_on_into_the_app_folder_and_off_again() {
+        let _learning = learning_lock();
         let root = tempfile::tempdir().unwrap();
         let on = set_learning(root.path(), true).unwrap().unwrap();
         assert_eq!(on, learning_root(root.path()));
@@ -238,6 +244,7 @@ mod tests {
     }
     #[test]
     fn only_the_known_folders_are_opened() {
+        let _learning = learning_lock();
         let root = tempfile::tempdir().unwrap();
         for name in ["data", "diagnostics", "reports", "learning"] {
             assert!(folder(root.path(), name).unwrap().starts_with(root.path()), "{name}");
