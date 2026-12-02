@@ -112,7 +112,7 @@ pub fn run_scenario(scenario: &Value) -> Result<(), String> {
                 None
             }
             "set_last_office_result" => {
-                budget.episode_offices.last_mut().unwrap().result = Some(step["result"].as_str().unwrap().to_owned());
+                budget.record_office_result(step["result"].as_str().unwrap().to_owned());
                 None
             }
             "next_submission" => {

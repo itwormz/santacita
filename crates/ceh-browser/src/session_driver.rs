@@ -58,7 +58,7 @@ impl NativeStep {
         {
             return None;
         }
-        let script = include_str!("diagnostic_snapshot.js");
+        let script = include_str!("observation/diagnostic_snapshot.js");
         let value = connection.call_before("script.callFunction", serde_json::json!({
             "target": {"realm": self.update.observation.document.as_str()},
             "functionDeclaration": script,
@@ -108,6 +108,7 @@ impl NativeStep {
     pub fn block_marker(&self) -> Option<&'static str> {
         self.page.page.snapshot.frames.first().and_then(|frame| ceh_core::recognition::block_marker(&frame.text))
     }
+
     pub fn update(&self) -> &DriverUpdate {
         &self.update
     }
@@ -303,36 +304,8 @@ impl SessionDriver {
     pub fn apply_recovery_carry(&mut self, carry: ceh_core::flow::RecoveryCarry) {
         self.flow.apply_carry(carry);
     }
-    /// A few small cursor movements while the page is only being waited on. Does nothing (and sends nothing)
-    /// unless the app drives the page and the pointer position is known. Returns the wait until the next ones.
     pub fn idle_motion(&mut self, connection: &mut BidiConnection, context: &str, seed: u64) -> Option<u64> {
-        let position = connection.cursor();
-        if !ceh_core::input::idle_motion_allowed(self.flow.control().mode(), position.is_some()) {
-            return None;
-        }
-        let motion = ceh_core::input::idle_motion(seed);
-        let position = position?;
-        // The page's size is read first: a move outside it is rejected, and a rejected batch would leave the
-        // tracked position behind the real pointer.
-        let viewport = connection
-            .call("script.evaluate", serde_json::json!({"expression":"[innerWidth,innerHeight].join(',')","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}))
-            .ok()
-            .and_then(|result| result["result"]["value"].as_str().and_then(|text| text.split_once(',').map(|(w, h)| (w.parse::<f64>().ok(), h.parse::<f64>().ok()))))
-            .and_then(|(w, h)| w.zip(h));
-        let Some(viewport) = viewport else { return Some(motion.next_in_ms) };
-        let (moves, end) = ceh_core::input::clamp_idle_moves(position, &motion.moves, viewport);
-        if moves.is_empty() {
-            return Some(motion.next_in_ms);
-        }
-        let actions: Vec<serde_json::Value> = moves
-            .iter()
-            .map(|step| serde_json::json!({"type":"pointerMove","duration":step.ms,"x":step.x,"y":step.y,"origin":"pointer"}))
-            .collect();
-        let params = serde_json::json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":actions}]});
-        // A failed batch may have moved the pointer part of the way: forget where it is rather than guess.
-        let sent = connection.call("input.performActions", params).is_ok();
-        connection.set_cursor(sent.then_some(end));
-        Some(motion.next_in_ms)
+        connection.idle_motion(self.flow.control().mode(), context, seed)
     }
     pub fn request_fresh_pass(&mut self) {
         self.fresh_pass_requested = true;
@@ -352,11 +325,14 @@ impl SessionDriver {
             ControlMode::Manual => return Err(BrowserError::ManualOwnership),
             ControlMode::Automatic => {}
         }
-        self.observer
-            .set_actions(self.last, self.pending.as_ref().map(|p| p.1));
         let page = self
             .observer
-            .observe(connection, &self.profile.fill_mode)
+            .observe_with_actions(
+                connection,
+                &self.profile.fill_mode,
+                self.last,
+                self.pending.as_ref().map(|p| p.1),
+            )
             .map_err(|_| BrowserError::NoObservation)?;
         if self
             .pending

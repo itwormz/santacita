@@ -1,5 +1,7 @@
 {
   "en": {
+    "Ожидается выбор офиса.": "Waiting for office selection.",
+    "Запись оформляется вручную.": "Booking is completed manually.",
     "Перепроверять наличие сит": "Recheck availability",
     "Когда плашка «Сит нет» исчезнет, начнётся новый проход. Запрос уйдёт, если плашка больше не появится.": "When the no-appointments banner disappears, start a new pass. Send the request if the banner stays absent.",
     "Ориентир на день для распределения запросов. После его исчерпания действует минимальная пауза.": "Daily target for spacing requests. Once reached, the minimum pause applies.",
@@ -831,6 +833,7 @@
     "Очередь уведомлений заполнена": "Notification queue is full",
     "Уведомление доставлено не всем получателям": "Notification was not delivered to all recipients",
     "Слишком большая конфигурация уведомлений": "Notification configuration is too large",
+    "Поиск запущен": "Search started",
     "Все важные события": "All important events",
     "Настроить": "Customize",
     "Только когда требуется участие или поиск остановлен.": "Only when attention is needed or the search stops.",
@@ -1170,6 +1173,8 @@
     "Сайт недоступен": "Site unavailable"
   },
   "es": {
+    "Ожидается выбор офиса.": "Pendiente de elegir oficina.",
+    "Запись оформляется вручную.": "La cita se formaliza manualmente.",
     "Перепроверять наличие сит": "Volver a comprobar citas",
     "Когда плашка «Сит нет» исчезнет, начнётся новый проход. Запрос уйдёт, если плашка больше не появится.": "Al desaparecer el aviso, se inicia otra ronda. La solicitud se envía si el aviso no vuelve.",
     "Ориентир на день для распределения запросов. После его исчерпания действует минимальная пауза.": "Objetivo diario para espaciar solicitudes. Al alcanzarlo, se aplica la pausa mínima.",
@@ -2001,6 +2006,7 @@
     "Очередь уведомлений заполнена": "La cola de notificaciones está llena",
     "Уведомление доставлено не всем получателям": "La notificación no se entregó a todos los destinatarios",
     "Слишком большая конфигурация уведомлений": "La configuración de notificaciones es demasiado grande",
+    "Поиск запущен": "Búsqueda iniciada",
     "Все важные события": "Todos los eventos importantes",
     "Настроить": "Personalizar",
     "Только когда требуется участие или поиск остановлен.": "Solo cuando se requiere intervención o la búsqueda se detiene.",

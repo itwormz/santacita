@@ -3,7 +3,7 @@
 use super::{Client, Result};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     time::{Duration, Instant},
 };
 pub(super) const ORIGIN: &str = "https://icp.administracionelectronica.gob.es";
@@ -27,7 +27,7 @@ pub(super) struct Fixture {
     responded: HashSet<String>,
     pub(super) posts: usize,
     pub(super) entry: usize,
-    pub(super) routes: Vec<(&'static str, &'static str, String)>,
+    routes: HashMap<&'static str, HashMap<String, String>>,
 }
 impl Fixture {
     pub(super) fn new(
@@ -39,13 +39,23 @@ impl Fixture {
             "network.addIntercept",
             json!({"phases":["beforeRequestSent"],"contexts":[context]}),
         )?;
-        Ok(Self {
-            cursor: client.events.len(),
+        let mut fixture = Self {
+            cursor: client.event_count(),
             responded: HashSet::new(),
             posts: 0,
             entry: 0,
-            routes,
-        })
+            routes: HashMap::new(),
+        };
+        fixture.serve(routes);
+        Ok(fixture)
+    }
+
+    /// Install the next scenario's responses. Unlisted requests remain blocked.
+    pub(super) fn serve(&mut self, routes: Vec<(&'static str, &'static str, String)>) {
+        self.routes.clear();
+        for (method, path, body) in routes {
+            self.routes.entry(method).or_default().entry(fixture_url(path)).or_insert(body);
+        }
     }
     pub(super) fn navigate(
         &mut self,
@@ -58,8 +68,8 @@ impl Fixture {
     }
     pub(super) fn pump(&mut self, client: &mut Client) -> Result<()> {
         client.call("session.status", json!({}))?;
-        let events: Vec<Value> = client.events[self.cursor..].to_vec();
-        self.cursor = client.events.len();
+        let events: Vec<Value> = client.events_since(self.cursor).cloned().collect();
+        self.cursor = client.event_count();
         for event in events {
             if event["method"] != "network.beforeRequestSent"
                 || event["params"]["isBlocked"] != true
@@ -79,10 +89,7 @@ impl Fixture {
             let method = params["request"]["method"]
                 .as_str()
                 .ok_or("missing request method")?;
-            let (body, status) = if let Some((_, _, body)) = self
-                .routes
-                .iter()
-                .find(|(expected, path, _)| method == *expected && url == fixture_url(path))
+            let (body, status) = if let Some(body) = self.routes.get(method).and_then(|routes| routes.get(url))
             {
                 if method == "POST" {
                     self.posts += 1;
@@ -109,10 +116,10 @@ impl Fixture {
         path: &str,
     ) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(8);
-        let start = client.events.len();
+        let start = client.event_count();
         while Instant::now() < deadline {
             self.pump(client)?;
-            if client.events[start..].iter().any(|event| {
+            if client.events_since(start).any(|event| {
                 event["method"] == "browsingContext.load"
                     && event["params"]["context"] == context
                     && event["params"]["url"] == fixture_url(path)
@@ -129,12 +136,12 @@ pub(super) fn seed_observer(
     observer: &mut ceh_browser::observer::PageObserver,
     cursor: &mut usize,
 ) -> Result<()> {
-    for event in &client.events[*cursor..] {
+    for event in client.events_since(*cursor) {
         observer
             .ingest(event)
             .map_err(|_| "invalid fixture navigation event")?;
     }
-    *cursor = client.events.len();
+    *cursor = client.event_count();
     Ok(())
 }
 fn focus_fixture(client: &mut Client, context: &str) -> Result<()> {
@@ -144,7 +151,7 @@ fn focus_fixture(client: &mut Client, context: &str) -> Result<()> {
 fn refused_browser_command(client: &mut Client, context: &str, stale: bool) -> Result<()> {
     use ceh_browser::dom::{INSPECT_DOCUMENT, read_page};
     let page = read_page(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         context,
         "manual",
     )
@@ -162,8 +169,8 @@ fn refused_browser_command(client: &mut Client, context: &str, stale: bool) -> R
     if !stale {
         client.call("script.evaluate",json!({"expression":"const probe=document.createElement('input');probe.id='captcha';document.body.append(probe);true","target":{"realm":page.sources[0].realm.as_str()},"awaitPromise":false}))?;
     }
-    let script = include_str!("../../../ceh-browser/src/selection-step.js");
-    let validate = include_str!("../../../ceh-browser/src/mutation-guard.js");
+    let script = include_str!("../../../ceh-browser/src/interaction/selection-step.js");
+    let validate = include_str!("../../../ceh-browser/src/interaction/mutation-guard.js");
     let declaration = format!(
         "raw => {{const inspect={INSPECT_DOCUMENT};const validate={validate};const step={script};return validate(raw,inspect,step);}}"
     );
@@ -219,7 +226,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         focus_fixture(client, context)?;
         seed_observer(client, &mut observer, &mut cursor)?;
         let page = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe(client.bidi()?, "manual")
             .map_err(|_| "native observation failed")?;
         if !page.page.snapshot.official {
             return Err("fixture lost production origin guard".into());
@@ -253,7 +260,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                 .map_err(|_| "probe control failed")?;
             if !matches!(
                 prepare_selection(
-                    client.bidi.as_mut().ok_or("missing BiDi")?,
+                    client.bidi()?,
                     &mut observer,
                     &probe_gate,
                     &probe_guard,
@@ -269,7 +276,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                 .map_err(|_| "probe manual failed")?;
             if !matches!(
                 activate_selection(
-                    client.bidi.as_mut().ok_or("missing BiDi")?,
+                    client.bidi()?,
                     &mut observer,
                     &probe_gate,
                     &probe_guard,
@@ -282,7 +289,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             let missing = Selection::province("Missing fixture province")
                 .map_err(|_| "missing choice invalid")?;
             if prepare_selection(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 guard,
@@ -298,7 +305,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         if index == 2 {
             client.call("script.evaluate",json!({"expression":"document.getElementById('idSede').add(new Option('SECOND OFFICE','two'));true","target":{"context":context},"awaitPromise":false}))?;
             let denied = prepare_selection(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 guard,
@@ -317,7 +324,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         }
         client.call("script.evaluate",json!({"expression":"window.fixtureKeys=[]; document.addEventListener('keydown',e=>window.fixtureKeys.push([e.key,e.target.id,e.isTrusted]),true); true","target":{"context":context},"awaitPromise":false}))?;
         let prepared = prepare_selection(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -333,7 +340,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             return Err(format!("native preparation not completed at {index}: {prepared:?}, synthetic fixture state: {}",probe["result"]["value"]).into());
         }
         let repeated = prepare_selection(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -352,7 +359,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         let untrusted=client.call("script.evaluate",json!({"expression":"window.selectionTrusted===false && window.fixtureKeys.length===0","target":{"context":context},"awaitPromise":false}))?["result"]["value"]==true;
         if !untrusted{return Err("selection change was not a single script-dispatched event without key input".into());}
         client.call("session.status",json!({}))?;
-        let posts=client.events.iter().filter(|event|event["method"]=="network.beforeRequestSent"&&event["params"]["request"]["method"]=="POST").count();
+        let posts=client.events_since(0).filter(|event|event["method"]=="network.beforeRequestSent"&&event["params"]["request"]["method"]=="POST").count();
         if posts!=index{return Err("selection preparation unexpectedly submitted the form".into());}
 
         flow.complete_preparation(guard, *action, prepared)
@@ -372,7 +379,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             refused_browser_command(client, context, false)?;
         }
         let page = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe(client.bidi()?, "manual")
             .map_err(|_| "prepared observation failed")?;
         let effects = flow
             .observe_with_facts(
@@ -388,7 +395,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             return Err("core did not request activation".into());
         };
         let sent = activate_selection(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -404,7 +411,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     }
     seed_observer(client, &mut observer, &mut cursor)?;
     let final_page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "final observation failed")?;
     if final_page.observation.kind != PageKind::Contact || fixture.entry != 1 || fixture.posts != 3
     {

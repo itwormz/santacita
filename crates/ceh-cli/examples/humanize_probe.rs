@@ -14,7 +14,9 @@ const PAGE: &str = include_str!("support/humanize-probe.html");
 const PORT: u16 = 47832;
 type Fail = Box<dyn std::error::Error>;
 fn call(browser: &mut OwnedFirefox, method: &str, params: Value) -> Result<Value, Fail> {
-    browser.connection().call(method, params).map_err(|e| format!("{method}: {e:?}").into())
+    browser.with_automation(|connection| connection.call(method, params))
+        .map_err(|e| format!("{method}: {e:?}"))?
+        .map_err(|e| format!("{method}: {e:?}").into())
 }
 
 fn serve(listener: TcpListener, out: PathBuf) {

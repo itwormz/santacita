@@ -34,6 +34,7 @@ pub enum NotificationError {
     TooLarge,
     Http(u16),
     ExistingWebhook,
+    Busy,
     SecretStorage,
     Expired,
 }
@@ -599,9 +600,13 @@ pub struct Pairing {
     code: String,
     created: u64,
     offset: Option<i64>,
+    updates: Option<telegram_updates::Subscription>,
 }
 impl Pairing {
     pub fn new(username: &str, now: u64) -> Result<Self, NotificationError> {
+        Self::generate(username, now)
+    }
+    fn generate(username: &str, now: u64) -> Result<Self, NotificationError> {
         Self::with_code(
             username,
             &format!(
@@ -630,7 +635,49 @@ impl Pairing {
             code: code.into(),
             created: now,
             offset: None,
+            updates: None,
         })
+    }
+    pub fn begin(
+        telegram: &Telegram,
+        delivery: &HttpDelivery,
+        now: u64,
+    ) -> Result<Self, NotificationError> {
+        let info = telegram.call(delivery, "getWebhookInfo", json!({}), || true)?;
+        if !text(&info, "url", "").is_empty() {
+            return Err(NotificationError::ExistingWebhook);
+        }
+        let mut pairing = Self::generate(text(&telegram.check(delivery)?, "username", ""), now)?;
+        pairing.subscribe(telegram)?;
+        Ok(pairing)
+    }
+
+    pub fn poll(
+        &mut self,
+        telegram: &Telegram,
+        delivery: &HttpDelivery,
+        group: bool,
+        now: impl Fn() -> u64,
+    ) -> Result<Option<Value>, NotificationError> {
+        if self.expired(now()) {
+            return Err(NotificationError::Expired);
+        }
+        self.subscribe(telegram)?;
+        let updates = self.updates.as_ref().expect("subscribed pairing")
+            .updates(telegram, delivery, || !self.expired(now()))?;
+        Ok(self.match_updates(&Value::Array(updates), group, now()))
+    }
+
+    fn subscribe(&mut self, telegram: &Telegram) -> Result<(), NotificationError> {
+        if self.updates.is_none() {
+            let plain = format!("/start {}", self.code);
+            let addressed = format!("/start@{} {}", self.username, self.code);
+            self.updates = Some(telegram_updates::Subscription::new(telegram, move |update| {
+                let message = text(&update["message"], "text", "");
+                message == plain || message == addressed
+            })?);
+        }
+        Ok(())
     }
     pub fn link(&self, group: bool) -> String {
         format!(
@@ -733,7 +780,7 @@ pub fn make_event_with_metadata(
         _ => return Err(NotificationError::InvalidConfig),
     };
     Ok(
-        json!({"schema_version":1,"event_id":event_id,"event":kind,"timestamp":timestamp,"profile":profile,"province":province,"action_required":kind!="test","message":format!("{}\n\n{}: {profile}\n{}: {province}\n\n{}\n\nCita Extranjeria Helper",tr(title,language),tr("Профиль",language),tr("Провинция",language),tr(action,language))}),
+        json!({"schema_version":1,"event_id":event_id,"event":kind,"timestamp":timestamp,"profile":profile,"province":province,"action_required":kind!="test","message":format!("{}\n\n{}: {profile}\n{}: {province}\n\n{}\n\nSantaCita",tr(title,language),tr("Профиль",language),tr("Провинция",language),tr(action,language))}),
     )
 }
 /// The browser name shown in user-facing texts; anything unusual is ignored (the text keeps "Camoufox").
@@ -782,7 +829,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
             rows.push(tr("Ещё офисов: {count}", language).replace("{count}", &(names.len() - MAX_OFFICE_ROWS).to_string()));
         }
         return format!(
-            "🏢 {}\n\n{}: {}\n{}: {}\n\n{}:\n{}\n\n{}\n\nCita Extranjeria Helper",
+            "🏢 {}\n\n{}: {}\n{}: {}\n\n{}:\n{}\n\n{}\n\nSantaCita",
             tr("Требуется выбрать офис", language),
             tr("Профиль", language),
             text(event, "profile", ""),
@@ -790,7 +837,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
             text(event, "province", ""),
             tr("Доступные офисы", language),
             rows.join("\n"),
-            tr("Выбрать офис в Camoufox.", language)
+            tr("Ожидается выбор офиса.", language)
         );
     }
     if event["event"] != "booking" || !details.is_object() {
@@ -814,17 +861,14 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
         return text(event, "message", "").into();
     }
     format!(
-        "🗓 {}\n\n{}: {}\n{}: {}\n\n{}\n\n{}\n\nCita Extranjeria Helper",
+        "🗓 {}\n\n{}: {}\n{}: {}\n\n{}\n\n{}\n\nSantaCita",
         tr("Открыт выбор ситы", language),
         tr("Профиль", language),
         text(event, "profile", ""),
         tr("Провинция", language),
         text(event, "province", ""),
         rows.join("\n"),
-        tr(
-            "Выбрать дату и время, заполнить CAPTCHA и подтвердить запись в Camoufox.",
-            language
-        )
+        tr("Запись оформляется вручную.", language)
     )
 }
 /// A short name from the app (a reason code, a page name): lower-case letters, digits and underscores only.
@@ -1008,9 +1052,12 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
         }
         blocks.push(tr("Что сделать: откройте SantaCita и нажмите «Запустить».", language));
     }
-    blocks.push("Cita Extranjeria Helper".to_owned());
+    blocks.push("SantaCita".to_owned());
     Some(blocks.join("\n\n"))
 }
+mod telegram_updates;
+
+#[derive(Clone)]
 pub struct Telegram {
     token: zeroize::Zeroizing<String>,
     api_base: String,
@@ -1034,6 +1081,9 @@ impl Telegram {
             "getUpdates",
             "getChat",
             "sendMessage",
+            "answerCallbackQuery",
+            "editMessageReplyMarkup",
+            "editMessageText",
         ]
         .contains(&method)
         {
@@ -1064,6 +1114,11 @@ impl Telegram {
             .cloned()
             .ok_or(NotificationError::InvalidResponse)
     }
+    fn bot_id(&self) -> Result<u64, NotificationError> {
+        self.token.split_once(':').and_then(|(id, _)| id.parse().ok())
+            .ok_or(NotificationError::InvalidConfig)
+    }
+
     pub fn check(&self, delivery: &HttpDelivery) -> Result<Value, NotificationError> {
         let response = self.call(delivery, "getMe", json!({}), || true)?;
         static USER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_]{5,}$").unwrap());
@@ -1071,34 +1126,6 @@ impl Telegram {
             return Err(NotificationError::InvalidResponse);
         }
         Ok(response)
-    }
-    pub fn begin_pairing(
-        &self,
-        delivery: &HttpDelivery,
-        now: u64,
-    ) -> Result<Pairing, NotificationError> {
-        let info = self.call(delivery, "getWebhookInfo", json!({}), || true)?;
-        if !text(&info, "url", "").is_empty() {
-            return Err(NotificationError::ExistingWebhook);
-        }
-        Pairing::new(text(&self.check(delivery)?, "username", ""), now)
-    }
-    pub fn poll(
-        &self,
-        delivery: &HttpDelivery,
-        pair: &mut Pairing,
-        group: bool,
-        now: impl Fn() -> u64,
-    ) -> Result<Option<Value>, NotificationError> {
-        if pair.expired(now()) {
-            return Err(NotificationError::Expired);
-        }
-        let mut data = json!({"timeout":0,"limit":100});
-        if let Some(offset) = pair.offset() {
-            data["offset"] = json!(offset);
-        }
-        let updates = self.call(delivery, "getUpdates", data, || true)?;
-        Ok(pair.match_updates(&updates, group, now()))
     }
     pub fn chat(&self, delivery: &HttpDelivery, chat_id: &str) -> Result<Value, NotificationError> {
         static ID: LazyLock<Regex> =
@@ -1276,6 +1303,7 @@ impl Drop for DeliveryReceipt {
         self.body.zeroize();
     }
 }
+#[derive(Clone)]
 pub struct HttpDelivery {
     client: reqwest::blocking::Client,
 }
@@ -1505,8 +1533,7 @@ mod http_tests {
         let mut telegram = Telegram::new("123456:FICTITIOUS").unwrap();
         telegram.api_base = url;
         assert_eq!(
-            telegram
-                .begin_pairing(&HttpDelivery::configured(false).unwrap(), 0)
+            Pairing::begin(&telegram, &HttpDelivery::configured(false).unwrap(), 0)
                 .err(),
             Some(NotificationError::ExistingWebhook)
         );

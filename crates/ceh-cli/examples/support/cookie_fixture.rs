@@ -26,9 +26,9 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let mut cursor = 0;
     seed_observer(client, &mut observer, &mut cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "cookie page failed")?;
-    let available = cookies::control_available(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+    let available = cookies::control_available(client.bidi()?, &page)
         .map_err(|_| "cookie fact failed")?;
     if !available {
         return Err("cookie banner not detected".into());
@@ -50,7 +50,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("cookie did not precede form".into());
     };
     let outcome = cookies::accept(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         guard,
@@ -62,9 +62,9 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     core.acknowledge_dispatch(guard, ActionKind::Cookie, outcome)
         .map_err(|_| "cookie ack failed")?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "post-cookie read failed")?;
-    if cookies::control_available(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+    if cookies::control_available(client.bidi()?, &page)
         .map_err(|_| "post-cookie fact failed")?
     {
         return Err("cookie remained visible".into());
@@ -85,23 +85,23 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("cookie click repeated or untrusted".into());
     }
     // A real booking shape is never mutated, even though the familiar banner exists.
-    fixture.routes = vec![(
+    fixture.serve(vec![(
         "GET",
         PATH,
         format!(
             "<body><input name='fechaCita'><input id='captcha'>{}</body>",
             banner()
         ),
-    )];
+    )]);
     fixture.navigate(client, context, PATH)?;
     seed_observer(client, &mut observer, &mut cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "manual page failed")?;
     if page.observation.kind != PageKind::Booking {
         return Err("booking not recognized".into());
     }
-    if cookies::control_available(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+    if cookies::control_available(client.bidi()?, &page)
         .map_err(|_| "manual cookie fact failed")?
     {
         return Err("manual banner exposed as action".into());
@@ -113,7 +113,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         expected_page: PageKind::Booking,
     };
     if cookies::accept(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,

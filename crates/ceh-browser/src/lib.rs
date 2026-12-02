@@ -1,40 +1,85 @@
 //! Browser boundary and deterministic replay; no browser engine dependency.
+mod transport;
 #[cfg(feature = "bidi")]
-pub mod applicant;
+pub use transport::bidi;
 #[cfg(feature = "bidi")]
-pub mod auth;
+use transport::cdp;
 #[cfg(feature = "bidi")]
-pub mod bidi;
+use transport::protocol;
+
+mod installed;
 #[cfg(feature = "bidi")]
-pub mod contact;
-mod dispatch;
+pub use installed::chromium;
 #[cfg(feature = "bidi")]
-pub mod dom;
+pub use installed::discovery;
 #[cfg(feature = "bidi")]
-pub mod exit;
+pub use installed::firefox;
 #[cfg(feature = "bidi")]
-mod mutation;
-pub mod navigation;
+use installed::firefox_certificates;
 #[cfg(feature = "bidi")]
-pub mod learning;
+pub use installed::firefox_control;
 #[cfg(feature = "bidi")]
-pub mod observer;
+use installed::installation;
 #[cfg(feature = "bidi")]
-pub mod passive;
+pub use installed::launch;
 #[cfg(feature = "bidi")]
-pub mod evidence;
-pub mod recovery_navigation;
-pub mod refresh;
+use installed::profile;
 #[cfg(feature = "bidi")]
-pub mod request;
+use installed::spawn;
 #[cfg(feature = "bidi")]
-pub mod selection;
+use installed::start_error;
+
+mod observation;
 #[cfg(feature = "bidi")]
-mod trusted_input;
+pub use observation::dom;
+#[cfg(feature = "bidi")]
+pub use observation::evidence;
+#[cfg(feature = "bidi")]
+pub use observation::icp_journal;
+#[cfg(feature = "bidi")]
+pub use observation::learning;
+pub use observation::navigation;
+#[cfg(feature = "bidi")]
+pub use observation::observer;
+#[cfg(feature = "bidi")]
+pub use observation::passive;
+#[cfg(feature = "bidi")]
+pub use observation::public_details;
+pub use observation::report_state;
+
+mod interaction;
+#[cfg(feature = "bidi")]
+pub use interaction::applicant;
+#[cfg(feature = "bidi")]
+pub use interaction::auth;
+#[cfg(feature = "bidi")]
+pub use interaction::contact;
+#[cfg(feature = "bidi")]
+pub use interaction::cookies;
+use interaction::dispatch;
+#[cfg(feature = "bidi")]
+pub use interaction::exit;
+#[cfg(feature = "bidi")]
+use interaction::mutation;
+#[cfg(feature = "bidi")]
+pub use interaction::request;
+#[cfg(feature = "bidi")]
+pub use interaction::selection;
+#[cfg(feature = "bidi")]
+use interaction::trusted_input;
+#[cfg(feature = "bidi")]
+use interaction::typed_field;
+#[cfg(feature = "bidi")]
+use interaction::typed_select;
+
+mod recovery;
+#[cfg(feature = "bidi")]
+pub use recovery::recovery_controls;
+pub use recovery::recovery_navigation;
+pub use recovery::refresh;
+
 #[cfg(feature = "bidi")]
 pub use trusted_input::{take_scroll_fallback, take_stale_reason};
-#[cfg(feature = "bidi")]
-mod typed_field;
 #[cfg(test)]
 thread_local! {
     /// Tests only: a local test server that page scripts accept as the site, so a whole field entry runs on a
@@ -55,8 +100,6 @@ pub(crate) fn site_script(script: &str) -> std::borrow::Cow<'_, str> {
 }
 #[cfg(feature = "bidi")]
 pub use typed_field::take_preparation_reason;
-#[cfg(feature = "bidi")]
-mod typed_select;
 use ceh_core::control::{Authority, ControlError, ControlMode, ControlSnapshot};
 use ceh_core::model::{ActionKind, DocumentGuard, Observation, Ownership, SessionId};
 pub use dispatch::{ActionPermit, DispatchGate};
@@ -112,7 +155,7 @@ pub trait BrowserPort {
     ) -> impl Future<Output = Result<(), BrowserError>> + Send;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct DispatchedAction {
     pub guard: DocumentGuard,
     pub action: ActionKind,
@@ -139,6 +182,10 @@ impl ReplayBrowser {
     }
     pub fn actions(&self) -> &[DispatchedAction] {
         &self.actions
+    }
+    /// Finish an offline replay with its command trace.
+    pub fn finish(self) -> Vec<DispatchedAction> {
+        self.actions
     }
     pub fn ownership(&self) -> Ownership {
         if self.authority.mode() == ControlMode::Automatic {
@@ -215,43 +262,8 @@ impl BrowserPort for ReplayBrowser {
 }
 
 #[cfg(feature = "bidi")]
-pub mod cookies;
-
-#[cfg(feature = "bidi")]
-pub mod discovery;
-
-#[cfg(feature = "bidi")]
-pub mod icp_journal;
-
-#[cfg(feature = "bidi")]
-pub mod public_details;
-
-#[cfg(feature = "bidi")]
-pub mod recovery_controls;
-
-#[cfg(feature = "bidi")]
-pub mod launch;
-
-#[cfg(feature = "bidi")]
-mod spawn;
-
-#[cfg(feature = "bidi")]
-pub mod firefox;
-#[cfg(feature = "bidi")]
-pub mod firefox_control;
-
-#[cfg(feature = "bidi")]
-pub mod chromium;
-
-#[cfg(feature = "bidi")]
-mod cdp;
-
-#[cfg(feature = "bidi")]
 pub mod session_driver;
-pub mod report_state;
 
-#[cfg(feature = "bidi")]
-mod firefox_certificates;
 #[cfg(feature = "bidi")]
 pub use firefox_certificates::{register_helper, run_helper_if_requested};
 

@@ -260,7 +260,7 @@ fn conflicting_legacy_backup_rolls_back_all_schema_changes() {
 fn migration_adds_notice_tables_to_an_existing_database_without_touching_rows() {
     let scratch = Scratch::new();
     let options = scratch.options();
-    let old_schema: String = include_str!("../src/schema.sql")
+    let old_schema: String = include_str!("../src/statistics_data/schema.sql")
         .lines()
         .filter(|line| !line.contains("applicant_notices"))
         .collect::<Vec<_>>()

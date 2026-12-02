@@ -1,0 +1,11 @@
+pub mod crash_note;
+#[cfg(feature = "shell")]
+pub mod developer;
+pub mod diagnostic_capture;
+#[cfg(feature = "shell")]
+pub mod learning_recorder;
+#[cfg(feature = "shell")]
+pub(crate) mod search_diagnostics;
+pub mod session_report;
+pub mod session_timeline;
+pub mod startup_report;
