@@ -115,7 +115,8 @@ pub fn export_last_session(root: &Path, home: &str, into: &Path, stamp: &str) ->
         .filter(|entry| entry.path().join("timeline.jsonl").is_file())
         .max_by_key(|entry| entry.path().join("timeline.jsonl").metadata().and_then(|m| m.modified()).ok());
     let report = crate::startup_report::latest_id(root, home).and_then(|id| crate::startup_report::clipboard_text(root, home, &id).ok());
-    if newest.is_none() && report.is_none() {
+    let journal = crate::journal_log::latest_archive(root);
+    if newest.is_none() && report.is_none() && journal.is_empty() {
         return Err("developer_nothing_to_export");
     }
     std::fs::create_dir_all(into).map_err(|_| "developer_export_failed")?;
@@ -123,18 +124,32 @@ pub fn export_last_session(root: &Path, home: &str, into: &Path, stamp: &str) ->
     let out = std::fs::File::create(&file).map_err(|_| "developer_export_failed")?;
     let mut zip = zip::ZipWriter::new(out);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let mut add = |name: &str, bytes: &[u8]| -> Result<(), &'static str> {
-        zip.start_file(name, options).map_err(|_| "developer_export_failed")?;
-        zip.write_all(bytes).map_err(|_| "developer_export_failed")
-    };
+    let mut files = Vec::new();
     if let Some(entry) = newest {
-        let timeline = std::fs::read(entry.path().join("timeline.jsonl")).map_err(|_| "developer_export_failed")?;
-        add(&format!("session-{}/timeline.jsonl", entry.file_name().to_string_lossy()), &timeline)?;
+        let directory = entry.path();
+        for name in ["timeline.jsonl", "icp-network.jsonl"] {
+            let path = directory.join(name);
+            for part in crate::log_segments::closed(&path).into_iter().chain(path.is_file().then_some(path)) {
+                let entry_name = format!("session-{}/{}", entry.file_name().to_string_lossy(), part.file_name().unwrap_or_default().to_string_lossy());
+                files.push((entry_name, part));
+            }
+        }
+    }
+    for path in journal {
+        let name = format!("work-journal/{}", path.file_name().unwrap_or_default().to_string_lossy());
+        files.push((name, path));
+    }
+    for (name, path) in files {
+        zip.start_file(name, options).map_err(|_| "developer_export_failed")?;
+        std::io::copy(&mut std::fs::File::open(path).map_err(|_| "developer_export_failed")?, &mut zip)
+            .map_err(|_| "developer_export_failed")?;
     }
     if let Some(report) = report {
-        add("report.txt", report.as_bytes())?;
+        zip.start_file("report.txt", options).map_err(|_| "developer_export_failed")?;
+        zip.write_all(report.as_bytes()).map_err(|_| "developer_export_failed")?;
     }
-    add("environment.txt", environment_text(root).as_bytes())?;
+    zip.start_file("environment.txt", options).map_err(|_| "developer_export_failed")?;
+    zip.write_all(environment_text(root).as_bytes()).map_err(|_| "developer_export_failed")?;
     zip.finish().map_err(|_| "developer_export_failed")?;
     Ok(file)
 }

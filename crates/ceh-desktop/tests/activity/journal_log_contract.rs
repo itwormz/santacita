@@ -26,8 +26,8 @@ fn a_row_that_changes_later_is_stored_again_and_the_last_version_wins() {
     let history = load_history(root.path(), "p", 250);
     assert_eq!(history.len(), 2);
     assert_eq!(history[0]["ended_at"], 5);
-    let text = std::fs::read_to_string(std::fs::read_dir(root.path().join("data/journal/p")).unwrap().next().unwrap().unwrap().path()).unwrap();
-    assert_eq!(text.lines().count(), 3, "an unchanged row is not written twice");
+    let text = std::fs::read_to_string(root.path().join("data/journal/p/00000000000000000100.jsonl")).unwrap();
+    assert_eq!(text.lines().count(), 2, "only the latest version of each row is on disk");
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn a_profile_id_cannot_leave_the_journal_folder_and_old_searches_are_pruned() {
     for start in 1..=30 {
         JournalLog::open(root.path(), "p", start).unwrap().record(&[row(start, None)]);
     }
-    let files = std::fs::read_dir(root.path().join("data/journal/p")).unwrap().count();
+    let files = std::fs::read_dir(root.path().join("data/journal/p")).unwrap().filter_map(Result::ok).filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl")).count();
     assert_eq!(files, 20);
     assert_eq!(load_history(root.path(), "p", 250).last().unwrap()["id"], 30);
 }
@@ -93,5 +93,41 @@ fn a_search_that_never_records_leaves_no_file_and_prunes_nothing() {
     for start in 100..130 {
         let _unused = JournalLog::open(root.path(), "p", start).unwrap();
     }
-    assert_eq!(std::fs::read_dir(root.path().join("data/journal/p")).unwrap().count(), 20);
+    assert_eq!(std::fs::read_dir(root.path().join("data/journal/p")).unwrap().filter_map(Result::ok).filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl")).count(), 20);
+}
+
+#[test]
+fn thousands_of_updates_leave_a_bounded_journal_with_the_latest_rows() {
+    let root = tempfile::tempdir().unwrap();
+    let mut log = JournalLog::open(root.path(), "p", 100).unwrap();
+    for id in 1..=2_000 {
+        log.record(&[row(id, None)]);
+        log.record(&[row(id, Some(99))]);
+    }
+    let path = root.path().join("data/journal/p/00000000000000000100.jsonl");
+    assert_eq!(std::fs::read_to_string(path).unwrap().lines().count(), 250);
+    let history = load_history(root.path(), "p", 250);
+    assert_eq!(history.first().unwrap()["id"], 1751);
+    assert_eq!(history.last().unwrap()["id"], 2000);
+    assert!(history.iter().all(|row| row["ended_at"] == 99));
+}
+
+#[test]
+fn legacy_append_only_history_keeps_the_latest_version_of_visible_rows() {
+    use std::io::Write;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("data/journal/p");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut file = std::fs::File::create(dir.join("00000000000000000100.jsonl")).unwrap();
+    for id in 1..=4_000 {
+        writeln!(file, "{}", row(id, None)).unwrap();
+    }
+    writeln!(file, "{}", row(50, Some(99))).unwrap();
+    writeln!(file, "{}", row(3999, Some(99))).unwrap();
+    drop(file);
+    let history = load_history(root.path(), "p", 250);
+    assert_eq!(history.len(), 250);
+    assert_eq!(history.first().unwrap()["id"], 3751);
+    assert_eq!(history[248]["ended_at"], 99);
+    assert_eq!(history.last().unwrap()["id"], 4000);
 }
