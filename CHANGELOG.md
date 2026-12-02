@@ -16,6 +16,11 @@
 - Chromium browsers keep JavaScript confirmation dialogs open during manual control or pause.
 - The Work journal labels grouped “no appointments” rows as journal entries. The Today and All totals show the actual number of appointment checks.
 
+### Refactoring
+
+- Split browser integration into modules for installed browsers and their profiles, page observation, browser actions, and the BiDi and CDP transports.
+- Grouped search flow, attempt budgets, and activity tracking in the core. Split desktop search, notifications, diagnostics, and window handling into separate modules, and reorganized profile and statistics storage.
+
 ## 0.4.11
 
 ### New
