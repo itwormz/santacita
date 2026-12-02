@@ -808,6 +808,7 @@ fn run_owned(
             // person closed the browser: the search ends then, and Start returns (Python: the worker
             // finishes when its page is closed).
             let paused_now = driver.control().mode() == ControlMode::Paused;
+            browser.connection().preserve_dialogs(manual || paused_now);
             if (manual || paused_now) && page_checked.elapsed() >= Duration::from_secs(2) {
                 page_checked = Instant::now();
                 if !browser.page_open() {

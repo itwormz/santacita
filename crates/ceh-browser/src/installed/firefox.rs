@@ -734,6 +734,9 @@ impl OwnedFirefox {
     /// Irreversible for this instance. The core's dispatch gate must also hand off.
     pub fn handoff(&mut self) {
         self.manual = true;
+        if let Some(connection) = &mut self.connection {
+            connection.preserve_dialogs(true);
+        }
     }
     /// Take the browser back after a handoff, only on the person's explicit command ("continue searching").
     /// The browser keeps its session; it must still be running and reachable.
