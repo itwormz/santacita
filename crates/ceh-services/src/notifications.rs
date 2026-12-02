@@ -1056,6 +1056,7 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
     Some(blocks.join("\n\n"))
 }
 mod telegram_updates;
+pub mod clave_prompt;
 pub mod bot_control;
 
 #[derive(Clone)]

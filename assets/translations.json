@@ -1,6 +1,10 @@
 {
   "en": {
     "Назад": "Back",
+    "Проверочный код": "Verification code",
+    "Авторизоваться в Cl@ve": "Open Cl@ve",
+    "✅ Вход через Cl@ve подтверждён.": "✅ Cl@ve sign-in confirmed.",
+    "⌛ Вход через Cl@ve не подтверждён.": "⌛ Cl@ve sign-in was not confirmed.",
     "Начать с начала": "Start over",
     "Ожидается выбор офиса.": "Waiting for office selection.",
     "Запись оформляется вручную.": "Booking is completed manually.",
@@ -1186,6 +1190,10 @@
   },
   "es": {
     "Назад": "Volver",
+    "Проверочный код": "Código de verificación",
+    "Авторизоваться в Cl@ve": "Abrir Cl@ve",
+    "✅ Вход через Cl@ve подтверждён.": "✅ Acceso con Cl@ve confirmado.",
+    "⌛ Вход через Cl@ve не подтверждён.": "⌛ No se confirmó el acceso con Cl@ve.",
     "Начать с начала": "Empezar de nuevo",
     "Ожидается выбор офиса.": "Pendiente de elegir oficina.",
     "Запись оформляется вручную.": "La cita se formaliza manualmente.",

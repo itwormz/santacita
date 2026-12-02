@@ -568,6 +568,8 @@ fn run_owned(
         let mut pending_report = crate::session_report::PendingReport::default();
         let mut manual = false;
         // How long the search has waited on this page for a person (the "help" notification asks after a minute).
+        let mut clave_prompt = None;
+        let mut clave_document = None;
         let mut hold_watch = crate::notification_worker::HoldWatch::default();
         let mut operation = 0u64;
         let mut read_failures = 0u32;
@@ -886,6 +888,19 @@ fn run_owned(
                     }
                     Err(_) => recover_failure!("browser_observation_failed", None),
                 };
+                let observed = &step.update().observation;
+                if observed.kind == PageKind::AuthWait {
+                    if clave_document.as_ref() != Some(&observed.document)
+                        && let Some(prompt) = notifications.offer_clave(&step, browser.connection())
+                    {
+                        clave_prompt = Some(prompt);
+                        clave_document = Some(observed.document.clone());
+                    }
+                } else if matches!(observed.kind, PageKind::Applicant | PageKind::ApplicantNoSlots)
+                    && let Some(prompt) = clave_prompt.take()
+                {
+                    prompt.finish(true);
+                }
                 // The action before did not complete: still the same page, so it was not done and the flow starts
                 // again from the entry page; another page means it went through after all and the flow goes on.
                 if let Some(document) = failed_action.take() {

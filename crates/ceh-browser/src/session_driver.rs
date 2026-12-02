@@ -108,6 +108,21 @@ impl NativeStep {
     pub fn block_marker(&self) -> Option<&'static str> {
         self.page.page.snapshot.frames.first().and_then(|frame| ceh_core::recognition::block_marker(&frame.text))
     }
+    pub fn clave_prompt(&self, connection: &mut BidiConnection) -> Option<(String, String, Instant)> {
+        if self.update.observation.kind != PageKind::AuthWait {
+            return None;
+        }
+        let reply = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"realm":self.update.observation.document.as_str()},
+            "functionDeclaration":include_str!("interaction/clave-prompt.js"),
+            "awaitPromise":false
+        }), Instant::now() + Duration::from_millis(750)).ok()?;
+        let raw = reply["result"]["value"].as_str().filter(|raw| raw.len() <= 132 * 1024)?;
+        let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+        let seconds = value["seconds"].as_u64().filter(|seconds| (8..=300).contains(seconds))?;
+        Some((value["image"].as_str()?.to_owned(), value["code"].as_str()?.to_owned(),
+            Instant::now() + Duration::from_secs(seconds - 2)))
+    }
 
     pub fn update(&self) -> &DriverUpdate {
         &self.update

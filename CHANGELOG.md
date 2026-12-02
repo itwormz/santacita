@@ -5,6 +5,7 @@
 ### New
 
 - Use `/menu` in a linked private Telegram chat to check the selected profile and control its search while SantaCita is open. Optionally send a menu button when a search starts. Menu buttons expire five minutes after the message is sent.
+- Open Cl@ve Móvil from a sign-in button in a linked private Telegram chat.
 
 ### Fixes
 

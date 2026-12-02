@@ -118,7 +118,7 @@ The bot reports when your action is needed or the search has stopped.
 
 - 🔊 **Sound.** A signal on the computer when your action is needed or the search stopped with an error.
 - ✈️ **Telegram.** A chat message: needs a bot token and recipients.
-  In a linked private chat, send `/menu` to check the selected profile and control the search.
+  In a linked private chat, send `/menu` to check the selected profile and control the search. Open Cl@ve Móvil from the sign-in message.
 - 🔗 **Webhook.** A request to your HTTPS address; headers and a template are optional.
 
 **What it reports** (for Telegram and webhook, events are chosen in the profile)

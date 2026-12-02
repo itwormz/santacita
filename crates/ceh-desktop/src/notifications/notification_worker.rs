@@ -93,6 +93,8 @@ pub struct LiveSettings {
 }
 /// Declared worker first: pending alerts are delivered before the planner cancels its intents.
 pub struct LiveNotifications {
+    #[cfg(feature = "shell")]
+    clave_channel: Option<ceh_services::notifications::clave_prompt::ClaveChannel>,
     worker: NotificationWorker,
     planner: NotificationPlanner,
     settings: LiveSettings,
@@ -104,11 +106,25 @@ impl LiveNotifications {
         S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + 'static,
     {
         Self {
+            #[cfg(feature = "shell")]
+            clave_channel: ceh_services::notifications::clave_prompt::ClaveChannel::from_prepared(&prepared, &settings.config),
             worker: NotificationWorker::spawn(prepared, deliver, sink),
             planner: NotificationPlanner::default(),
             settings,
         }
     }
+    #[cfg(feature = "shell")]
+    pub(crate) fn offer_clave(
+        &self, step: &ceh_browser::session_driver::NativeStep, browser: &mut ceh_browser::bidi::BidiConnection,
+    ) -> Option<ceh_services::notifications::clave_prompt::ClavePrompt> {
+        if self.settings.access != "movil" {
+            return None;
+        }
+        let channel = self.clave_channel.as_ref()?;
+        let (image, code, expires) = step.clave_prompt(browser)?;
+        channel.offer(image, code, expires, self.settings.language.clone())
+    }
+
     /// Feed the current page facts; due alerts go to the worker.
     pub fn observe(&mut self, mut input: NotificationStateInput) {
         input.run_id = self.settings.run_id.clone();
@@ -129,6 +145,14 @@ impl LiveNotifications {
             &settings.language,
             &settings.config,
         ) {
+            #[cfg(feature = "shell")]
+            let intents = if settings.access == "movil" && self.clave_channel.is_some() {
+                intents.into_iter().filter(|intent| {
+                    intent.channel() != "telegram" || intent.event()["event"] != "auth"
+                }).collect()
+            } else {
+                intents
+            };
             self.worker.submit(intents);
         }
     }
