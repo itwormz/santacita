@@ -1,0 +1,3 @@
+mod notification_editor_contract;
+mod notification_worker_contract;
+mod pairing_registry_contract;

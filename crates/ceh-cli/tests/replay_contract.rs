@@ -1,7 +1,7 @@
 use serde_json::json;
 fn database() -> rusqlite::Connection {
     let db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../../ceh-store/src/schema.sql"))
+    db.execute_batch(include_str!("../../ceh-store/src/statistics_data/schema.sql"))
         .unwrap();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';").unwrap();
     db

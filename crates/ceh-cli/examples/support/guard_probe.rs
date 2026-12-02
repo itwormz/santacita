@@ -28,7 +28,7 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
     )?;
     client.call("script.evaluate",json!({"expression":"document.getElementById('txtIdCitado').value='local-fixture-private'; document.body.style.minHeight='2000px'; window.scrollTo(0,200); document.getElementById('txtIdCitado').focus({preventScroll:true}); true", "target":{"context":context},"awaitPromise":false}))?;
     let mut document = ceh_browser::dom::read_document(
-        client.bidi.as_mut().ok_or("missing owned BiDi")?,
+        client.bidi()?,
         context,
         "manual",
     )
@@ -50,7 +50,7 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
         .ok_or("missing child frame")?
         .to_owned();
     let visible = ceh_browser::dom::frame_visible(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         context,
         &document.realm,
         &child,
@@ -58,7 +58,7 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
     .map_err(|_| "visible frame probe failed")?;
     client.call("script.evaluate",json!({"expression":"document.querySelector('iframe').style.display='none'", "target":{"realm":document.realm.as_str()},"awaitPromise":false}))?;
     let hidden = !ceh_browser::dom::frame_visible(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         context,
         &document.realm,
         &child,
@@ -74,7 +74,7 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
         return Err("fixture response did not declare UTF-8".into());
     }
     let nested = ceh_browser::dom::read_document(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &child,
         "manual",
     )
@@ -82,13 +82,13 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
     document.snapshot.frames.extend(nested.snapshot.frames);
     let mut observer = ceh_browser::observer::PageObserver::new(context)
         .map_err(|_| "invalid observer context")?;
-    for event in &client.events {
+    for event in client.events_since(0) {
         observer
             .ingest(event)
             .map_err(|_| "invalid observer event")?;
     }
     let complete = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "native observer failed")?;
     let complete_kind = &complete.recognition;
     if complete.page.sources.len() != 2
@@ -100,7 +100,7 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
     }
     client.call("script.evaluate",json!({"expression":"document.querySelector('iframe').style.display='none'", "target":{"realm":document.realm.as_str()},"awaitPromise":false}))?;
     let hidden_page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "hidden iframe observer failed")?;
     if hidden_page.page.sources.len() != 1
         || hidden_page.observation.kind != PageKind::ApplicantNoSlots
@@ -198,7 +198,7 @@ pub fn run(client: &mut Client, context: &str, url: &str, server: &Server) -> Re
     client.call("browsingContext.getTree", json!({}))?;
     let mut facts = ceh_browser::navigation::NavigationFacts::default();
     let mut navigation = None;
-    for event in &client.events {
+    for event in client.events_since(0) {
         facts
             .ingest(event)
             .map_err(|_| "invalid navigation facts")?;

@@ -37,20 +37,20 @@ pub fn run(client: &mut Client, context: &str, activate: bool) -> Result<()> {
         } else {
             format!("{}{region}", surrounding())
         };
-        fixture.routes=vec![("GET",ROOT,format!("<body style='min-height:1600px'><script>window.recoveryClicks=0</script>{body}</body>")),("GET",FRAME,format!("<body>{region}</body>")),("POST","/icpplus/recovered","<body><select id='form'><option>Madrid</option></select><button id='btnAceptar'>Aceptar</button></body>".into())];
+        fixture.serve(vec![("GET",ROOT,format!("<body style='min-height:1600px'><script>window.recoveryClicks=0</script>{body}</body>")),("GET",FRAME,format!("<body>{region}</body>")),("POST","/icpplus/recovered","<body><select id='form'><option>Madrid</option></select><button id='btnAceptar'>Aceptar</button></body>".into())]);
         fixture.navigate(client, context, ROOT)?;
         client.call("script.evaluate",json!({"expression":"document.getElementById('manual').focus({preventScroll:true});window.scrollTo(0,200);true","target":{"context":context},"awaitPromise":false}))?;
         let mut observer = PageObserver::new(context).map_err(|_| "recovery observer")?;
         let mut cursor = 0;
         seed_observer(client, &mut observer, &mut cursor)?;
         let page = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe(client.bidi()?, "manual")
             .map_err(|_| "recovery observation")?;
         if page.observation.kind != kind {
             return Err("recovery kind mismatch".into());
         }
         let read = recovery_controls::read(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &page,
             None,
             None,
@@ -105,7 +105,7 @@ pub fn run(client: &mut Client, context: &str, activate: bool) -> Result<()> {
         if activate {
             let gate = ceh_browser::DispatchGate::new(core.control().session().clone());
             let outcome = recovery_controls::activate_own_control(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 &guard,
@@ -130,20 +130,20 @@ pub fn run(client: &mut Client, context: &str, activate: bool) -> Result<()> {
             "ambiguous",
             "changed-text",
         ] {
-            fixture.routes = vec![
+            fixture.serve(vec![
                 ("GET", ROOT, format!("<body>{}<iframe src='{FRAME}'></iframe></body>", surrounding())),
                 ("GET", FRAME, "<body><section><p>Sesión caducada</p><form method='post' target='_top' action='https://icp.administracionelectronica.gob.es/icpplus/recovered'><button>Volver</button></form></section></body>".into()),
                 ("POST", "/icpplus/recovered", "<body>unexpected recovery</body>".into()),
-            ];
+            ]);
             fixture.navigate(client, context, ROOT)?;
             let mut observer = PageObserver::new(context).map_err(|_| "negative observer")?;
             let mut cursor = 0;
             seed_observer(client, &mut observer, &mut cursor)?;
             let page = observer
-                .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+                .observe(client.bidi()?, "manual")
                 .map_err(|_| "negative observation")?;
             let read = recovery_controls::read(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &page,
                 None,
                 None,
@@ -195,7 +195,7 @@ pub fn run(client: &mut Client, context: &str, activate: bool) -> Result<()> {
                 }
             }
             let result = recovery_controls::activate_own_control(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 &guard,
@@ -210,7 +210,7 @@ pub fn run(client: &mut Client, context: &str, activate: bool) -> Result<()> {
             }
         }
     }
-    fixture.routes = vec![
+    fixture.serve(vec![
         (
             "GET",
             ROOT,
@@ -224,20 +224,20 @@ pub fn run(client: &mut Client, context: &str, activate: bool) -> Result<()> {
             FRAME,
             "<body>Sesión caducada<button>Volver</button></body>".into(),
         ),
-    ];
+    ]);
     fixture.navigate(client, context, ROOT)?;
     let mut observer = PageObserver::new(context).map_err(|_| "hidden observer")?;
     let mut cursor = 0;
     seed_observer(client, &mut observer, &mut cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "hidden read")?;
     if page.observation.kind != PageKind::Applicant {
         return Err("hidden error frame took authority".into());
     }
     if !matches!(
         recovery_controls::read(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &page,
             None,
             None,

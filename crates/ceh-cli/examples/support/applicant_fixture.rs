@@ -77,11 +77,11 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     ];
     for (index, (service, kind, copy, banner)) in cases.into_iter().enumerate() {
         let regreso = service == "regreso";
-        fixture.routes = vec![
+        fixture.serve(vec![
             ("GET", ENTRY, page(regreso, copy, banner, false)),
             ("POST", RESULT, SUCCESS.to_owned()),
             ("POST", REQUESTED, EMPTY.to_owned()),
-        ];
+        ]);
         fixture.navigate(client, context, ENTRY)?;
         client.call("script.evaluate",json!({"expression":"document.getElementById('manualField').focus({preventScroll:true});window.scrollTo(0,200);true","target":{"context":context},"awaitPromise":false}))?;
         let mut p = profile()?;
@@ -106,7 +106,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             p.applicant_no_slots_mode = "wait".into();
             let wait = ApplicantInput::from_profile(&p).map_err(|_| "invalid wait profile")?;
             let current = observer
-                .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+                .observe(client.bidi()?, "manual")
                 .map_err(|_| "wait observation failed")?;
             let guard = DocumentGuard {
                 session: session.clone(),
@@ -116,7 +116,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             };
             if !matches!(
                 prepare_applicant(
-                    client.bidi.as_mut().ok_or("missing BiDi")?,
+                    client.bidi()?,
                     &mut observer,
                     &gate,
                     &guard,
@@ -145,7 +145,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         };
         let mut flow = FlowEngine::new(session, options);
         let current = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, &p.fill_mode)
+            .observe(client.bidi()?, &p.fill_mode)
             .map_err(|_| "applicant observation failed")?;
         let effects = flow
             .observe(current.observation, 0)
@@ -154,7 +154,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             return Err("core did not prepare applicant".into());
         };
         let prepared = prepare_applicant(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -168,7 +168,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         }
         if copy {
             let repeated = prepare_applicant(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 guard,
@@ -206,7 +206,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         if index == 0 {
             client.call("script.evaluate",json!({"expression":"document.getElementById('rdbTipoDocNie').checked=false;true","target":{"context":context},"awaitPromise":false}))?;
             if activate_applicant(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 guard,
@@ -220,7 +220,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             client.call("script.evaluate",json!({"expression":"document.getElementById('rdbTipoDocNie').checked=true;true","target":{"context":context},"awaitPromise":false}))?;
         }
         let current = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, &p.fill_mode)
+            .observe(client.bidi()?, &p.fill_mode)
             .map_err(|_| "prepared applicant observation failed")?;
         let effects = flow
             .observe(current.observation, 1)
@@ -229,7 +229,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             return Err("core did not activate applicant".into());
         };
         let outcome = activate_applicant(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -244,7 +244,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         fixture.wait_load(client, context, RESULT)?;
         seed_observer(client, &mut observer, &mut cursor)?;
         let current = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, &p.fill_mode)
+            .observe(client.bidi()?, &p.fill_mode)
             .map_err(|_| "applicant result observation failed")?;
         if current.observation.kind != PageKind::RequestMenu {
             return Err("applicant result was not request menu".into());
@@ -256,7 +256,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             return Err("core did not request appointment lookup".into());
         };
         let sent = activate_request(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -270,17 +270,17 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         fixture.wait_load(client, context, REQUESTED)?;
         seed_observer(client, &mut observer, &mut cursor)?;
         let result = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, &p.fill_mode)
+            .observe(client.bidi()?, &p.fill_mode)
             .map_err(|_| "request result observation failed")?;
         if result.observation.kind != PageKind::RequestNoSlots {
             return Err("request result not recognized".into());
         }
     }
     // A changed radio must not cause truncation if the page still imposes NIE length.
-    fixture.routes = vec![
+    fixture.serve(vec![
         ("GET", ENTRY, page(true, false, false, true)),
         ("POST", RESULT, SUCCESS.to_owned()),
-    ];
+    ]);
     fixture.navigate(client, context, ENTRY)?;
     let mut p = profile()?;
     p.procedure = "regreso".into();
@@ -294,7 +294,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let mut cursor = 0;
     seed_observer(client, &mut observer, &mut cursor)?;
     let current = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "length observation failed")?;
     let session = SessionId::new("document-length-fixture")?;
     let gate = DispatchGate::new(session.clone());
@@ -305,7 +305,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         expected_page: PageKind::Applicant,
     };
     let prepared = prepare_applicant(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,
@@ -322,7 +322,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("overlong document was truncated or partially filled".into());
     }
     if activate_applicant(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,
@@ -336,10 +336,10 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     // An incomplete asynchronous copy must time out without another click or submit.
     let incomplete = page(true, true, false, false)
         .replace("['txtDesCitado','AUTH EXAMPLE']", "['txtDesCitado','']");
-    fixture.routes = vec![
+    fixture.serve(vec![
         ("GET", ENTRY, incomplete),
         ("POST", RESULT, SUCCESS.to_owned()),
-    ];
+    ]);
     fixture.navigate(client, context, ENTRY)?;
     p.fill_mode = "copy".into();
     p.access_mode = "certificate".into();
@@ -350,7 +350,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let mut cursor = 0;
     seed_observer(client, &mut observer, &mut cursor)?;
     let current = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "copy")
+        .observe(client.bidi()?, "copy")
         .map_err(|_| "incomplete copy observation failed")?;
     let session = SessionId::new("incomplete-copy-fixture")?;
     let gate = DispatchGate::new(session.clone());
@@ -361,7 +361,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         expected_page: PageKind::Applicant,
     };
     if prepare_applicant(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,
@@ -376,7 +376,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     }
     if client.call("script.evaluate",json!({"expression":"window.copyClicks===1 && document.getElementById('txtDesCitado').value===''","target":{"context":context},"awaitPromise":false}))?["result"]["value"]!=true {return Err("incomplete copy was clicked again".into());}
     if activate_applicant(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,

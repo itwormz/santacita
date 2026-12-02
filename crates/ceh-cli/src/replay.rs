@@ -211,9 +211,9 @@ impl Run<'_> {
         offices: Vec<String>,
         mode: ControlMode,
     ) -> Result<bool, ReplayError> {
-        let inserted = self
+        let event = self
             .ledger
-            .record(CounterObservation {
+            .record_event(CounterObservation {
                 key: EventKey {
                     scope: self.scope.clone(),
                     kind,
@@ -225,11 +225,11 @@ impl Run<'_> {
                 automated: true,
             })
             .map_err(|_| ReplayError::InvalidInput)?;
-        if inserted {
-            let event = self.ledger.events().last().expect("inserted event").clone();
+        let inserted = event.is_some();
+        if let Some(event) = event {
             track(
                 &mut self.errors,
-                StatisticsWriter::new(self.db).counter(&event),
+                StatisticsWriter::new(self.db).counter(event),
             );
         }
         Ok(inserted)
@@ -241,13 +241,8 @@ impl Run<'_> {
         let details = self
             .booking_doc
             .as_ref()
-            .and_then(|doc| {
-                self.ledger.events().iter().rev().find(|event| {
-                    event.key.kind == CounterKind::Booking
-                        && event.key.identity == EvidenceId::Document(doc.clone())
-                })
-            })
-            .map(|event| serde_json::to_value(&event.booking_details).expect("public details"))
+            .and_then(|doc| self.ledger.booking_details(&self.scope, doc))
+            .map(|details| serde_json::to_value(details).expect("public details"))
             .unwrap_or(json!({}));
         let manual = self.flow.control().mode() == ControlMode::Manual;
         let state = ceh_services::notifications::notification_state(&ceh_services::notifications::NotificationStateInput {
@@ -718,6 +713,6 @@ pub async fn run(spec: ReplaySpec, db: &mut Connection) -> Result<Value, ReplayE
             )
         });
     Ok(
-        json!({"schema_version":1,"offline":true,"native_browser_started":false,"network_delivery_performed":false,"native_vault_accessed":false,"control":state.flow.control(),"trace":trace,"browser_actions":state.browser.actions().iter().map(|action|json!({"guard":action.guard,"action":action.action})).collect::<Vec<_>>(),"session_counters":state.ledger.totals(&state.scope.profile),"statistics":statistics,"statistics_errors":state.errors,"journal":state.journal.rows(),"timeline":timeline,"notifications":state.notifications,"public_card":card,"native_adapter_gaps":["DOM preparation and authentication","reload and recovery command execution","native cancellation and window behavior"]}),
+        json!({"schema_version":1,"offline":true,"native_browser_started":false,"network_delivery_performed":false,"native_vault_accessed":false,"control":state.flow.control(),"trace":trace,"browser_actions":state.browser.finish(),"session_counters":state.ledger.totals(&state.scope.profile),"statistics":statistics,"statistics_errors":state.errors,"journal":state.journal.finish(),"timeline":timeline,"notifications":state.notifications,"public_card":card,"native_adapter_gaps":["DOM preparation and authentication","reload and recovery command execution","native cancellation and window behavior"]}),
     )
 }

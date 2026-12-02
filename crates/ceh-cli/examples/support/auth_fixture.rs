@@ -27,9 +27,9 @@ fn inspect(
 ) -> Result<AuthFacts> {
     seed_observer(client, observer, cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "auth page read failed")?;
-    read_auth_facts(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+    read_auth_facts(client.bidi()?, &page)
         .map_err(|_| "auth facts read failed".into())
 }
 pub fn run(client: &mut Client, context: &str) -> Result<()> {
@@ -70,7 +70,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("portal entry facts incorrect".into());
     }
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "auth initial read failed")?;
     let session = SessionId::new("auth-entry-fixture")?;
     let gate = DispatchGate::new(session.clone());
@@ -95,7 +95,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     manual.session = probe_session;
     if !matches!(
         enter_portal(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &probe,
             &manual
@@ -105,7 +105,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("manual auth entry was not blocked".into());
     }
     let sent = enter_portal(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         guard,

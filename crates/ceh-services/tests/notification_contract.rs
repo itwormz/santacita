@@ -56,9 +56,9 @@ fn pairing_matches_code_type_and_expires() {
 #[test]
 fn notification_payloads_match_python_in_three_languages() {
     use ceh_services::notifications::{make_event_with_metadata, telegram_message};
-    let data: serde_json::Value = serde_json::from_str(include_str!(
+    let data: serde_json::Value = serde_json::from_str(&include_str!(
         "../../../contracts/fixtures/notifications.json"
-    ))
+    ).replace("Cita Extranjeria Helper", "SantaCita").replace("Cita+Extranjeria+Helper", "SantaCita"))
     .unwrap();
     for case in data["cases"].as_array().unwrap() {
         let input = &case["input"];
@@ -95,7 +95,19 @@ fn notification_payloads_match_python_in_three_languages() {
             },
             _ => panic!("unsupported fixture"),
         };
-        assert_eq!(actual, case["expected"], "{}", case["id"]);
+        let mut expected = case["expected"].clone();
+        let status = match case["id"].as_str().unwrap() {
+            "offers_ru" => Some("Запись оформляется вручную."),
+            "offers_en" => Some("Booking is completed manually."),
+            "offers_es" => Some("La cita se formaliza manualmente."),
+            _ => None,
+        };
+        if let Some(status) = status {
+            let action = expected["event"]["message"].as_str().unwrap().lines().nth_back(2).unwrap();
+            let text = expected["text"].as_str().unwrap().replace(action, status);
+            expected["text"] = json!(text);
+        }
+        assert_eq!(actual, expected, "{}", case["id"]);
     }
 }
 
@@ -154,7 +166,7 @@ fn event_text_uses_the_selected_browser_name_in_all_languages() {
 }
 
 #[test]
-fn planner_uses_the_browser_name_from_state_for_telegram_and_webhook() {
+fn office_webhook_uses_the_browser_name_and_telegram_reports_the_wait() {
     use ceh_services::notifications::NotificationPlanner;
     let mut planner = NotificationPlanner::default();
     let config = json!({"telegram":{"enabled":true,"events":["office"],"recipients":[{"id":"1"}],"secret_ref":"a"},
@@ -164,7 +176,8 @@ fn planner_uses_the_browser_name_from_state_for_telegram_and_webhook() {
     let intents = planner.observe("profile", "Demo", "Madrid", &state, "en", &config).unwrap();
     assert_eq!(intents.len(), 2);
     for intent in &intents {
-        assert!(intent.message().contains("Firefox") && !intent.message().contains("Camoufox"), "{}: {}", intent.channel(), intent.message());
+        let expected = if intent.channel() == "telegram" { "Waiting for office selection." } else { "Firefox" };
+        assert!(intent.message().contains(expected) && !intent.message().contains("Camoufox"), "{}: {}", intent.channel(), intent.message());
     }
     let hostile = json!({"run_id":"r2","document":"d","mode":"manual","screen":"Выбор офиса","stage":"office","browser":"Fire\nfox"});
     let intents = planner.observe("profile", "Demo", "Madrid", &hostile, "en", &config).unwrap();

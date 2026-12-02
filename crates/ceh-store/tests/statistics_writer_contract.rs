@@ -12,7 +12,7 @@ fn scope() -> EventScope {
 #[test]
 fn persisted_counter_dedup_and_booking_enrichment_preserve_time() {
     let mut db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';").unwrap();
     let event = PublicEvent {
         key: EventKey {
@@ -55,7 +55,7 @@ fn persisted_counter_dedup_and_booking_enrichment_preserve_time() {
 #[test]
 fn live_phase_heartbeat_extends_same_page_and_loading_does_not_clear_error() {
     let mut db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';").unwrap();
     let observed = Observation {
         document: DocumentId::new("doc").unwrap(),
@@ -93,7 +93,7 @@ fn stored_events_and_serial_episodes_match_python() {
     .unwrap();
     for case in corpus["cases"].as_array().unwrap() {
         let mut db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+        db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
         db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';").unwrap();
         for step in case["input"]["steps"].as_array().unwrap() {
             let at = 1793361600000 + step["at"].as_i64().unwrap() * 1000;
@@ -208,7 +208,7 @@ fn stored_events_and_serial_episodes_match_python() {
 #[test]
 fn heartbeat_does_not_bridge_gap_over_35_seconds_by_rounding() {
     let mut db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT ''; ").unwrap();
     let start = 1793361600100;
     let mut writer = StatisticsWriter::new(&mut db);
@@ -229,7 +229,7 @@ fn heartbeat_does_not_bridge_gap_over_35_seconds_by_rounding() {
 
 fn notice_db() -> rusqlite::Connection {
     let db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT ''").unwrap();
     db
 }

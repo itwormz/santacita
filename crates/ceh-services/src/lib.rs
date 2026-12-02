@@ -7,3 +7,5 @@ pub mod portable_update;
 pub mod updates;
 pub mod release_versions;
 pub mod attestations;
+
+mod release_integrity;

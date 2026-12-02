@@ -45,42 +45,61 @@ impl Drop for OwnedChild {
         let _ = self.0.wait();
     }
 }
+enum Transport {
+    Cdp {
+        socket: Box<WebSocket<TcpStream>>,
+        id: u64,
+    },
+    Bidi {
+        connection: Box<ceh_browser::bidi::BidiConnection>,
+        ticket: Option<ceh_browser::bidi::Ticket>,
+    },
+}
 struct Client {
-    socket: Option<WebSocket<TcpStream>>,
-    bidi: Option<ceh_browser::bidi::BidiConnection>,
-    ticket: Option<ceh_browser::bidi::Ticket>,
-    id: u64,
+    transport: Transport,
     events: Vec<Value>,
 }
 impl Client {
     fn connect(port: u16, path: &str) -> Result<Self> {
-        if path == "/session" {
-            let address = format!("127.0.0.1:{port}").parse()?;
-            let bidi = ceh_browser::bidi::BidiConnection::connect(address, Duration::from_secs(5))
+        let address = format!("127.0.0.1:{port}").parse()?;
+        let transport = if path == "/session" {
+            let connection = ceh_browser::bidi::BidiConnection::connect(address, Duration::from_secs(5))
                 .map_err(|_| "BiDi connection unavailable")?;
-            return Ok(Self {
-                socket: None,
-                bidi: Some(bidi),
-                ticket: None,
-                id: 0,
-                events: vec![],
-            });
-        }
-        let stream = TcpStream::connect_timeout(
-            &format!("127.0.0.1:{port}").parse()?,
-            Duration::from_secs(1),
-        )?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let (socket, _) = tungstenite::client(format!("ws://127.0.0.1:{port}{path}"), stream)?;
-        Ok(Self {
-            socket: Some(socket),
-            bidi: None,
-            ticket: None,
-            id: 0,
-            events: vec![],
-        })
+            Transport::Bidi { connection: Box::new(connection), ticket: None }
+        } else {
+            let stream = TcpStream::connect_timeout(&address, Duration::from_secs(1))?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+            let (socket, _) = tungstenite::client(format!("ws://127.0.0.1:{port}{path}"), stream)?;
+            Transport::Cdp { socket: Box::new(socket), id: 0 }
+        };
+        Ok(Self { transport, events: vec![] })
     }
+
+    fn bidi(&mut self) -> Result<&mut ceh_browser::bidi::BidiConnection> {
+        match &mut self.transport {
+            Transport::Bidi { connection, ticket: None } => Ok(connection),
+            Transport::Bidi { .. } => Err("fixture command still waiting for a reply".into()),
+            Transport::Cdp { .. } => Err("fixture requires BiDi".into()),
+        }
+    }
+
+    fn bidi_available(&self) -> bool {
+        matches!(&self.transport, Transport::Bidi { connection, .. } if connection.available())
+    }
+
+    fn event_count(&self) -> usize {
+        self.events.len()
+    }
+    fn events_since(&self, cursor: usize) -> impl Iterator<Item = &Value> {
+        self.events.iter().skip(cursor)
+    }
+    fn collect_bidi_events(&mut self) -> Result<()> {
+        let batch = self.bidi()?.take_events();
+        self.events.extend(batch);
+        Ok(())
+    }
+
     fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         if std::env::var_os("CEH_SPIKE_TRACE").is_some() {
             eprintln!("protocol: {method}");
@@ -89,47 +108,46 @@ impl Client {
         self.receive()
     }
     fn send(&mut self, method: &str, params: Value) -> Result<()> {
-        if let Some(bidi) = &mut self.bidi {
-            self.ticket = Some(
-                bidi.send(method, params)
-                    .map_err(|_| "BiDi command delivery unknown")?,
-            );
-            return Ok(());
+        match &mut self.transport {
+            Transport::Bidi { connection, ticket } => {
+                *ticket = Some(connection.send(method, params)
+                    .map_err(|_| "BiDi command delivery unknown")?);
+            }
+            Transport::Cdp { socket, id } => {
+                *id += 1;
+                socket.send(Message::Text(
+                    json!({"id":*id,"method":method,"params":params}).to_string().into(),
+                ))?;
+            }
         }
-        self.id += 1;
-        self.socket
-            .as_mut()
-            .ok_or("missing CDP socket")?
-            .send(Message::Text(
-                json!({"id":self.id,"method":method,"params":params})
-                    .to_string()
-                    .into(),
-            ))?;
         Ok(())
     }
     fn receive(&mut self) -> Result<Value> {
-        if let Some(bidi) = &mut self.bidi {
-            let result = bidi.receive(self.ticket.take().ok_or("missing BiDi ticket")?);
-            self.events.extend(bidi.take_events());
-            return result.map_err(|error| format!("BiDi command failed: {error:?}").into());
-        }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            let message = self.socket.as_mut().ok_or("missing CDP socket")?.read()?;
-            if let Message::Text(text) = message {
-                let value: Value = serde_json::from_str(&text)?;
-                if value["id"] == self.id {
-                    if value.get("error").is_some() || value["type"] == "error" {
-                        return Err("protocol command rejected".to_string().into());
+        match &mut self.transport {
+            Transport::Bidi { connection, ticket } => {
+                let result = connection.receive(ticket.take().ok_or("missing BiDi ticket")?);
+                self.events.extend(connection.take_events());
+                result.map_err(|error| format!("BiDi command failed: {error:?}").into())
+            }
+            Transport::Cdp { socket, id } => {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while Instant::now() < deadline {
+                    if let Message::Text(text) = socket.read()? {
+                        let value: Value = serde_json::from_str(&text)?;
+                        if value["id"] == *id {
+                            if value.get("error").is_some() || value["type"] == "error" {
+                                return Err("protocol command rejected".into());
+                            }
+                            return Ok(value["result"].clone());
+                        }
+                        if self.events.len() < 256 {
+                            self.events.push(value);
+                        }
                     }
-                    return Ok(value["result"].clone());
                 }
-                if self.events.len() < 256 {
-                    self.events.push(value);
-                }
+                Err("protocol deadline".into())
             }
         }
-        Err("protocol deadline".into())
     }
 }
 fn main() -> Result<()> {
@@ -245,7 +263,7 @@ fn main() -> Result<()> {
         client.call("Network.enable", json!({}))?;
         None
     } else {
-        client.bidi.as_mut().ok_or("missing BiDi connection")?
+        client.bidi()?
             .call("session.new", json!({"capabilities":{}}))
             .map_err(|error| format!("BiDi session failed: {error:?}"))?;
         client.call("session.subscribe",json!({"events":["network.beforeRequestSent","network.responseCompleted","browsingContext.load","browsingContext.navigationStarted"]}))?;
@@ -287,43 +305,43 @@ fn main() -> Result<()> {
         return cookie_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("auth-methods") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("auth method fixture requires BiDi".into());
         }
         return auth_method_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("auth") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("auth fixture requires BiDi".into());
         }
         return auth_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("refresh") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("refresh fixture requires BiDi".into());
         }
         return refresh_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("passive") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("passive fixture requires BiDi".into());
         }
         return passive_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("exit") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("exit fixture requires BiDi".into());
         }
         return exit_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("contact") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("contact fixture requires BiDi".into());
         }
         return contact_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
     }
     if std::env::args().nth(2).as_deref() == Some("trusted-input") {
-        if client.bidi.is_none() {
+        if cdp {
             return Err("trusted input fixture requires BiDi".into());
         }
         return trusted_input_fixture::run(
@@ -485,7 +503,7 @@ fn main() -> Result<()> {
     } else {
         None
     };
-    let script_id = client.events.iter().find_map(|e| {
+    let script_id = client.events_since(0).find_map(|e| {
         if cdp
             && e["method"] == "Network.responseReceived"
             && e["params"]["response"]["url"]
@@ -539,11 +557,9 @@ fn main() -> Result<()> {
     }
     std::thread::sleep(Duration::from_millis(400));
     let _ = evaluate(&mut client, "document.title");
-    let observed_post = client
-        .events
-        .iter()
+    let observed_post = client.events_since(0)
         .any(|e| e["params"]["request"]["method"] == "POST");
-    let report = json!({"candidate":kind,"protocol":if cdp{"cdp"}else{"bidi"},"python_runtime":false,"node_runtime":false,"isolated_profile":true,"localhost_fixture":true,"dom":facts,"popup_opened":popup,"isolated_context_reset_preserves_other_input_scroll":context_isolation,"separate_process_exit_preserves_other_input_scroll":process_isolation,"passive_script_body":script_body,"bidi_collector_available":collector.is_some(),"submit_commands_sent":1,"lost_response_fixture":lost_response,"post_requests_received":server.posts.load(Ordering::SeqCst),"post_method_event":observed_post,"events_received":client.events.len(),"not_verified":["certificate and Clave","manual/background/lock behavior","production recovery","production adapter cancellation"]});
+    let report = json!({"candidate":kind,"protocol":if cdp{"cdp"}else{"bidi"},"python_runtime":false,"node_runtime":false,"isolated_profile":true,"localhost_fixture":true,"dom":facts,"popup_opened":popup,"isolated_context_reset_preserves_other_input_scroll":context_isolation,"separate_process_exit_preserves_other_input_scroll":process_isolation,"passive_script_body":script_body,"bidi_collector_available":collector.is_some(),"submit_commands_sent":1,"lost_response_fixture":lost_response,"post_requests_received":server.posts.load(Ordering::SeqCst),"post_method_event":observed_post,"events_received":client.event_count(),"not_verified":["certificate and Clave","manual/background/lock behavior","production recovery","production adapter cancellation"]});
     println!("{}", serde_json::to_string_pretty(&report)?);
     if server.posts.load(Ordering::SeqCst) != 1 || !observed_post {
         return Err("POST evidence mismatch".into());

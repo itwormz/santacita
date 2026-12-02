@@ -8,7 +8,7 @@ fn now() -> DateTime<Utc> {
 }
 fn db() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db.execute(
         "INSERT INTO baseline VALUES ('fixture',?1)",
         [r#"{"checks":12,"_offices":["Legacy office"],"_last_office":"Legacy office"}"#],
@@ -79,7 +79,7 @@ fn read_queries_match_independent_python_fixtures() {
     for case in fixtures["cases"].as_array().unwrap() {
         let input = &case["input"];
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+        db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
         db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT ''").unwrap();
         for episode in input.get("episodes").and_then(serde_json::Value::as_array).into_iter().flatten() {
             let start = episode["start"].as_str().unwrap();
@@ -273,7 +273,7 @@ fn dashboard_file_does_not_create_or_migrate_storage() {
     assert!(!path.exists());
     let connection = Connection::open(&path).unwrap();
     connection
-        .execute_batch(include_str!("../src/schema.sql"))
+        .execute_batch(include_str!("../src/statistics_data/schema.sql"))
         .unwrap();
     connection
         .execute(
@@ -417,7 +417,7 @@ fn appointment_offices_keep_last_observed_and_legacy_default_without_creating_db
 
 #[test]
 fn reader_tolerates_a_database_without_the_notice_table_and_evidence_column() {
-    let old_schema: String = include_str!("../src/schema.sql")
+    let old_schema: String = include_str!("../src/statistics_data/schema.sql")
         .lines()
         .filter(|line| !line.contains("applicant_notices"))
         .collect::<Vec<_>>()
@@ -435,7 +435,7 @@ fn a_dashboard_read_waits_out_a_write_that_takes_a_few_hundred_milliseconds() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("profile-statistics.sqlite3");
     let writer = Connection::open(&path).unwrap();
-    writer.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    writer.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
     let release = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(400));

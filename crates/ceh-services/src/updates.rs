@@ -1,10 +1,9 @@
 //! Public releases, optional beta channel and verified native package downloads.
 use crate::release_versions::version_key;
+pub use crate::release_integrity::{REPOSITORIES, UpdateError};
+use crate::release_integrity::file_sha256;
 use serde_json::Value;
 use std::io::Read;
-pub const REPOSITORIES: [&str;2] = ["https://github.com/itwormz/santacita", "https://github.com/itwormz/extranjeria-cita-helper"];
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpdateError { Invalid, Network, Cancelled }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Latest { pub version: String, pub url: String, pub repository: String }
 pub fn api_url(repository: &str, suffix: &str) -> Result<String,UpdateError> {
@@ -255,13 +254,6 @@ fn release_commit(client:&reqwest::blocking::Client,repository:&str,version:&str
         match object["type"].as_str(){Some("commit")=>return Ok(sha.into()),Some("tag")=>url=api_url(repository,&format!("/git/tags/{sha}"))?,_=>return Err(UpdateError::Invalid)}
     }
     Err(UpdateError::Invalid)
-}
-/// Lower-case hex SHA-256 of a file, read in chunks (sha2 0.11 no longer implements `io::Write`).
-pub(crate) fn file_sha256(path:&std::path::Path)->Result<String,UpdateError>{
-    use sha2::{Digest,Sha256};
-    let mut file=std::fs::File::open(path).map_err(|_|UpdateError::Invalid)?;let (mut hash,mut buffer)=(Sha256::new(),vec![0u8;64*1024]);
-    loop{let read=file.read(&mut buffer).map_err(|_|UpdateError::Invalid)?;if read==0{break;}hash.update(&buffer[..read]);}
-    Ok(hex::encode(hash.finalize()))
 }
 pub fn verify_download(path:&std::path::Path,include_beta:bool)->Result<(),UpdateError>{
     let name=path.file_name().and_then(|v|v.to_str()).ok_or(UpdateError::Invalid)?;

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### New
+
+- Use `/menu` in a linked private Telegram chat to check the selected profile and control its search while SantaCita is open. Optionally send a menu button when a search starts. Menu buttons expire five minutes after the message is sent.
+- Open Cl@ve Móvil from a sign-in button in a linked private Telegram chat.
+
+### Fixes
+
+- Leave JavaScript confirmation dialogs open in Chromium browsers during manual booking or pause.
+- The Work journal labels grouped “no appointments” rows as journal entries. The Today and All totals show the actual number of appointment checks.
+
 ## 0.4.11
 
 ### New

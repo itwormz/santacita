@@ -27,7 +27,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     // fetch, focus or scroll command participates in collecting those bodies.
     let mut queue =
         ceh_browser::passive::ResponseQueue::new(context).map_err(|_| "passive queue invalid")?;
-    for event in &client.events {
+    for event in client.events_since(0) {
         queue.ingest(event);
     }
     let batch = queue.drain();
@@ -52,7 +52,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             continue;
         };
         let body = ceh_browser::passive::read_response(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &collector,
             &candidate,
         )

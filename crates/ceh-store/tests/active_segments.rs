@@ -13,7 +13,7 @@ fn scope(session: &str) -> EventScope {
 }
 fn database() -> rusqlite::Connection {
     let db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db
 }
 fn rows(db: &rusqlite::Connection) -> i64 {

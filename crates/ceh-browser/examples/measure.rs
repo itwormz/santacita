@@ -17,10 +17,12 @@ struct Lab {
 }
 impl Lab {
     fn call(&mut self, method: &str, params: Value) -> Value {
-        let result = self.browser.connection().call(method, params).unwrap_or_else(|e| panic!("{method}: {e:?}"));
-        // The page produces many protocol events; nothing here consumes them.
-        let _ = self.browser.connection().take_events();
-        result
+        self.browser.with_automation(|connection| {
+            let result = connection.call(method, params).unwrap_or_else(|e| panic!("{method}: {e:?}"));
+            // The page produces many protocol events; nothing here consumes them.
+            let _ = connection.take_events();
+            result
+        }).expect("active measurement browser")
     }
     fn chord(&mut self, modifier: &str, key: &str) {
         let context = self.browser.context().to_owned();

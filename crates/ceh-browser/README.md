@@ -5,7 +5,7 @@ Brave and Windows Edge through its CDP adapter. Each search profile and engine
 has a separate app-owned persistent browser profile. Personal tabs are not attached.
 Snap installations are rejected because they cannot access that profile directory.
 
-The desktop worker in `ceh-desktop/src/search.rs` owns browser startup, observation,
+The desktop worker in `ceh-desktop/src/search/worker.rs` owns browser startup, observation,
 core effects, timing updates, recovery and shutdown. `SessionDriver` maps core
 effects to guarded native actions; the interface cannot submit scripts or selectors.
 The common transport records sanitized command summaries and first-party network
