@@ -63,7 +63,7 @@ export function displayRows(entries:Entry[],ctx:ViewContext):DisplayRow[]{
    return {key:`e${entry.id}`,kind:'pass',cells:[ctx.time(entry.time),entry.reason==='restart'?`${title} · ${ctx.t('перезапуск')}`:title],icon:'restart',wrap:false};
   }
   if(entry.kind==='wait'){
-   return {key:`e${entry.id}`,kind:'wait',cells:[range(entry.first,entry.last,ctx),entry.count>1?ctx.fill(ctx.t('Сит нет · проверок: {count}'),{count:String(entry.count)}):ctx.t('Сит нет')],icon:'clock',wrap:false};
+   return {key:`e${entry.id}`,kind:'wait',cells:[range(entry.first,entry.last,ctx),entry.count>1?ctx.fill(ctx.t('Сит нет · записей в журнале: {count}'),{count:String(entry.count)}):ctx.t('Сит нет')],icon:'clock',wrap:false};
   }
   const row=entry.row;
   const what=ctx.what(row);
