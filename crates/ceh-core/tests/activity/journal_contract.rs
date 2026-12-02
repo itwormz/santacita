@@ -182,3 +182,16 @@ fn a_search_that_ends_with_an_error_marks_the_open_step_failed_not_stopped_by_th
     let step = stopped.rows().iter().find(|r| r.event == JournalEvent::Visit).unwrap();
     assert_eq!(step.status, JournalStatus::Cancelled);
 }
+
+#[test]
+fn a_missing_browser_ends_the_open_step_and_leaves_an_explicit_failure_row() {
+    let mut journal = PageJournal::new();
+    journal.observe(DocumentId::new("tab").unwrap(), PageKind::Province, false, 500).unwrap();
+    journal.event(JournalEvent::BrowserLost, None, None, false, 1_000).unwrap();
+    assert_eq!(journal.rows()[0].status, JournalStatus::Interrupted);
+    assert_eq!(journal.rows()[0].ended_at, Some(1_000));
+    let row = journal.rows().last().unwrap();
+    assert_eq!(row.event, JournalEvent::BrowserLost);
+    assert_eq!(row.status, JournalStatus::Failed);
+    assert_eq!(row.ended_at, Some(1_000));
+}

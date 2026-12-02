@@ -31,6 +31,8 @@ pub enum JournalEvent {
     Visit,
     Start,
     Finish,
+    BrowserLost,
+    BrowserEventGap,
     Pause,
     Resume,
     FlowStart,
@@ -364,6 +366,8 @@ impl PageJournal {
             event,
             Start
                 | Finish
+                | BrowserLost
+                | BrowserEventGap
                 | Pause
                 | Resume
                 | FlowStart
@@ -405,7 +409,7 @@ impl PageJournal {
                 let preserve = event == FlowRestart
                     && stage == Some(PageKind::Province)
                     && row.document.as_ref() == document.as_ref();
-                if matches!(event, Finish | FlowRestart) && row.ended_at.is_none() && !preserve {
+                if matches!(event, Finish | BrowserLost | FlowRestart) && row.ended_at.is_none() && !preserve {
                     if row.stage == Some(PageKind::Booking) {
                         row.status = JournalStatus::DateAvailable;
                     } else if row.status != JournalStatus::Failed {
@@ -420,7 +424,7 @@ impl PageJournal {
                 }
             }
             let status = match event {
-                StatisticsError => JournalStatus::Failed,
+                StatisticsError | BrowserLost | BrowserEventGap => JournalStatus::Failed,
                 FlowRestart => JournalStatus::NewPass,
                 Pause => JournalStatus::Paused,
                 Start | Resume | FlowStart => JournalStatus::Processing,

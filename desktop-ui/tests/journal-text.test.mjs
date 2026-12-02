@@ -35,3 +35,7 @@ test('a reset to the first page says so plainly',()=>{
  assert.equal(journalMessage(row({stage:'applicant',status:'unconfirmed',destination:'province'})).template,'Сайт вернул на выбор провинции');
  assert.equal(journalMessage(row({stage:'applicant',status:'unconfirmed',destination:'office'})).template,'Другая страница → {destination}');
 });
+
+test('the journal names a lost browser or tab instead of a generic finish', () => {
+ assert.equal(journalMessage(row({event:'browser_lost',stage:null,status:'failed'})).template,'Поиск остановлен: браузер или вкладка недоступны');
+});

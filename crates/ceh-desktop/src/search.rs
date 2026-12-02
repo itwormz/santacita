@@ -13,6 +13,7 @@ use ceh_core::{
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
+    time::Instant,
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc},
 };
 #[derive(Clone, Default, Serialize)]
@@ -35,6 +36,9 @@ pub struct SearchSnapshot {
     /// Today's budget (Python `summary()` keys) while a search runs; the window shows it and its wait reason.
     pub appointment_budget: Option<ceh_core::appointment_budget::BudgetSummary>,
     pub revision: u64,
+    pub worker_idle_ms: Option<u64>,
+    #[serde(skip)]
+    worker_tick: Option<Instant>,
     #[serde(skip)]
     pub start_revision: u64,
 }
@@ -101,7 +105,12 @@ impl SearchController {
     pub fn snapshot(&self) -> Result<SearchSnapshot, &'static str> {
         self.state
             .lock()
-            .map(|s| s.clone())
+            .map(|s| {
+                let mut snapshot = s.clone();
+                snapshot.worker_idle_ms = s.worker_tick.filter(|_| s.active)
+                    .map(|tick| tick.elapsed().as_millis() as u64);
+                snapshot
+            })
             .map_err(|_| "search_unavailable")
     }
     /// Prepare to close the window: stops a running search (closing its browser unless it was handed to
@@ -289,6 +298,7 @@ impl SearchController {
         *self.state.lock().map_err(|_| "search_unavailable")? = SearchSnapshot {
             profile: Some(id.into()),
             active: true,
+            worker_tick: Some(Instant::now()),
             start_revision: revision,
             revision,
             ..Default::default()
@@ -433,6 +443,19 @@ mod close_plan_tests {
         assert_eq!(close_plan(true, false), ClosePlan::StopAndCloseBrowser);
         // A booking in progress stays open: the app only stops its own automation.
         assert_eq!(close_plan(true, true), ClosePlan::StopKeepBrowser);
+    }
+    #[test]
+    fn worker_silence_is_reported_only_while_the_search_is_active() {
+        let controller = SearchController::default();
+        {
+            let mut state = controller.state.lock().unwrap();
+            state.active = true;
+            state.worker_tick = Instant::now().checked_sub(std::time::Duration::from_secs(601));
+        }
+        let snapshot = controller.snapshot().unwrap();
+        assert!(snapshot.worker_idle_ms.unwrap() >= 600_000);
+        controller.state.lock().unwrap().active = false;
+        assert_eq!(controller.snapshot().unwrap().worker_idle_ms, None);
     }
     #[test]
     fn shutting_down_an_idle_controller_needs_no_wait() {

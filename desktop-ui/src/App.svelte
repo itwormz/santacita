@@ -1,6 +1,8 @@
 <script lang="ts">
 import {version as appVersion} from '../package.json';
-import {onMount} from 'svelte';import {journalText,nextSelection} from './journal-copy';import {buildEntries,displayRows,type DisplayRow} from './journal-view';import {selectionScope,defaultWidths,resizeWidths,loadWidths,saveWidths,type JournalKind} from './journal-columns';import {journalMessage} from './journal-text';
+import {onMount} from 'svelte';
+import {searchHealth,type SearchHealth} from './search-health';
+import {journalText,nextSelection} from './journal-copy';import {buildEntries,displayRows,type DisplayRow} from './journal-view';import {selectionScope,defaultWidths,resizeWidths,loadWidths,saveWidths,type JournalKind} from './journal-columns';import {journalMessage} from './journal-text';
 import {developerState,legacyCandidates,checkUpdates,type UpdateStatus,searchSnapshot,startSearch,controlSearch,showSearchBrowser,copyText,resetSession,loadStatistics,loadBudget,loadJournalHistory,setDailyTarget,tryAppointmentNow,resumeSearch,type SearchSnapshot,type SearchRow} from './bridge';
 import {budgetLine,sourceKey,waitReasonKey,attemptWindowLabel,showTryNowButton,canResume,type BudgetSummary} from './budget';
 import DailyBudgetDialog from './DailyBudgetDialog.svelte';import ImportOfferDialog from './ImportOfferDialog.svelte';
@@ -30,7 +32,36 @@ const rowsKey=$derived(`${search?.profile}|${search?.rows.length}|${search?.rows
 $effect(()=>{const id=selected;rowsKey;let current=true;if(native&&id)loadJournalHistory(id).then(value=>{if(current){history=value;historyFor=id;}}).catch(()=>{if(current){history=[];historyFor=null;}});return()=>{current=false;};});
 let budget=$derived(search?.active&&search.profile===selected?search.appointment_budget:idleFor===selected?idleBudget:null);
 $effect(()=>{const id=selected;const active=search?.active;let current=true;if(native&&id&&!active)loadBudget(id).then(value=>{if(current){idleBudget=value;idleFor=id;}}).catch(()=>{if(current){idleBudget=null;idleFor=id;}});return()=>{current=false;};});
-onMount(()=>{let disposed=false;let timer:ReturnType<typeof setTimeout>;let statsAt=0;async function poll(){try{const value=await searchSnapshot();if(disposed)return;search=value;now=Date.now();if(value.active&&value.profile)selected=value.profile;if(now-statsAt>5000){statsAt=now;statsRefresh++;}}catch{/* Non-native HTML preview has no worker. */}if(!disposed)timer=setTimeout(poll,500);}void poll();return()=>{disposed=true;clearTimeout(timer);};});
+let health=$state<SearchHealth|null>(null);
+let healthLog=$state<{profile:string;time:number;reason:SearchHealth}[]>([]);
+onMount(()=>{
+ let disposed=false, pending=false, statsAt=0, lastReply=performance.now();
+ async function poll(){
+  if(pending)return;
+  pending=true;
+  try{
+   const value=await searchSnapshot();
+   if(disposed)return;
+   lastReply=performance.now();
+   search=value;
+   if(value.active&&value.profile)selected=value.profile;
+   if(Date.now()-statsAt>5000){statsAt=Date.now();statsRefresh++;}
+   checkHealth();
+  }catch{/* The independent monitor reports a sustained loss of replies. */}
+  finally{pending=false;}
+ }
+ function checkHealth(){
+  now=Date.now();
+  const reason=search?.active?searchHealth(performance.now()-lastReply,search.worker_idle_ms??null):null;
+  if(reason&&reason!==health&&search?.profile){
+   healthLog=[...healthLog.slice(-249),{profile:search.profile,time:now,reason}];
+  }
+  health=reason;
+ }
+ const timer=setInterval(()=>{checkHealth();void poll();},500);
+ void poll();
+ return()=>{disposed=true;clearInterval(timer);};
+});
 $effect(()=>{const id=selected;const connected=native;const day=statisticsDay;statsRefresh;let current=true;if(connected&&id)loadStatistics(id).then(value=>{if(current)checkSummary={profile:id,day,...workCheckTotals(value)};}).catch(()=>{if(current)checkSummary=null;});return()=>{current=false;};});
 let startedAt:number|null=null;
 let pending=$state<PendingControl|null>(null);
@@ -51,9 +82,9 @@ async function reloadProfiles(){try{await writes.settled();const result=await bo
 let browserBusy=$state(false);
 async function showBrowser(){if(browserBusy)return;browserBusy=true;try{await showSearchBrowser();error='';}catch(e){await commandFailed(e,'Не удалось показать браузер');}finally{browserBusy=false;}}
 let currentPage=$derived(search?.page?pages[search.page]??'Неизвестная страница':'Браузер ещё не открыт');
-let searchStatus=$derived(search?.error?'Поиск остановлен с ошибкой':search?.manual?'Ручное управление':search?.paused?'Пауза':search?.attention?'Требуется участие':search?.active?(search.deadline?'Ожидание':'В работе'):'Готов к запуску');
+let searchStatus=$derived(health??(search?.error==='search_browser_lost'?'Браузер или вкладка недоступны':search?.error?'Поиск остановлен с ошибкой':search?.manual?'Ручное управление':search?.paused?'Пауза':search?.attention?'Требуется участие':search?.active?(search.deadline?'Ожидание':'В работе'):'Готов к запуску'));
 let nextAction=$derived(search?.manual?'Выбрать дату, заполнить CAPTCHA и подтвердить запись в браузере':search?.error?'Проверить браузер и запустить поиск заново':search?.paused?'Продолжить поиск':search?.attention?'Продолжить в браузере':search?.active?'Продолжение поиска автоматически':'Для начала — «Запустить»');
-let nextShown=$derived(search?.active&&!search.manual&&!search.paused&&!search.error&&search.deadline?(waitReasonKey(budget?.wait_reason)??nextAction):nextAction);
+let nextShown=$derived(health?'Ожидаем ответа приложения':search?.active&&!search.manual&&!search.paused&&!search.error&&search.deadline?(waitReasonKey(budget?.wait_reason)??nextAction):nextAction);
 let attempt=$derived(attemptWindowLabel(budget));
 const navigation=[{id:'work',label:'Работа',icon:'activity'},{id:'statistics',label:'Статистика',icon:'statistics'},{id:'settings',label:'Настройки',icon:'settings'}];
 let statisticsSelected=$state<string|null>(null);
@@ -68,7 +99,14 @@ function rowWhat(row:SearchRow){const message=journalMessage(row);const destinat
 const promoted=$derived(promotedControl(search));
 const clockText=(ms:number)=>new Date(ms).toLocaleTimeString(language,{hour12:false});
 const minuteText=(ms:number)=>new Date(ms).toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit',hour12:false});
-const journalRows=$derived.by((): DisplayRow[]=>{const rows=[...(native&&historyFor===selected?history:(search?.rows??[]))];if(journal==='timeline')return displayRows(buildEntries(rows),{time:clockText,minute:minuteText,what:rowWhat,t,fill:fillText});return rows.reverse().filter(r=>r.offices.length).map(row=>({key:`e${row.id}`,kind:'row' as const,cells:[rowTime(row),row.offices.join(' · ')] as [string,string],icon:null,wrap:true}));});
+const journalRows=$derived.by((): DisplayRow[]=>{const rows=[...(native&&historyFor===selected?history:(search?.rows??[]))];if(journal==='timeline'){
+ const incidents=healthLog.filter(entry=>entry.profile===selected).map((entry,index):SearchRow=>({
+  id:Number.MIN_SAFE_INTEGER+index, time:entry.time, event:entry.reason==='Связь с поиском потеряна'?'snapshot_unavailable':'worker_unresponsive',
+  stage:null, status:'failed', destination:null, offices:[], selected_office:'', submitted:false, checked:false, applicant_continue:false,
+  deadline:null, booking_details:{}
+ }));
+ return displayRows(buildEntries([...rows,...incidents].sort((a,b)=>a.time-b.time)),{time:clockText,minute:minuteText,what:rowWhat,t,fill:fillText});
+ }return rows.reverse().filter(r=>r.offices.length).map(row=>({key:`e${row.id}`,kind:'row' as const,cells:[rowTime(row),row.offices.join(' · ')] as [string,string],icon:null,wrap:true}));});
 const pickedIndexes=$derived(journalRows.map((row,index)=>picked.includes(row.key)?index:-1).filter(index=>index>=0));
 const scope=$derived(selectionScope(journal,search?.profile,search?.active));
 $effect(()=>{scope;picked=[];anchor=null;journalMenu=null;});
@@ -121,10 +159,10 @@ function keyboard(event:KeyboardEvent){if(event.key==='Escape'){profileMenu=fals
  <div class="profile-row"><label for="profile-trigger">{t('Профиль')}</label><div class="profile-picker"><button id="profile-trigger" disabled={Boolean(search?.active)} class="profile-trigger" aria-expanded={profileMenu} aria-haspopup="listbox" onclick={()=>profileMenu=!profileMenu}><span>{profile?.label??t('Выбрать профиль')}</span><Icon name="chevron-down" size={16}/></button>{#if profileMenu}<div class="popup profile-options" role="listbox" aria-label={t('Профиль')} tabindex="-1">{#each data?.profiles??[] as option}<button role="option" aria-selected={selected===option.id} onclick={()=>chooseProfile(option.id)}>{option.label}</button>{:else}<span class="empty-option">{t('Профилей пока нет')}</span>{/each}</div>{/if}</div></div>
  <div class="service"><Icon name="id" size={16}/><span>{profile?service(profile.procedure):'—'}</span></div>
  <section class="status" aria-label={t('Состояние поиска')}>
-  <div class="status-lines"><span class="caption">{t('Страница')}</span><strong>{t(currentPage)}</strong><span class="caption">{t('Бот')}</span><strong class:muted={!search?.active} class:attention={search?.attention}>{t(searchStatus)}</strong><span class="caption">{t('Далее')}</span><strong>{t(nextShown)}</strong></div>
-  <div class="timer"><b>{countdown(search?.deadline??null,now)}</b><span>{t('до следующего действия')}</span></div>
+  <div class="status-lines"><span class="caption">{t('Страница')}</span><strong>{t(currentPage)}</strong><span class="caption">{t('Бот')}</span><strong class:muted={!search?.active} class:attention={search?.attention||health!==null} title={t(searchStatus)}>{t(searchStatus)}</strong><span class="caption">{t('Далее')}</span><strong>{t(nextShown)}</strong></div>
+  <div class="timer"><b>{countdown(health?null:search?.deadline??null,now)}</b><span>{t('до следующего действия')}</span></div>
  </section>
- <p class="participation muted" class:attention={search?.attention}>{t(search?.attention||search?.manual?'Требуется участие в браузере':'Участие не требуется')}</p>{#if search?.error}<p class="error" role="alert">{t(searchErrors[search.error]??'Поиск остановлен с ошибкой')}</p>{/if}{#if search?.active&&search.warning}<p class="muted" role="status">{t(searchErrors[search.warning]??search.warning)}</p>{/if}
+ <p class="participation muted" class:attention={search?.attention}>{t(search?.attention||search?.manual?'Требуется участие в браузере':'Участие не требуется')}</p>{#if search?.error&&search.error!=='search_browser_lost'}<p class="error" role="alert">{t(searchErrors[search.error]??'Поиск остановлен с ошибкой')}</p>{/if}{#if search?.active&&search.warning}<p class="muted" role="status">{t(searchErrors[search.warning]??search.warning)}</p>{/if}
  {#if search?.active&&search.manual}<div class="booking-band"><Icon name="calendar_days" size={20}/><span>{t('Сита найдена? После оформления подтвердите запись, чтобы сохранить данные и поделиться статистикой.')}</span><button class="primary" onclick={()=>{confirmRequest=true;openTab('statistics');}}><Icon name="check"/>{t('Подтвердить запись')}</button></div>{/if}
  <div class="controls">{#if canResume(search)}<button class={(promoted==='start'?'primary':'flat')+' state-button'} disabled={pendingNow==='takeover'} onclick={()=>void resumeCommand()}><Icon name="play"/>{t(pendingNow==='takeover'?'Продолжается…':'Продолжить поиск')}</button>{:else if search?.active&&!search.manual}<button class={(promoted==='start'?'primary':'flat')+' state-button'} disabled={Boolean(pendingNow)} onclick={()=>searchCommand(search?.paused?'resume':'pause')}><Icon name={pendingNow?(pendingNow==='pause'||pendingNow==='stop'?'pause':'play'):(search.paused?'play':'pause')}/>{t(pendingNow==='pause'?'Приостанавливается…':pendingNow==='resume'?'Продолжается…':pendingNow==='start'?'Запускается…':pendingNow==='stop'?'Останавливается…':search.paused?'Продолжить':'Пауза')}</button>{:else}<button class={(promoted==='start'?'primary':'flat')+' state-button'} disabled={!native||!profile?.valid||searchBusy||Boolean(search?.active)||pendingNow==='start'} onclick={()=>void runSearch()}><Icon name="play"/>{t(pendingNow==='start'?'Запускается…':'Запустить')}</button>{/if}<button class={promoted==='browser'?'primary':'flat'} disabled={!search?.browser_pid||browserBusy} onclick={()=>void showBrowser()}><Icon name="external"/>{t('Браузер')}</button><div class="more-picker"><button class="icon-button" title={t('Ещё')} aria-label={t('Ещё')} aria-expanded={moreMenu} onpointerdown={e=>{if(e.button===0)moreMenu=!moreMenu;}} onclick={e=>{if(e.detail===0)moreMenu=!moreMenu;}}><Icon name="more"/></button>{#if moreMenu}<div class="popup more-popup" role="menu"><button role="menuitem" disabled={!selected||searchBusy} onclick={()=>{moreMenu=false;void resetBrowserSession();}}><Icon name="restart"/>{t(search?.active?'Перезапустить сессию':'Сбросить сессию')}</button><button role="menuitem" disabled={!selected} onclick={()=>{moreMenu=false;confirmRequest=true;openTab('statistics');}}><Icon name="check"/>{t('Подтвердить запись вручную')}</button></div>{/if}</div>{#if showTryNowButton(search,budget)}<button class="flat" onclick={()=>void tryNowCommand()}><Icon name="clock"/>{t('Попробовать сейчас')}</button>{/if}{#if search?.active}<button class="flat" disabled={pendingNow==='stop'} onclick={()=>void searchCommand('stop')}><Icon name="stop"/>{t(pendingNow==='stop'?'Останавливается…':'Остановить')}</button>{/if}</div>
  <p class="metrics muted">{fillText(t('Проверки за сегодня: {today} · Всего: {total}'),{today:String(todayChecks??'—'),total:String(allChecks??'—')})}</p>

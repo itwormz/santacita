@@ -73,7 +73,7 @@ export async function checkUpdates():Promise<UpdateStatus>{if(!isTauri())throw n
 export async function openPublicLink(target:'github'|'readme'|'issues'|'releases'|'firefox'|'chrome'|'brave'|'edge'|'chromium'|'sponsor'|'crypto',language:string):Promise<void>{if(!isTauri())throw new Error('native_required');await invoke('open_public_link',{target,language});}
 
 export interface SearchRow {id:number;time:number;stage:string|null;status:string;event:string;destination:string|null;offices:string[];selected_office:string;submitted:boolean;checked:boolean;applicant_continue:boolean;booking_details:{office?:string|null;offers?:{date?:string;time?:string}[]};deadline:number|null}
-export interface SearchSnapshot {profile:string|null;active:boolean;paused:boolean;manual:boolean;browser_pid:number|null;page:string|null;deadline:number|null;attention:boolean;error:string|null;warning:string|null;report_id:string|null;rows:SearchRow[];counters:{checks:number};appointment_budget:BudgetSummary|null;revision:number}
+export interface SearchSnapshot {worker_idle_ms?:number|null;profile:string|null;active:boolean;paused:boolean;manual:boolean;browser_pid:number|null;page:string|null;deadline:number|null;attention:boolean;error:string|null;warning:string|null;report_id:string|null;rows:SearchRow[];counters:{checks:number};appointment_budget:BudgetSummary|null;revision:number}
 export async function searchSnapshot():Promise<SearchSnapshot>{return invoke('search_snapshot');}
 export async function startSearch(id:string):Promise<void>{return invoke('search_start',{id});}
 export async function controlSearch(command:'pause'|'resume'|'stop'):Promise<void>{return invoke('search_control',{command});}

@@ -223,3 +223,33 @@ fn unknown_action_shapes_cannot_smuggle_text_into_the_summary() {
     let text = sanitize_command("input.performActions", &odd).to_string();
     assert!(!text.contains("SECRET"), "{text}");
 }
+
+#[test]
+fn passive_event_bursts_keep_the_connection_usable_when_automation_resumes() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        for count in [6_001, 1] {
+            let cmd: serde_json::Value =
+                serde_json::from_str(&ws.read().unwrap().into_text().unwrap()).unwrap();
+            let event = Message::Text(json!({"type":"event","method":"network.beforeRequestSent","params":{}}).to_string().into());
+            for _ in 0..count {
+                ws.send(event.clone()).unwrap();
+            }
+            ws.send(Message::Text(json!({"type":"success","id":cmd["id"],"result":{}}).to_string().into())).unwrap();
+        }
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(5)).unwrap();
+    connection.set_drop_events_on_overflow(true);
+    assert!(connection.call("browsingContext.getTree", json!({})).is_ok());
+    assert!(connection.event_gap());
+    let remaining = connection.take_events().len();
+    assert!(connection.event_gap(), "draining the buffer does not erase the gap");
+    assert!(remaining > 0 && remaining <= 256);
+    connection.set_drop_events_on_overflow(false);
+    assert!(connection.call("script.evaluate", json!({})).is_ok());
+    assert_eq!(connection.take_events().len(), 1);
+    server.join().unwrap();
+}

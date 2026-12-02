@@ -86,6 +86,7 @@ pub struct BidiConnection {
     event_bytes: usize,
     /// Learning mode while a person drives: nobody reads the events then, so a flood is dropped, not fatal.
     drop_events_on_overflow: bool,
+    event_gap: bool,
     preserve_dialogs: bool,
     native_select_commit:bool,
     /// Sanitized rows of the commands sent, drained by the diagnostics timeline.
@@ -129,6 +130,7 @@ impl BidiConnection {
             timeout,
             failed: false,
             drop_events_on_overflow: false,
+            event_gap: false,
             preserve_dialogs: false,
             events: Vec::new(),
             event_bytes: 0,
@@ -162,6 +164,7 @@ impl BidiConnection {
             timeout,
             failed: false,
             drop_events_on_overflow: false,
+            event_gap: false,
             preserve_dialogs: false,
             events: Vec::new(),
             event_bytes: 0,
@@ -247,9 +250,9 @@ impl BidiConnection {
         for event in events {
             // The CDP wire already keeps the newest events within its own cap.
             if self.events.len() >= 4096 {
+                self.event_gap = true;
                 self.events.remove(0);
             }
-            self.event_bytes += event.to_string().len();
             self.events.push(event);
         }
         result
@@ -292,6 +295,7 @@ impl BidiConnection {
                 if !self.drop_events_on_overflow {
                     return Err(ProtocolError::EventOverflow);
                 }
+                self.event_gap = true;
                 self.events.clear();
                 self.event_bytes = 0;
             }
@@ -397,6 +401,10 @@ impl BidiConnection {
     pub fn set_drop_events_on_overflow(&mut self, on: bool) {
         self.drop_events_on_overflow = on;
     }
+    pub fn event_gap(&self) -> bool {
+        self.event_gap
+    }
+
     pub fn take_events(&mut self) -> Vec<Value> {
         self.event_bytes = 0;
         std::mem::take(&mut self.events)

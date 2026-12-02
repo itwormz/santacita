@@ -322,6 +322,7 @@ impl CdpWire {
                 if let Some(frame) = params["frameId"].as_str() {
                     self.worlds.remove(frame);
                     self.loaders.remove(frame);
+                    self.urls.remove(frame);
                     self.push(json!({"type":"event","method":"browsingContext.contextDestroyed","params":{"context":frame,"url":""}}));
                 }
             }

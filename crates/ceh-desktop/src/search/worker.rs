@@ -144,6 +144,10 @@ pub(super) fn update(
     s.revision = s.revision.wrapping_add(1);
     Ok(())
 }
+fn mark_worker_tick(state: &Mutex<SearchSnapshot>) -> Result<(), &'static str> {
+    state.lock().map_err(|_| "search_unavailable")?.worker_tick = Some(Instant::now());
+    Ok(())
+}
 #[allow(clippy::too_many_arguments)]
 /// The browser a search profile drives: Firefox over WebDriver BiDi, Chrome, Brave, Chromium or Edge over CDP.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -184,6 +188,7 @@ impl Engine {
 /// How one browser session ended: for good, or with a restart the core asked for (`Recover{Restart}`).
 enum SessionEnd {
     Finished,
+    BrowserLost,
     NewSession(crate::restart::RestartRequest),
 }
 /// The search of one start: browser sessions one after another until the person stops it. A block (profile
@@ -226,6 +231,7 @@ pub(super) fn run(
     timings.set_other_browser(other.is_some());
     let mut current = profile.browser.clone();
     loop {
+        mark_worker_tick(state)?;
         // What a search remembers belongs to one browser: a replacement browser starts with an empty memory, so a launch
         // that fails cannot leave the previous browser's report.
         crate::session_report::begin();
@@ -239,6 +245,17 @@ pub(super) fn run(
         )?;
         match end {
             SessionEnd::Finished => return Ok(()),
+            SessionEnd::BrowserLost => {
+                let stopped = cancelled.load(Ordering::Acquire);
+                let event = if stopped { JournalEvent::Finish } else { JournalEvent::BrowserLost };
+                journal.event(event, None, None, stopped, wall()?)
+                    .map_err(|_| "search_unavailable")?;
+                if let Some(log) = log.as_mut() {
+                    log.record(journal.rows());
+                }
+                update(state, |s| s.rows = journal.rows().to_vec())?;
+                return if stopped { Ok(()) } else { Err("search_browser_lost") };
+            }
             SessionEnd::NewSession(request) => {
                 // The core waited the cooldown before asking (Python `cooldown_completed`): no further delay.
                 if cancelled.load(Ordering::Acquire) {
@@ -391,7 +408,7 @@ fn run_session(
         carry,
         failures,
     );
-    let result = crate::closed_window_stop(result, SessionEnd::Finished, || browser.page_open());
+    let result = crate::closed_window_stop(result, SessionEnd::BrowserLost, || browser.page_open());
     // Window closing during an automatic search closes the app's own browser; anything else (a stop, an
     // error, a booking handed over) keeps it open for the person.
     // A page the person closed leaves nothing to preserve: quit the browser so its profile is free again.
@@ -555,11 +572,12 @@ fn run_owned(
     if navigated.is_err() && !site_down {
         let deferred = browser.certificate_cache() == ceh_browser::firefox::CertificateCache::Deferred;
         return match crate::navigation_failure_settled(deferred, crate::CLOSING_WINDOW_LOOKS, || browser.page_open(), || crate::closing_window_pause(cancelled)).filter(|_| !cancelled.load(Ordering::Acquire)) {
-            // The window was closed while the page loaded: a stop, as when it closes later.
-            None => stats
-                .finish(&mut db, wall()?, mono(), "stopped")
-                .map(|()| SessionEnd::Finished)
-                .map_err(|_| "statistics_unavailable"),
+            None => {
+                let stopped = cancelled.load(Ordering::Acquire);
+                stats.finish(&mut db, wall()?, mono(), if stopped { "stopped" } else { "error" })
+                    .map_err(|_| "statistics_unavailable")?;
+                Ok(if stopped { SessionEnd::Finished } else { SessionEnd::BrowserLost })
+            }
             Some(error) => Err(error),
         };
     }
@@ -618,7 +636,7 @@ fn run_owned(
                     .is_err()
                     && !browser.page_open()
                 {
-                    return Ok(SessionEnd::Finished);
+                    return Ok(SessionEnd::BrowserLost);
                 }
                 wait = false;
                 retry_at = Instant::now();
@@ -632,8 +650,8 @@ fn run_owned(
                 match failures.decide(browser.connection().available(), last_kind, Instant::now()) {
                     crate::restart::FailureStep::Stop => return Err($code),
                     crate::restart::FailureStep::NewBrowser => {
-                        // A window the person closed is their stop, not a lost connection.
-                        return match crate::closed_window_stop_settled(Err($code), SessionEnd::Finished, crate::CLOSING_WINDOW_LOOKS, || browser.page_open(), || crate::closing_window_pause(cancelled)) {
+                        // If the tab is gone, stop with an explicit reason.
+                        return match crate::closed_window_stop_settled(Err($code), SessionEnd::BrowserLost, crate::CLOSING_WINDOW_LOOKS, || browser.page_open(), || crate::closing_window_pause(cancelled)) {
                             Ok(end) => Ok(end),
                             Err(_) if cancelled.load(Ordering::Acquire) => Ok(SessionEnd::Finished),
                             Err(_) => {
@@ -666,17 +684,17 @@ fn run_owned(
             }};
         }
         loop {
+            mark_worker_tick(state)?;
             // At the top of every pass, so a pending report is retried while paused or while nothing can be observed too.
             save_pending_report(root, state, &mut pending_report);
             // The recording is turned on or off from the developer window; picked up first, before any browser call of
-            // this pass. Events may be dropped on overflow only while it records and a person drives: the app keeps every
-            // event whenever it drives itself, so the waits for a quiet network see them all.
+            // this pass. During manual control the browser can produce more events than the passive reader needs.
             let wanted = crate::learning_recorder::requested();
             if wanted != learning_root {
                 learning = wanted.as_deref().and_then(|root| crate::learning_recorder::LearningRecorder::start(root, profile));
                 learning_root = wanted;
             }
-            browser.connection().set_drop_events_on_overflow(learning.is_some() && driver.control().mode() != ControlMode::Automatic);
+            browser.connection().set_drop_events_on_overflow(driver.control().mode() != ControlMode::Automatic);
             while let Ok(message) = receiver.try_recv() {
                 match message.command {
                     Control::Stop => return Ok(SessionEnd::Finished),
@@ -693,8 +711,12 @@ fn run_owned(
                     }
                     Control::Resume => {
                         if driver.control().mode() != ControlMode::Manual {
+                            if browser.connection().event_gap() {
+                                return Err("search_event_gap");
+                            }
                             apply_worker_control(&mut driver, &gate, &message, mono())?;
-                            // Out of pause the app drives again in this same pass: no event may be dropped from here.
+                            // Keep passive events out of the automatic pass's command buffer.
+                            diagnostics.flush_handoff_network(browser.connection(), &mut driver);
                             browser.connection().set_drop_events_on_overflow(false);
                             stats
                                 .set_phase(&mut db, "working", wall()?, mono())
@@ -719,6 +741,9 @@ fn run_owned(
                         }
                     }
                     LiveCommand::Resume => {
+                        if manual && browser.connection().event_gap() {
+                            return Err("search_event_gap");
+                        }
                         // Take the same browser back with a new control session; cookies and the site session stay.
                         // A second request finds `manual` already false and is dropped.
                         if manual && browser.resume_automation().is_ok() {
@@ -811,10 +836,11 @@ fn run_owned(
             // finishes when its page is closed).
             let paused_now = driver.control().mode() == ControlMode::Paused;
             browser.connection().preserve_dialogs(manual || paused_now);
+            browser.connection().set_drop_events_on_overflow(manual || paused_now);
             if (manual || paused_now) && page_checked.elapsed() >= Duration::from_secs(2) {
                 page_checked = Instant::now();
                 if !browser.page_open() {
-                    return Ok(SessionEnd::Finished);
+                    return Ok(SessionEnd::BrowserLost);
                 }
             }
             publish_budget(state, &mut budget, crate::current_time()?, appointment_policy, observer.hot_retry())?;
@@ -931,6 +957,7 @@ fn run_owned(
                 let now = mono();
                 if before.control.mode() == ControlMode::Manual {
                     browser.handoff();
+                    browser.connection().set_drop_events_on_overflow(true);
                     manual = true;
                 }
                 if before.preparing{stats.preparation_page(&mut db,&before.observation,ControlMode::Automatic,at,now)}else{stats.page(&mut db,&before.observation,&before.offices,ControlMode::Automatic,at,now)}.map_err(|_|"statistics_unavailable")?;
@@ -1335,6 +1362,9 @@ fn run_owned(
                     browser.connection().take_events();
                 }
             }
+            if manual || paused {
+                diagnostics.flush_handoff_network(browser.connection(), &mut driver);
+            }
             diagnostics.flush_timeline(browser.connection(), &mut driver);
             let change = presenter
                 .update(
@@ -1364,21 +1394,30 @@ fn run_owned(
     diagnostics.flush_timeline(browser.connection(), &mut driver);
     diagnostics.stop_collector(browser.connection(), &mut driver);
     diagnostics.finish(&mut driver);
-    // A browser error after the person closed the window is their stop: decide it before the statistics and
-    // the journal record how the search ended.
-    let result = crate::closed_window_stop_settled(result, SessionEnd::Finished, crate::CLOSING_WINDOW_LOOKS, || browser.page_open(), || crate::closing_window_pause(cancelled));
-    let result = crate::requested_stop_is_a_stop(result, SessionEnd::Finished, cancelled.load(Ordering::Acquire));
+    // Distinguish a missing browser or tab from a confirmed Stop before recording the end.
+    let result = crate::closed_window_stop_settled(result, SessionEnd::BrowserLost, crate::CLOSING_WINDOW_LOOKS, || browser.page_open(), || crate::closing_window_pause(cancelled));
+    let stopped = cancelled.load(Ordering::Acquire);
+    let result = if stopped && matches!(result, Ok(SessionEnd::BrowserLost)) {
+        Ok(SessionEnd::Finished)
+    } else {
+        crate::requested_stop_is_a_stop(result, SessionEnd::Finished, stopped)
+    };
     let at = wall()?;
-    let reason = if result.is_err() { "error" } else { "stopped" };
+    let reason = if result.is_err() || matches!(result, Ok(SessionEnd::BrowserLost)) { "error" } else { "stopped" };
     stats
         .finish(&mut db, at, mono(), reason)
         .map_err(|_| "statistics_unavailable")?;
-    // The search goes on in a new browser session: its journal ends only with the whole search.
-    if !matches!(result, Ok(SessionEnd::NewSession(_))) {
+    // The outer worker records a browser loss even if it happens before this session loop starts.
+    if !matches!(result, Ok(SessionEnd::NewSession(_) | SessionEnd::BrowserLost)) {
         // An error ends the open step as failed; only a stop is the person's.
         if result.is_err() {
+            let event = if result.as_ref().err() == Some(&"search_event_gap") {
+                JournalEvent::BrowserEventGap
+            } else {
+                JournalEvent::FatalError
+            };
             journal
-                .event(JournalEvent::FatalError, None, None, false, at)
+                .event(event, None, None, false, at)
                 .map_err(|_| "search_unavailable")?;
         }
         journal
