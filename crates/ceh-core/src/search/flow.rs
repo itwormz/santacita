@@ -104,6 +104,7 @@ enum Phase {
     ActionWait { deadline: u64, action: ActionKind, unsent: bool, announced: bool },
     ActionCooldown { deadline: u64 },
     Dispatched,
+    OfficeChoice,
     Held,
 }
 impl Phase {
@@ -119,7 +120,7 @@ impl Phase {
             Self::ActionWait { .. } => "action_wait",
             Self::ActionCooldown { .. } => "action_cooldown",
             Self::Dispatched => "dispatched",
-            Self::Held => "held",
+            Self::OfficeChoice | Self::Held => "held",
         }
     }
 }
@@ -153,6 +154,8 @@ pub enum ClaveMethod {
 #[serde(default, deny_unknown_fields)]
 pub struct PageFacts {
     pub office_count: usize,
+    pub office_choice_ready: bool,
+    pub office_choice_stale: bool,
     pub appointment_ready_at: Option<u64>,
     pub confirm_appointment_round: bool,
     pub cookie_accept_available: bool,
@@ -163,6 +166,12 @@ pub struct PageFacts {
     pub clave_method_available: bool,
     pub clave_requires_attention: bool,
     pub clave_input_started: bool,
+}
+
+impl PageFacts {
+    fn office_ready(&self) -> bool {
+        !self.office_choice_stale && (self.office_count == 1 || (self.office_count > 1 && self.office_choice_ready))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -736,7 +745,7 @@ impl FlowEngine {
                 .is_some_and(|(document, stage)| {
                     document != &observed.document
                         || *stage != kind
-                        || (kind == PageKind::Office && facts.office_count == 1)
+                        || (kind == PageKind::Office && facts.office_ready())
                 });
         let certificate_loading = kind == PageKind::Loading && self.certificate_deadline.is_some();
         let silence = (self.auth_attention && kind != PageKind::AuthWait && !certificate_loading) || stage_left;
@@ -1038,27 +1047,27 @@ impl FlowEngine {
             }
             return Ok(vec![poll]);
         }
-        if observed.kind == PageKind::Office
-            && facts.office_count == 1
-            && self
-                .stage_attention
-                .as_ref()
-                .is_some_and(|(document, kind)| {
-                    document == &observed.document && *kind == PageKind::Office
-                })
-        {
-            self.phase = None;
-        }
-        if observed.kind == PageKind::Office && facts.office_count != 1 {
-            if matches!(self.phase, Some(Phase::Held)) {
-                return Ok(vec![]);
-            }
-            self.phase = Some(Phase::Held);
-            return Ok(vec![if facts.office_count > 1 {
-                FlowEffect::Alert
+        if observed.kind == PageKind::Office {
+            if facts.office_ready() {
+                if matches!(self.phase, Some(Phase::OfficeChoice)) {
+                    self.phase = None;
+                }
             } else {
-                self.hold("office_count_zero")
-            }]);
+                if matches!(self.phase, Some(Phase::OfficeChoice | Phase::Held)) {
+                    return Ok(vec![]);
+                }
+                if facts.office_count > 1 {
+                    self.phase = Some(Phase::OfficeChoice);
+                    return Ok(vec![FlowEffect::Alert]);
+                }
+                if facts.office_choice_stale {
+                    // A disappearing option must never turn a stale vote into a different automatic choice.
+                    self.phase = Some(Phase::OfficeChoice);
+                    return Ok(vec![FlowEffect::Alert]);
+                }
+                self.phase = Some(Phase::Held);
+                return Ok(vec![self.hold("office_count_zero")]);
+            }
         }
         if matches!(observed.kind, PageKind::Applicant | PageKind::RequestMenu)
             && matches!(self.phase, None | Some(Phase::Prepared(ActionKind::Applicant)))
@@ -1175,7 +1184,7 @@ impl FlowEngine {
                 self.phase = Some(Phase::Held);
                 return Ok(vec![self.hold("dispatched_page_unchanged")]);
             }
-            Some(Phase::Held) => return Ok(vec![]),
+            Some(Phase::OfficeChoice | Phase::Held) => return Ok(vec![]),
             None => {}
         }
         if observed.kind == PageKind::Applicant && self.round_saw_banner
@@ -1194,7 +1203,7 @@ impl FlowEngine {
                 Some(ActionKind::Applicant)
             }
             PageKind::Contact => Some(ActionKind::Contact),
-            PageKind::Office if facts.office_count == 1 => Some(ActionKind::Office),
+            PageKind::Office if facts.office_ready() => Some(ActionKind::Office),
             _ => None,
         };
         if let Some(action) = action {

@@ -1,4 +1,4 @@
-//! Province/procedure/sole-office steps aligned with core's separate Prepare and Activate effects.
+//! Province/procedure/office steps aligned with core's separate Prepare and Activate effects.
 use crate::{
     BrowserError, DispatchGate, DispatchOutcome,
     bidi::BidiConnection,
@@ -18,6 +18,7 @@ const SCRIPT: &str = include_str!("selection-step.js");
 pub struct Selection {
     action: ActionKind,
     labels: Vec<String>,
+    office_options: Vec<String>,
 }
 impl Selection {
     pub fn province(label: &str) -> Result<Self, BrowserError> {
@@ -27,6 +28,7 @@ impl Selection {
         Ok(Self {
             action: ActionKind::Province,
             labels: vec![label.to_owned()],
+            office_options: Vec::new(),
         })
     }
     pub fn procedure(service: &str) -> Result<Self, BrowserError> {
@@ -41,19 +43,29 @@ impl Selection {
         Ok(Self {
             action: ActionKind::Procedure,
             labels,
+            office_options: Vec::new(),
         })
     }
     pub fn single_office() -> Self {
         Self {
             action: ActionKind::Office,
             labels: Vec::new(),
+            office_options: Vec::new(),
         }
     }
+    pub(crate) fn chosen_office(label: &str, options: &[String]) -> Self {
+        Self {
+            action: ActionKind::Office,
+            labels: vec![label.to_owned()],
+            office_options: options.to_vec(),
+        }
+    }
+
     pub fn action(&self) -> ActionKind {
         self.action
     }
     fn payload(&self, operation: &str) -> serde_json::Value {
-        json!({"operation":operation,"province":self.action==ActionKind::Province,"office":self.action==ActionKind::Office,"labels":self.labels})
+        json!({"operation":operation,"province":self.action==ActionKind::Province,"office":self.action==ActionKind::Office,"labels":self.labels,"officeOptions":self.office_options})
     }
     fn page_kind(&self) -> PageKind {
         match self.action {
@@ -79,7 +91,7 @@ fn fresh_page(
     }
     Ok(fresh)
 }
-/// Choose the option with the browser's own keyboard input. Waits only for proven non-mutating
+/// Choose an option through the guarded preparation step. Waits only for proven non-mutating
 /// readiness failures, within the caller's profile timing budget; unknown delivery is never retried.
 pub fn prepare_selection(
     connection: &mut BidiConnection,

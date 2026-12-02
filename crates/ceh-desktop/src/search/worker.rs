@@ -568,6 +568,7 @@ fn run_owned(
         let mut pending_report = crate::session_report::PendingReport::default();
         let mut manual = false;
         // How long the search has waited on this page for a person (the "help" notification asks after a minute).
+        let mut office_selection = notifications.office_selection();
         let mut clave_prompt = None;
         let mut clave_document = None;
         let mut hold_watch = crate::notification_worker::HoldWatch::default();
@@ -588,6 +589,7 @@ fn run_owned(
         // A fresh flow from the entry page in the same window and profile (Python: a new `AssistRunner`).
         macro_rules! new_pass {
             () => {{
+                office_selection.clear();
                 *carry = driver.recovery_carry();
                 gate = DispatchGate::new(session.clone());
                 *shared_gate.lock().map_err(|_| "search_unavailable")? = Some(gate.clone());
@@ -820,6 +822,7 @@ fn run_owned(
             publish_budget(state, &mut budget, crate::current_time()?, appointment_policy, observer.hot_retry())?;
             let paused = driver.control().mode() == ControlMode::Paused;
             if paused || manual {
+                office_selection.clear();
             }
             if paused {
                 // A pause ends the hold being timed: after it the one-minute count starts again.
@@ -856,6 +859,7 @@ fn run_owned(
                     Err(ceh_browser::BrowserError::NoObservation | ceh_browser::BrowserError::StaleDocument)
                         if browser.connection().available() =>
                     {
+                        office_selection.clear();
                         // No action has been planned: a destroyed navigation realm can be read again.
                         stats
                             .set_phase(&mut db, "unobserved", wall()?, mono())
@@ -915,6 +919,9 @@ fn run_owned(
                     }
                 }
                 let before = step.update();
+                if let Some((offer, index)) = office_selection.observe(before) {
+                    driver.request_office_choice(offer, index);
+                }
                 last_kind = Some(before.observation.kind);
                 diagnostics.observe(&step, browser.connection(), &mut driver);
                 let at = wall()?;

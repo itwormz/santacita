@@ -1055,6 +1055,7 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
     blocks.push("SantaCita".to_owned());
     Some(blocks.join("\n\n"))
 }
+pub mod office_choice;
 mod telegram_updates;
 pub mod clave_prompt;
 pub mod bot_control;
