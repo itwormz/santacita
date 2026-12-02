@@ -272,9 +272,12 @@ impl SearchController {
         // Secrets of enabled channels are read now, before any browser opens; unreadable ones stop the start.
         let vault = ceh_services::secrets::Vault::new(ceh_services::secrets::native::NativeBackend::new());
         let (notification_config, prepared) = crate::notification_worker::prepare_for_start(root, id, &vault)?;
-        let http = ceh_services::notifications::HttpDelivery::new().map_err(|_| "notification_transport_unavailable")?;
+        let http = ceh_services::notifications::HttpDelivery::new()
+            .and_then(|http| http.with_outbox(root, id, &notification_config))
+            .map_err(|_| "notification_transport_unavailable")?;
+        let outbox = http.clone();
         let (live, live_receiver) = mpsc::channel();
-        let mut notifications = crate::notification_worker::LiveNotifications::start(
+        let mut notifications = crate::notification_worker::LiveNotifications::start_with_outbox(
             crate::notification_worker::LiveSettings {
                 profile_id: id.to_owned(),
                 label: profile.label.clone(),
@@ -290,6 +293,7 @@ impl SearchController {
             prepared,
             move |intent, prepared| ceh_services::notifications::deliver_intent_prepared(intent, prepared, &http),
             |_, _| {},
+            Some(outbox),
         );
         let (sender, receiver) = mpsc::sync_channel(32);
         let gate = Arc::new(Mutex::new(None));

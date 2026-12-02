@@ -247,3 +247,41 @@ fn the_messages_name_the_browser_of_the_profile() {
     }
     assert_eq!(browser_label("something else"), "Firefox", "an unknown id keeps the old default");
 }
+
+#[test]
+fn a_slow_delivery_cannot_grow_the_pending_queue() {
+    let prepared = prepare_notifications("p", &json!({}), &Vault::new(Locked::default()), None).unwrap();
+    let (started, running) = mpsc::channel();
+    let (release, blocked) = mpsc::channel::<()>();
+    let rejected = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = rejected.clone();
+    let worker = NotificationWorker::spawn(
+        prepared,
+        move |_, _| {
+            let _ = started.send(());
+            let _ = blocked.recv();
+            Ok(DeliveryOutcome::TelegramAccepted)
+        },
+        move |_, result| {
+            if result == Err(NotificationError::Busy) {
+                observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        },
+    );
+    let mut planner = NotificationPlanner::default();
+    let mut submit = |id| {
+        let state = json!({"run_id":"r","document":format!("d{id}"),"mode":"manual","screen":"Выбор офиса","stage":"office","available_offices":["A"]});
+        worker.submit(planner.observe("p", "Demo", "Madrid", &state, "en", &config()).unwrap());
+    };
+    submit(0);
+    if running.recv_timeout(Duration::from_secs(5)).is_err() {
+        drop(release);
+        panic!("delivery never started");
+    }
+    for id in 1..=1_000 {
+        submit(id);
+    }
+    drop(release);
+    drop(worker);
+    assert_eq!(rejected.load(std::sync::atomic::Ordering::Relaxed), 968);
+}

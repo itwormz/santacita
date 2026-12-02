@@ -9,6 +9,10 @@
 
 ### Fixes
 
+- Preserve full search journals and rotate diagnostic logs so the events near a failure remain available for export.
+- Explain when the browser disappears, events are missed, or the background search stops responding.
+- Save search-stop notifications on disk before delivery so they survive a full queue or an app restart.
+
 - Leave JavaScript confirmation dialogs open in Chromium browsers during manual booking or pause.
 - The Work journal labels grouped “no appointments” rows as journal entries. The Today and All totals show the actual number of appointment checks.
 

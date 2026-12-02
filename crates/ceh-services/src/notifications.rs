@@ -908,6 +908,7 @@ fn page_title(name: &str) -> Option<&'static str> {
 /// Why a search stopped, in words (the app's own stop codes); `Camoufox` stands for the browser's name.
 fn reason_phrase(code: &str) -> Option<&'static str> {
     Some(match code {
+        "search_browser_lost" => "браузер или вкладка недоступны",
         "browser_action_failed" => "действие не подтверждено, окно Camoufox оставлено открытым",
         "browser_observation_failed" => "не удалось прочитать страницу, окно Camoufox оставлено открытым",
         "browser_connection_lost" => "связь с Camoufox потеряна, открытое окно сохранено",
@@ -1057,6 +1058,7 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
 }
 mod telegram_updates;
 pub mod clave_prompt;
+mod outbox;
 pub mod bot_control;
 
 #[derive(Clone)]
@@ -1282,7 +1284,8 @@ fn deliver_with(
         })
     } else {
         let request = webhook_request(secret.value(), &intent.event)?;
-        let response = http.send(&request, 3, || intent.cancellation.current())?;
+        let attempts = if intent.event["event"] == "error" { 1 } else { 3 };
+        let response = http.send(&request, attempts, || intent.cancellation.current())?;
         Ok(DeliveryOutcome::Webhook {
             status: response.status,
             elapsed_ms: response.elapsed_ms,
@@ -1308,6 +1311,7 @@ impl Drop for DeliveryReceipt {
 #[derive(Clone)]
 pub struct HttpDelivery {
     client: reqwest::blocking::Client,
+    outbox: Option<outbox::Outbox>,
 }
 pub fn retry_seconds(value: Option<&str>, attempt: u32, now: SystemTime) -> f64 {
     let value = value
@@ -1328,6 +1332,16 @@ impl HttpDelivery {
     pub fn new() -> Result<Self, NotificationError> {
         Self::configured(true)
     }
+    pub fn with_outbox(mut self, root: &std::path::Path, profile: &str, config: &Value) -> Result<Self, NotificationError> {
+        self.outbox = Some(outbox::Outbox::open(root, profile, config)?);
+        Ok(self)
+    }
+    pub fn persist_terminal(&self, intent: &DeliveryIntent) -> Result<bool, NotificationError> {
+        self.outbox.as_ref().map_or(Ok(false), |outbox| outbox.stop(intent))
+    }
+    pub fn deliver_pending(&self, prepared: &PreparedNotifications) -> Result<(), NotificationError> {
+        self.outbox.as_ref().map_or(Ok(()), |outbox| outbox.deliver_one(prepared, self))
+    }
     fn configured(https_only: bool) -> Result<Self, NotificationError> {
         let client = reqwest::blocking::Client::builder()
             .https_only(https_only)
@@ -1336,7 +1350,7 @@ impl HttpDelivery {
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|_| NotificationError::Network)?;
-        Ok(Self { client })
+        Ok(Self { client, outbox: None })
     }
     pub fn send(
         &self,

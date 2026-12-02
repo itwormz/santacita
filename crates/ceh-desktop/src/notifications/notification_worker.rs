@@ -1,12 +1,12 @@
 //! Notification delivery for a live search: prepared secrets, an off-thread worker and the planner.
 //! Delivery never runs on the browser thread; sending never reads the native vault.
 use ceh_services::notifications::{
-    DeliveryIntent, DeliveryOutcome, NotificationError, NotificationPlanner, NotificationStateInput,
+    DeliveryIntent, DeliveryOutcome, HttpDelivery, NotificationError, NotificationPlanner, NotificationStateInput,
     PreparedNotifications, notification_state, prepare_notifications,
 };
 use ceh_services::secrets::{Backend, Vault};
 use serde_json::Value;
-use std::{path::Path, sync::mpsc, thread::JoinHandle};
+use std::{path::Path, sync::{Arc, mpsc}, thread::JoinHandle};
 
 /// The name of the profile's browser as the messages show it (`Camoufox` in their texts stands for it).
 pub fn browser_label(id: &str) -> &'static str {
@@ -30,40 +30,88 @@ pub fn prepare_for_start<B: Backend>(
     Ok((config, prepared))
 }
 
+const MAX_PENDING_NOTIFICATIONS: usize = 32;
+type DeliverySink = dyn Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + Sync;
+
 pub struct NotificationWorker {
-    sender: Option<mpsc::Sender<Vec<DeliveryIntent>>>,
+    sender: Option<mpsc::SyncSender<DeliveryIntent>>,
+    sink: Arc<DeliverySink>,
+    outbox: Option<HttpDelivery>,
     thread: Option<JoinHandle<()>>,
 }
 impl NotificationWorker {
-    /// `deliver` runs on the worker thread; `sink` receives every outcome (including `Stale`).
+    /// Delivery runs off-thread. The sink also receives immediate rejections on the submitting thread and must not block.
     pub fn spawn<D, S>(prepared: PreparedNotifications, deliver: D, sink: S) -> Self
     where
         D: Fn(&DeliveryIntent, &PreparedNotifications) -> Result<DeliveryOutcome, NotificationError> + Send + 'static,
-        S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + 'static,
+        S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + Sync + 'static,
     {
-        let (sender, receiver) = mpsc::channel::<Vec<DeliveryIntent>>();
+        Self::spawn_with_outbox(prepared, deliver, sink, None)
+    }
+
+    fn spawn_with_outbox<D, S>(prepared: PreparedNotifications, deliver: D, sink: S, outbox: Option<HttpDelivery>) -> Self
+    where
+        D: Fn(&DeliveryIntent, &PreparedNotifications) -> Result<DeliveryOutcome, NotificationError> + Send + 'static,
+        S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + Sync + 'static,
+    {
+        let (sender, receiver) = mpsc::sync_channel::<DeliveryIntent>(MAX_PENDING_NOTIFICATIONS);
+        let sink: Arc<DeliverySink> = Arc::new(sink);
+        let delivered = sink.clone();
+        let pending = outbox.clone();
         let thread = std::thread::Builder::new()
             .name("ceh-notifications".into())
             .spawn(move || {
-                while let Ok(batch) = receiver.recv() {
-                    for intent in batch {
-                        let result = if intent.cancellation().current() {
-                            deliver(&intent, &prepared)
-                        } else {
-                            Err(NotificationError::Stale)
-                        };
-                        sink(intent.channel(), result);
+                loop {
+                    if let Some(http) = &pending
+                        && let Err(error) = http.deliver_pending(&prepared)
+                    {
+                        delivered("outbox", Err(error));
+                    }
+                    match receiver.recv_timeout(std::time::Duration::from_secs(1)) {
+                        Ok(intent) => {
+                            let result = if intent.cancellation().current() {
+                                deliver(&intent, &prepared)
+                            } else {
+                                Err(NotificationError::Stale)
+                            };
+                            delivered(intent.channel(), result);
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            if let Some(http) = &pending
+                                && let Err(error) = http.deliver_pending(&prepared)
+                            {
+                                delivered("outbox", Err(error));
+                            }
+                            break;
+                        }
                     }
                 }
             })
             .ok();
-        Self { sender: Some(sender), thread }
+        Self { sender: Some(sender), sink, outbox, thread }
     }
     pub fn submit(&self, intents: Vec<DeliveryIntent>) {
-        if !intents.is_empty()
-            && let Some(sender) = &self.sender
-        {
-            let _ = sender.send(intents);
+        let Some(sender) = &self.sender else { return };
+        for intent in intents {
+            let channel = intent.channel();
+            if let Some(outbox) = &self.outbox {
+                match outbox.persist_terminal(&intent) {
+                    Ok(true) => continue,
+                    Ok(false) => {}
+                    Err(error) => {
+                        (self.sink)(channel, Err(error));
+                        continue;
+                    }
+                }
+            }
+            if let Err(error) = sender.try_send(intent) {
+                let reason = match error {
+                    mpsc::TrySendError::Full(_) => NotificationError::Busy,
+                    mpsc::TrySendError::Disconnected(_) => NotificationError::Network,
+                };
+                (self.sink)(channel, Err(reason));
+            }
         }
     }
 }
@@ -103,12 +151,20 @@ impl LiveNotifications {
     pub fn start<D, S>(settings: LiveSettings, prepared: PreparedNotifications, deliver: D, sink: S) -> Self
     where
         D: Fn(&DeliveryIntent, &PreparedNotifications) -> Result<DeliveryOutcome, NotificationError> + Send + 'static,
-        S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + 'static,
+        S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + Sync + 'static,
+    {
+        Self::start_with_outbox(settings, prepared, deliver, sink, None)
+    }
+
+    pub fn start_with_outbox<D, S>(settings: LiveSettings, prepared: PreparedNotifications, deliver: D, sink: S, outbox: Option<HttpDelivery>) -> Self
+    where
+        D: Fn(&DeliveryIntent, &PreparedNotifications) -> Result<DeliveryOutcome, NotificationError> + Send + 'static,
+        S: Fn(&'static str, Result<DeliveryOutcome, NotificationError>) + Send + Sync + 'static,
     {
         Self {
             #[cfg(feature = "shell")]
             clave_channel: ceh_services::notifications::clave_prompt::ClaveChannel::from_prepared(&prepared, &settings.config),
-            worker: NotificationWorker::spawn(prepared, deliver, sink),
+            worker: NotificationWorker::spawn_with_outbox(prepared, deliver, sink, outbox),
             planner: NotificationPlanner::default(),
             settings,
         }

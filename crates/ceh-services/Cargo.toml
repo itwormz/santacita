@@ -14,6 +14,7 @@ native-vault = ["dep:keyring-core", "dep:apple-native-keyring-store", "dep:windo
 serde.workspace = true
 sigstore-verify = { version = "=0.17.0", default-features = false, features = ["aws-lc-rs"] }
 serde_json.workspace = true
+rusqlite.workspace = true
 ceh-core = { path = "../ceh-core" }
 regex.workspace = true
 chrono.workspace = true
