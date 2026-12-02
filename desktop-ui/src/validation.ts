@@ -6,7 +6,7 @@ export function profileErrors(errors:string[],t:(key:string)=>string):string[]{
 
 export interface Protection {confirm_new_round:boolean;daily_target:number;adaptive_target:boolean;distribute_attempts:boolean;retry_after_office:boolean}
 /** Python `AppointmentProtection()` defaults. */
-export const defaultProtection:Protection={confirm_new_round:true,daily_target:5,adaptive_target:true,distribute_attempts:false,retry_after_office:true};
+export const defaultProtection:Protection={confirm_new_round:true,daily_target:10,adaptive_target:true,distribute_attempts:false,retry_after_office:true};
 const integerKeys=['daily_target'] as const;
 const flagKeys=['confirm_new_round','adaptive_target','distribute_attempts','retry_after_office'] as const;
 /** Keys with an invalid value: integers must be 1…2147483647, flags must be booleans. */

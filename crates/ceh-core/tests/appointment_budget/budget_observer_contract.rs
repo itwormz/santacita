@@ -22,7 +22,9 @@ fn flags(observer: &BudgetObserver) -> Value {
 fn observation_scenarios_match_python() {
     for scenario in fixture()["scenarios"].as_array().unwrap() {
         let name = scenario["name"].as_str().unwrap();
-        let policy: AppointmentPolicy = serde_json::from_value(scenario["policy"].clone()).unwrap();
+        let mut settings = scenario["policy"].as_object().unwrap().clone();
+        settings.entry("daily_target").or_insert(serde_json::json!(5));
+        let policy: AppointmentPolicy = serde_json::from_value(serde_json::Value::Object(settings)).unwrap();
         let mut budget = AppointmentBudget::default();
         let mut observer = BudgetObserver::default();
         let mut cod_seen = false;

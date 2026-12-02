@@ -278,5 +278,5 @@ fn statistics_today_budget_uses_python_summary_keys() {
     }
     assert!(budget.get("history").is_none());
     assert_eq!(budget["sent"], 2);
-    assert_eq!(budget["target"], 5);
+    assert_eq!(budget["target"], 10);
 }

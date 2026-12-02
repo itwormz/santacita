@@ -25,7 +25,7 @@ impl Default for AppointmentPolicy {
     fn default() -> Self {
         Self {
             confirm_new_round: true,
-            daily_target: 5,
+            daily_target: 10,
             adaptive_target: true,
             distribute_attempts: false,
             retry_after_office: true,

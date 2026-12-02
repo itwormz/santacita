@@ -1613,7 +1613,7 @@ mod budget_snapshot_tests {
         publish_budget(&state, &mut budget, now, &policy, false).unwrap();
         let json = serde_json::to_value(state.lock().unwrap().clone()).unwrap();
         let summary = &json["appointment_budget"];
-        assert_eq!((summary["target"].as_u64(), summary["sent"].as_u64(), summary["wait_reason"].as_str()), (Some(5), Some(1), Some("minimum_pause")));
+        assert_eq!((summary["target"].as_u64(), summary["sent"].as_u64(), summary["wait_reason"].as_str()), (Some(10), Some(1), Some("minimum_pause")));
         assert!(summary["ready"].is_string());
         clear_budget(&state).unwrap();
         assert!(serde_json::to_value(state.lock().unwrap().clone()).unwrap()["appointment_budget"].is_null());

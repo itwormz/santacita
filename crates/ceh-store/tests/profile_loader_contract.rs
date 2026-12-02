@@ -99,6 +99,13 @@ fn existing_profile_without_distribute_attempts_defaults_to_false() {
 }
 
 #[test]
+fn the_base_budget_defaults_to_ten_and_keeps_saved_values() {
+    assert_eq!(loaded_with_protection("").appointment_policy.unwrap().daily_target, 10);
+    let loaded = loaded_with_protection("    appointment_protection:\n      daily_target: 5\n");
+    assert_eq!(loaded.appointment_policy.unwrap().daily_target, 5);
+}
+
+#[test]
 fn distribute_attempts_true_is_read() {
     let loaded = loaded_with_protection("    appointment_protection:\n      distribute_attempts: true\n");
     assert!(loaded.appointment_policy.unwrap().distribute_attempts);

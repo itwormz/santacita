@@ -38,6 +38,8 @@ Right now it is practically impossible to get a cita without a digital certifica
 
 ## 🤖 How the bot works
 
+SantaCita’s default base budget is **10 checks per day**. This is the app’s planning target. The site enforces its own limits, and SantaCita uses the adaptive budget when an estimate is available.
+
 The service strictly limits attempts: currently **5 cita requests per day per NIE**. After that the NIE is blocked and no cita can be obtained that day. So the bot does not try the form blindly and spends an attempt only when it can succeed:
 
 1. Signs in with the certificate and reaches the data-entry page **without entering anything**.

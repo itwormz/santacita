@@ -2,8 +2,8 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {p
 test('profile validation uses localized actionable messages and deduplicates errors',()=>{const actual=profileErrors(['label is required','applicant.contact.phone must be 6-15 digits when access_mode=certificate','applicant.contact.phone: требуется телефон из 6–15 цифр','request.province is not present in catalog'],key=>`translated:${key}`);assert.deepEqual(actual,['translated:Указать название профиля','translated:Телефон: от 6 до 15 цифр','translated:Выбрать провинцию']);assert.deepEqual(profileErrors(['unknown field SECRET'],key=>key),['Проверить данные профиля']);});
 
 import {validateProtection,defaultProtection} from '../src/validation.ts';
-test('appointment protection accepts only positive integers and booleans, defaults match Python',()=>{
- assert.deepEqual(defaultProtection,{confirm_new_round:true,daily_target:5,adaptive_target:true,distribute_attempts:false,retry_after_office:true});
+test('appointment protection accepts only positive integers and booleans, the default base budget is ten',()=>{
+ assert.deepEqual(defaultProtection,{confirm_new_round:true,daily_target:10,adaptive_target:true,distribute_attempts:false,retry_after_office:true});
  assert.deepEqual(validateProtection({...defaultProtection}),[]);
  for(const key of ['daily_target'])for(const bad of [0,-1,1.5,'7',null,NaN,2147483648])assert.deepEqual(validateProtection({...defaultProtection,[key]:bad}),[key],`${key}=${bad}`);
  for(const key of ['confirm_new_round','adaptive_target','distribute_attempts','retry_after_office'])assert.deepEqual(validateProtection({...defaultProtection,[key]:'yes'}),[key]);

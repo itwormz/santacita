@@ -38,6 +38,8 @@ Hoy es prácticamente imposible conseguir una cita sin certificado digital o [Cl
 
 ## 🤖 Cómo funciona el bot
 
+El presupuesto base predeterminado de SantaCita es de **10 comprobaciones al día**. Es una referencia para la planificación de la aplicación. El sitio aplica sus propios límites y SantaCita usa el presupuesto adaptativo cuando dispone de una estimación.
+
 El servicio limita estrictamente los intentos: actualmente **5 solicitudes de cita al día por NIE**. Después el NIE queda bloqueado y ese día ya no se puede conseguir cita. Por eso el bot no prueba el formulario a ciegas y gasta un intento solo cuando puede funcionar:
 
 1. Accede con el certificado y llega a la página de datos **sin introducir nada**.

@@ -20,7 +20,7 @@ fn profile(root: &std::path::Path) -> ceh_core::profiles::ProfileDraft {
 fn a_profile_without_a_budget_file_shows_the_base_budget_and_creates_nothing() {
     let root = runtime();
     let summary = appointment_budget_view(root.path(), "fixture", at("2026-11-10T11:00:00Z")).unwrap().unwrap();
-    assert_eq!((summary.target, summary.sent, summary.remaining), (5, 0, 5));
+    assert_eq!((summary.target, summary.sent, summary.remaining), (10, 0, 10));
     assert!(!root.path().join("data").exists(), "viewing writes nothing");
     assert_eq!(appointment_budget_view(root.path(), "../other", at("2026-11-10T11:00:00Z")).err(), Some("profile_not_found"));
 }
@@ -44,7 +44,7 @@ fn editing_sets_todays_target_and_keeps_the_other_fields() {
     let again = appointment_budget_view(root.path(), "fixture", now).unwrap().unwrap();
     assert_eq!((again.target, again.target_source), (12, ceh_core::appointment_budget::TargetSource::Manual));
     let cleared = set_idle_daily_target(root.path(), "fixture", None, now).unwrap();
-    assert_eq!((cleared.target, cleared.manual_target, cleared.sent), (5, None, 1));
+    assert_eq!((cleared.target, cleared.manual_target, cleared.sent), (10, None, 1));
 }
 
 #[test]

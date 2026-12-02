@@ -9,6 +9,7 @@
 
 ### Fixes
 
+- The default base budget is now 10 appointment checks per day. Existing profile budgets stay as saved.
 - The Work tab shows why a search stopped when its browser or tab disappears. It also distinguishes a lost connection to the app from a background search that has stopped responding.
 - After browser events are missed during pause or manual control, the app explains why the search cannot safely resume.
 - The Work tab stays responsive when loading long journals. It shows the latest 250 entries, and the last-session export includes the full journal and diagnostic segments from long runs.
