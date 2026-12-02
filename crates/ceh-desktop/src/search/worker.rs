@@ -720,19 +720,112 @@ fn run_owned(
                             budget_store.save(&budget).map_err(|_| "appointment_budget_unavailable")?;
                         }
                     }
-                    LiveCommand::Resume => {
+                    LiveCommand::Resume | LiveCommand::Booking(_) => {
+                        let decline = match command {
+                            LiveCommand::Booking(request) => Some(request),
+                            _ => None,
+                        };
+                        if !manual || cancelled.load(Ordering::Acquire) {
+                            continue;
+                        }
+                        if let Some(request) = &decline {
+                            use ceh_services::notifications::BookingAction;
+                            match &request.action {
+                                BookingAction::Select(offer) => {
+                                    let selected = driver.control().mode() == ControlMode::Manual
+                                        && driver.select_booking_slot(
+                                            browser.connection(), &context, &request.document, offer, request.expires,
+                                            || !cancelled.load(Ordering::Acquire),
+                                        );
+                                    let _ = request.result.send(selected);
+                                    continue;
+                                }
+                                BookingAction::ReadConfirmation(response) => {
+                                    let number = ceh_browser::session_driver::SessionDriver::booking_confirmation(
+                                        browser.connection(), &context, request.expires,
+                                    );
+                                    if number.is_some() {
+                                        diagnostics.telegram_booking_stage("icp_confirmation_observed", Instant::now());
+                                    }
+                                    let _ = response.try_send(number);
+                                    continue;
+                                }
+                                BookingAction::ReadCaptcha { offer, response } => {
+                                    let image = (driver.control().mode() == ControlMode::Manual)
+                                        .then(|| driver.booking_captcha(browser.connection(), &request.document, offer, request.expires))
+                                        .flatten();
+                                    let _ = response.try_send(image);
+                                    continue;
+                                }
+                                BookingAction::FillCaptcha { offer, image, code } => {
+                                    let started = Instant::now();
+                                    diagnostics.telegram_booking_stage("reply_received", started);
+                                    let applied = driver.control().mode() == ControlMode::Manual
+                                        && driver.submit_booking_captcha(browser.connection(), &context, &request.document,
+                                            offer, image, code, request.expires, || !cancelled.load(Ordering::Acquire),
+                                            |stage| diagnostics.telegram_booking_stage(stage, started));
+                                    if !applied {
+                                        diagnostics.telegram_booking_stage("submission_unconfirmed", started);
+                                    }
+                                    let _ = request.result.send(applied);
+                                    continue;
+                                }
+                                BookingAction::ReadRecovery(response) => {
+                                    let started = Instant::now();
+                                    let state = driver.booking_recovery(browser.connection(), request.expires);
+                                    if let Some(page) = &state {
+                                        use ceh_core::booking::BookingRecoveryStatus;
+                                        let stage = match page.status {
+                                            BookingRecoveryStatus::Blocked => "request_rejected",
+                                            BookingRecoveryStatus::Expired => "session_expired",
+                                            BookingRecoveryStatus::Unavailable => "slot_unavailable",
+                                            BookingRecoveryStatus::CaptchaRefreshed { rejected: true, .. } => "captcha_rejected",
+                                            BookingRecoveryStatus::CaptchaRefreshed { .. } => "booking_page_observed",
+                                        };
+                                        diagnostics.telegram_booking_stage(stage, started);
+                                    }
+                                    let _ = response.try_send(state);
+                                    continue;
+                                }
+                                BookingAction::Decline | BookingAction::Restart => {}
+                            }
+                        }
                         // Take the same browser back with a new control session; cookies and the site session stay.
                         // A second request finds `manual` already false and is dropped.
-                        if manual && browser.resume_automation().is_ok() {
+                        if browser.resume_automation().is_ok() {
+                            if let Some(request) = &decline {
+                                let accepted = Instant::now() < request.expires && match request.action {
+                                    ceh_services::notifications::BookingAction::Restart => driver
+                                        .booking_recovery(browser.connection(), request.expires)
+                                        .is_some_and(|page| page.document == request.document && match page.status {
+                                            ceh_core::booking::BookingRecoveryStatus::Blocked => false,
+                                            ceh_core::booking::BookingRecoveryStatus::Expired |
+                                            ceh_core::booking::BookingRecoveryStatus::Unavailable => true,
+                                            ceh_core::booking::BookingRecoveryStatus::CaptchaRefreshed { details, .. } => details.offers.is_empty(),
+                                        }),
+                                    _ => driver.booking_document_is_current(browser.connection(), &request.document),
+                                };
+                                if !accepted || Instant::now() >= request.expires || cancelled.load(Ordering::Acquire) {
+                                    browser.handoff();
+                                    let _ = request.result.try_send(false);
+                                    continue;
+                                }
+                            }
                             // The app drives again from here: no event may be dropped any more.
                             browser.connection().set_drop_events_on_overflow(false);
                             // Navigate first: if the original tab is gone the person keeps the browser.
                             let navigated = browser.connection().call(
                                 "browsingContext.navigate",
-                                json!({"context": context, "url": "https://icp.administracionelectronica.gob.es/icpplus/index.html", "wait": "none"}),
+                                json!({"context": context, "url": "https://icp.administracionelectronica.gob.es/icpplus/index.html",
+                                       "wait": if decline.is_some() { "interactive" } else { "none" }}),
                             );
-                            if navigated.is_err() {
+                            if navigated.is_err() || (decline.is_some()
+                                && !driver.booking_search_resumed(browser.connection()))
+                            {
                                 browser.handoff();
+                                if let Some(request) = &decline {
+                                    let _ = request.result.try_send(false);
+                                }
                             } else {
                                 let next = SessionId::new(uuid::Uuid::new_v4().to_string()).map_err(|_| "search_unavailable")?;
                                 gate = DispatchGate::new(next.clone());
@@ -770,6 +863,9 @@ fn run_owned(
                                 journal
                                     .event(JournalEvent::Resume, None, None, true, wall()?)
                                     .map_err(|_| "search_unavailable")?;
+                                if let Some(request) = decline {
+                                    let _ = request.result.send(true);
+                                }
                             }
                         }
                     }
@@ -1341,10 +1437,12 @@ fn run_owned(
                     Err(ceh_browser::learning::ReadFailure::Invalid) => recorder.note("read_invalid"),
                 }
                 if person_drives {
+                    diagnostics.flush_handoff_network(browser.connection(), &mut driver);
                     browser.connection().take_events();
                 }
             }
             if manual || paused {
+                diagnostics.flush_handoff_network(browser.connection(), &mut driver);
             }
             diagnostics.flush_timeline(browser.connection(), &mut driver);
             let change = presenter

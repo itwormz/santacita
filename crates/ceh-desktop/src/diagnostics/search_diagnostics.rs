@@ -113,6 +113,21 @@ impl SearchDiagnostics {
         crate::session_report::with(|recorder| recorder.step(&session_timeline::madrid_text(None), row.clone()));
         self.timeline.append("step", row);
     }
+    pub(crate) fn telegram_booking_stage(&self, stage: &'static str, started: std::time::Instant) {
+        self.timeline.append("telegram_booking", json!({
+            "stage":stage, "elapsed_ms":started.elapsed().as_millis()
+        }));
+    }
+
+    /// Persist events already received during handoff. No browser command or page capture is needed.
+    pub(crate) fn flush_handoff_network(&self, connection: &mut BidiConnection, driver: &mut SessionDriver) {
+        let Some(directory) = self.directory.as_ref().filter(|_| self.enabled) else { return };
+        for event in connection.take_events() {
+            let _ = driver.ingest(&event);
+        }
+        append_network_rows(&directory.join("icp-network.jsonl"), driver.take_network_rows());
+    }
+
     /// Commands sent to the browser and header/cookie-name rows of the site's traffic since the last call.
     pub(crate) fn flush_timeline(&self, connection: &mut BidiConnection, driver: &mut SessionDriver) {
         if !self.timeline.is_enabled() {

@@ -128,6 +128,20 @@ impl NativeStep {
         &self.update
     }
 }
+fn scroll_booking_target(
+    connection: &mut BidiConnection, context: &str, [x, y, delta]: [i32; 3], deadline: Instant,
+) -> bool {
+    connection.call_before("input.performActions", serde_json::json!({
+        "context":context,"actions":[{"type":"wheel","id":"ceh-booking-wheel","actions":[
+            {"type":"scroll","x":x,"y":y,"deltaX":0,"deltaY":delta,"duration":0,"origin":"viewport"}
+        ]}]
+    }), (Instant::now() + Duration::from_secs(2)).min(deadline)).is_ok()
+}
+
+fn booking_slot_script(script: &str) -> String {
+    format!("raw => ({script})(raw, ({}))", include_str!("observation/booking-calendar-slot.js"))
+}
+
 /// A requested fresh pass only runs where the app may navigate: the official site, never a captcha or
 /// booking screen (the person owns those) nor a provider page such as Cl@ve. Elsewhere it is dropped
 /// instead of failing the whole search.
@@ -381,6 +395,295 @@ impl SessionDriver {
         self.appointment_ready_at = Some(deadline);
         self.confirm_appointment_round = confirm_round;
     }
+    pub fn booking_search_resumed(&mut self, connection: &mut BidiConnection) -> bool {
+        self.observer.observe(connection, &self.profile.fill_mode).is_ok_and(|page| {
+            page.page.snapshot.official && matches!(page.observation.kind, PageKind::Province | PageKind::Procedure)
+        })
+    }
+
+    pub fn booking_document_is_current(&mut self, connection: &mut BidiConnection, document: &str) -> bool {
+        self.observer.observe(connection, &self.profile.fill_mode).is_ok_and(|page| {
+            page.page.snapshot.official && page.observation.kind == ceh_core::model::PageKind::Booking
+                && page.observation.document.as_str() == document
+        })
+    }
+
+    /// Calendar links reserve the slot, so a selection only resolves the live cell until a CAPTCHA reply.
+    pub fn select_booking_slot(
+        &mut self, connection: &mut BidiConnection, context: &str, document: &str,
+        offer: &ceh_core::booking::Offer, expires: Instant, current: impl Fn() -> bool,
+    ) -> bool {
+        self.select_booking_radio(connection, context, document, offer, expires, &current)
+            || (current() && self.booking_captcha(connection, document, offer, expires).is_some())
+    }
+
+    /// Apply an explicit Telegram choice to the recognized radio form without submitting it.
+    fn select_booking_radio(
+        &mut self,
+        connection: &mut BidiConnection,
+        context: &str,
+        document: &str,
+        offer: &ceh_core::booking::Offer,
+        expires: Instant,
+        current: impl Fn() -> bool,
+    ) -> bool {
+        if Instant::now() >= expires || !current() {
+            return false;
+        }
+        let Ok(page) = self.observer.observe(connection, &self.profile.fill_mode) else {
+            return false;
+        };
+        if !page.page.snapshot.official || page.observation.kind != PageKind::Booking
+            || page.observation.document.as_str() != document || !current()
+        {
+            return false;
+        }
+        let Some(source) = page.page.sources.get(page.recognition.source_frame) else {
+            return false;
+        };
+        let Some(remaining) = expires.checked_duration_since(Instant::now()) else {
+            return false;
+        };
+        let remaining = remaining.min(Duration::from_millis(750));
+        let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+            return false;
+        };
+        let deadline = Instant::now() + remaining;
+        let probe = |connection: &mut BidiConnection, verify| {
+            let payload = serde_json::json!({
+                "date":offer.date,"time":offer.time,"expires":(now + remaining).as_millis(),"verify":verify
+            });
+            connection.call_before("script.callFunction", serde_json::json!({
+                "target":{"realm":source.realm.as_str()},
+                "functionDeclaration":include_str!("observation/select-booking-radio.js"),
+                "arguments":[{"type":"string","value":payload.to_string()}],
+                "awaitPromise":false
+            }), deadline).ok().filter(|reply| reply["type"] == "success")
+        };
+        let Some(target) = probe(connection, false) else {
+            return false;
+        };
+        if target["result"]["value"] == true {
+            return true;
+        }
+        let Some([x, y]) = target["result"]["value"].as_str()
+            .and_then(|value| serde_json::from_str::<[i32; 2]>(value).ok())
+        else {
+            return false;
+        };
+        if source.context != context || !current() {
+            return false;
+        }
+        let sent = connection.call_before("input.performActions", serde_json::json!({
+            "context":source.context,
+            "actions":[{"type":"pointer","id":"ceh-booking-radio","parameters":{"pointerType":"mouse"},
+                "actions":[{"type":"pointerMove","x":x,"y":y,"origin":"viewport"},
+                           {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]
+            }]
+        }), deadline);
+        sent.is_ok() && probe(connection, true).is_some_and(|reply| reply["result"]["value"] == true)
+    }
+
+    pub fn booking_recovery(
+        &mut self, connection: &mut BidiConnection, deadline: Instant,
+    ) -> Option<ceh_core::booking::BookingRecovery> {
+        use ceh_core::booking::{BookingRecovery, BookingRecoveryStatus};
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let page = self.observer.observe(connection, &self.profile.fill_mode).ok()?;
+        if !page.page.snapshot.official {
+            return None;
+        }
+        let status = match page.observation.kind {
+            PageKind::Expired => BookingRecoveryStatus::Expired,
+            PageKind::Blocked | PageKind::RateLimited => BookingRecoveryStatus::Blocked,
+            PageKind::RequestNoSlots | PageKind::RequestNoSlotsRestart | PageKind::PostContactNoSlots => BookingRecoveryStatus::Unavailable,
+            PageKind::Booking => {
+                let source = page.page.sources.get(page.recognition.source_frame)?;
+                let response = connection.call_before("script.callFunction", serde_json::json!({
+                    "target":{"realm":source.realm.as_str()},
+                    "functionDeclaration":include_str!("observation/booking-captcha-rejection.js"),
+                    "awaitPromise":false
+                }), deadline).ok()?;
+                let raw = response["result"]["value"].as_str().filter(|value| value.len() <= 132 * 1024)?;
+                let checked: serde_json::Value = serde_json::from_str(raw).ok()?;
+                let image = checked["image"].as_str().filter(|value| value.starts_with("data:image/png;base64,"))?.to_owned();
+                let rejected = checked["rejected"].as_bool()?;
+                let details = crate::public_details::read_booking(connection, &page, self.office.as_deref()).ok()?;
+                BookingRecoveryStatus::CaptchaRefreshed { details, image, rejected }
+            }
+            _ => return None,
+        };
+        Some(BookingRecovery { document: page.observation.document.as_str().to_owned(), status })
+    }
+
+    pub fn booking_confirmation(
+        connection: &mut BidiConnection, context: &str, deadline: Instant,
+    ) -> Option<String> {
+        let reply = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"context":context,"sandbox":"ceh"},
+            "functionDeclaration":include_str!("observation/booking-confirmation.js"),
+            "awaitPromise":false
+        }), deadline).ok()?;
+        reply["result"]["value"].as_str().filter(|value| {
+            (5..=64).contains(&value.len()) && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        }).map(str::to_owned)
+    }
+
+    pub fn booking_captcha(
+        &mut self, connection: &mut BidiConnection, document: &str, offer: &ceh_core::booking::Offer, deadline: Instant,
+    ) -> Option<String> {
+        self.captcha_facts(connection, document, offer, deadline)?
+            .get("image")?.as_str().map(str::to_owned)
+    }
+
+    fn captcha_facts(
+        &mut self, connection: &mut BidiConnection, document: &str, offer: &ceh_core::booking::Offer, deadline: Instant,
+    ) -> Option<serde_json::Value> {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let page = self.observer.observe(connection, &self.profile.fill_mode).ok()?;
+        if !page.page.snapshot.official || page.observation.kind != PageKind::Booking
+            || page.observation.document.as_str() != document
+        {
+            return None;
+        }
+        let source = page.page.sources.get(page.recognition.source_frame)?;
+        if source.context != page.page.sources.first()?.context {
+            return None;
+        }
+        let result = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"realm":source.realm.as_str()},
+            "functionDeclaration":booking_slot_script(include_str!("observation/booking-captcha.js")),
+            "arguments":[{"type":"string","value":serde_json::to_string(offer).ok()?}],
+            "awaitPromise":false
+        }), deadline).ok()?;
+        let value: serde_json::Value = serde_json::from_str(result["result"]["value"].as_str().filter(|s| s.len() <= 132 * 1024)?).ok()?;
+        (value["date"] == offer.date && value["time"] == offer.time).then_some(value)
+    }
+
+    /// Apply the explicitly authorized Telegram reply to its exact slot and challenge.
+    pub fn submit_booking_captcha(
+        &mut self, connection: &mut BidiConnection, context: &str, document: &str,
+        offer: &ceh_core::booking::Offer, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
+        mut progress: impl FnMut(&'static str),
+    ) -> bool {
+        use serde_json::json;
+        if !(1..=16).contains(&code.len()) || !code.bytes().all(|c| c.is_ascii_alphanumeric()) || !current() {
+            return false;
+        }
+        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        if facts["image"] != image || facts["empty"] != true {
+            return false;
+        }
+        if facts["focused"] != true
+            && let Ok([x,y,delta]) = serde_json::from_value::<[i32; 3]>(facts["scroll"].clone())
+        {
+            if !current() || !scroll_booking_target(connection, context, [x, y, delta], deadline) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+            let Some(seen) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+            if seen["image"] != image || seen["empty"] != true {
+                return false;
+            }
+            facts = seen;
+        }
+        if facts["focused"] != true {
+            let Ok([x,y]) = serde_json::from_value::<[i32; 2]>(facts["point"].clone()) else { return false };
+            if !current() || connection.call_before("input.performActions", json!({
+                "context":context,"actions":[{"type":"pointer","id":"ceh-captcha-field","parameters":{"pointerType":"mouse"},
+                "actions":[{"type":"pointerMove","x":x,"y":y,"origin":"viewport"},{"type":"pointerDown","button":0},
+                {"type":"pointerUp","button":0}]}]
+            }), deadline).is_err() {
+                return false;
+            }
+        }
+        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        if facts["image"] != image || facts["empty"] != true || facts["focused"] != true || !current() {
+            return false;
+        }
+        progress("challenge_verified");
+        let keys: Vec<_> = code.chars().flat_map(|key| crate::trusted_input::key_actions(key, 0)).collect();
+        if connection.call_before("input.performActions", json!({
+            "context":context,"actions":[{"type":"key","id":"ceh-captcha","actions":keys}]
+        }), deadline).is_err() {
+            return false;
+        }
+        progress("code_input_dispatched");
+        let target = |connection: &mut BidiConnection, phase: &str, realm: Option<&str>| {
+            if !current() || Instant::now() >= deadline {
+                return None;
+            }
+            let target = realm.map_or_else(|| json!({"context":context,"sandbox":"ceh"}), |realm| json!({"realm":realm}));
+            let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,
+                "code":if realm == Some(document) { code } else { "" },
+                "image":if realm == Some(document) { image } else { "" }});
+            let reply = connection.call_before("script.callFunction", json!({
+                "target":target,"awaitPromise":false,
+                "functionDeclaration":booking_slot_script(include_str!("observation/booking-submit.js")),
+                "arguments":[{"type":"string","value":payload.to_string()}]
+            }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
+            Some((reply["realm"].as_str()?.to_owned(), reply["result"]["value"].as_str()?.to_owned()))
+        };
+        let click = |connection: &mut BidiConnection, point: &str| {
+            let Ok([x,y]) = serde_json::from_str::<[i32; 2]>(point) else { return false };
+            if !current() || Instant::now() >= deadline {
+                return false;
+            }
+            connection.call_before("input.performActions", json!({
+                "context":context,"actions":[{"type":"pointer","id":"ceh-booking-submit","parameters":{"pointerType":"mouse"},
+                "actions":[{"type":"pointerMove","x":x,"y":y,"origin":"viewport"},{"type":"pointerDown","button":0},
+                {"type":"pointerUp","button":0}]}]
+            }), (Instant::now() + Duration::from_secs(3)).min(deadline)).is_ok()
+        };
+        let wait_target = |connection: &mut BidiConnection, phase, realm| {
+            let mut scrolled = false;
+            while current() && Instant::now() < deadline {
+                if let Some((seen, point)) = target(connection, phase, realm) {
+                    if let Ok([x,y,delta]) = serde_json::from_str::<[i32; 3]>(&point) {
+                        if scrolled {
+                            return None;
+                        }
+                        if !scroll_booking_target(connection, context, [x, y, delta], deadline) {
+                            return None;
+                        }
+                        scrolled = true;
+                    } else {
+                        return Some((seen, point));
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            None
+        };
+        let Some((_, next)) = wait_target(connection, "next", Some(document)) else { return false };
+        progress("filled_field_verified");
+        if !click(connection, &next) {
+            return false;
+        }
+        progress("next_click_dispatched");
+        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else { return false };
+        progress("reserve_dialog_verified");
+        if !click(connection, &reserve) {
+            return false;
+        }
+        progress("reservation_click_dispatched");
+        let Some((review, consent)) = wait_target(connection, "review", None) else { return false };
+        if review == document || (consent != "checked" && !click(connection, &consent)) {
+            return false;
+        }
+        progress("review_slot_verified");
+        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else { return false };
+        let sent = click(connection, &confirm);
+        if sent {
+            progress("final_click_dispatched");
+        }
+        sent
+    }
+
     pub fn plan(
         &mut self,
         connection: &mut BidiConnection,

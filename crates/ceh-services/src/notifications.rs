@@ -262,12 +262,34 @@ impl Cancellation {
         self.0.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
+pub type BookingHandler = std::sync::Arc<dyn Fn(BookingRequest) -> bool + Send + Sync>;
+
+pub enum BookingAction {
+    Select(ceh_core::booking::Offer),
+    ReadCaptcha { offer: ceh_core::booking::Offer, response: std::sync::mpsc::SyncSender<Option<String>> },
+    ReadConfirmation(std::sync::mpsc::SyncSender<Option<String>>),
+    ReadRecovery(std::sync::mpsc::SyncSender<Option<ceh_core::booking::BookingRecovery>>),
+    Restart,
+    FillCaptcha { offer: ceh_core::booking::Offer, image: String, code: zeroize::Zeroizing<String> },
+    Decline,
+}
+
+pub struct BookingRequest {
+    pub action: BookingAction,
+    pub document: String,
+    pub expires: std::time::Instant,
+    pub result: std::sync::mpsc::SyncSender<bool>,
+}
+
 pub struct DeliveryIntent {
     channel: &'static str,
     config: Value,
     event: Value,
     message: String,
     cancellation: Cancellation,
+    calendar: Option<Value>,
+    booking_document: Option<String>,
+    language: String,
 }
 impl DeliveryIntent {
     pub fn channel(&self) -> &'static str {
@@ -403,6 +425,10 @@ impl NotificationPlanner {
                 event: payload.clone(),
                 message,
                 cancellation: self.cancellation.clone(),
+                calendar: (channel == "telegram" && event == "booking")
+                    .then(|| state["booking_details"].clone()),
+                booking_document: state["document"].as_str().map(str::to_owned),
+                language: language.to_owned(),
             });
         }
         Ok(result)
@@ -849,12 +875,24 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
     {
         rows.push(format!("📍 {office}"));
     }
-    for offer in details["offers"].as_array().into_iter().flatten().take(8) {
-        let normalized = ceh_core::booking::normalize_booking_details(&json!({"offers":[offer]}));
-        if let Some(offer) = normalized.offers.first()
-            && let Ok(day) = chrono::NaiveDate::parse_from_str(&offer.date, "%Y-%m-%d")
-        {
-            rows.push(format!("• {} — {}", day.format("%d.%m.%Y"), offer.time));
+    let days = calendar_choice::calendar_days(details);
+    let offers = details["offers"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if offers.len() > 8 || days.iter().any(|(_, times)| times.len() > 3) {
+        for (day, mut times) in days {
+            let Ok(day) = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d") else { continue };
+            if times.len() > 3 {
+                times = vec![times[0].clone(), times[(times.len() - 1) / 2].clone(), times[times.len() - 1].clone()];
+            }
+            rows.push(format!("• {} — {}", day.format("%d.%m.%Y"), times.join(" · ")));
+        }
+    } else {
+        for offer in offers {
+            let normalized = ceh_core::booking::normalize_booking_details(&json!({"offers":[offer]}));
+            if let Some(offer) = normalized.offers.first()
+                && let Ok(day) = chrono::NaiveDate::parse_from_str(&offer.date, "%Y-%m-%d")
+            {
+                rows.push(format!("• {} — {}", day.format("%d.%m.%Y"), offer.time));
+            }
         }
     }
     if rows.is_empty() {
@@ -1057,7 +1095,9 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
 }
 pub mod office_choice;
 mod telegram_updates;
+mod calendar_choice;
 pub mod clave_prompt;
+mod captcha_prompt;
 pub mod bot_control;
 
 #[derive(Clone)]
@@ -1182,7 +1222,7 @@ pub fn deliver_intent<B: crate::secrets::Backend>(
     if !intent.cancellation.current() {
         return Err(NotificationError::Stale);
     }
-    deliver_with(intent, &secret, http)
+    deliver_with(intent, &secret, http, None)
 }
 /// Secrets read before the search started (Python 0.3.3): sending never touches the native vault.
 pub struct PreparedNotifications {
@@ -1239,6 +1279,15 @@ pub fn deliver_intent_prepared(
     prepared: &PreparedNotifications,
     http: &HttpDelivery,
 ) -> Result<DeliveryOutcome, NotificationError> {
+    deliver_intent_with_booking_handler(intent, prepared, http, None)
+}
+
+pub fn deliver_intent_with_booking_handler(
+    intent: &DeliveryIntent,
+    prepared: &PreparedNotifications,
+    http: &HttpDelivery,
+    booking: Option<BookingHandler>,
+) -> Result<DeliveryOutcome, NotificationError> {
     if !intent.cancellation.current() {
         return Err(NotificationError::Stale);
     }
@@ -1246,15 +1295,23 @@ pub fn deliver_intent_prepared(
         .secrets
         .get(text(&intent.config, "secret_ref", ""))
         .ok_or(NotificationError::SecretStorage)?;
-    deliver_with(intent, secret, http)
+    deliver_with(intent, secret, http, booking)
 }
 fn deliver_with(
     intent: &DeliveryIntent,
     secret: &crate::secrets::SecretData,
     http: &HttpDelivery,
+    booking: Option<BookingHandler>,
 ) -> Result<DeliveryOutcome, NotificationError> {
     if intent.channel == "telegram" {
         let client = Telegram::new(text(secret.value(), "token", ""))?;
+        let calendar = intent.calendar.as_ref()
+            .and_then(|details| calendar_choice::Calendar::from_details(details, &intent.language));
+        let interactive = calendar.as_ref().and_then(|calendar| calendar.subscribe(&client).ok());
+        let calendar_message = calendar.as_ref().map_or_else(String::new, |calendar| {
+            calendar.summary(text(&intent.event, "profile", ""))
+        });
+        let mut messages = std::collections::BTreeMap::new();
         let mut accepted = 0;
         let mut failures = 0;
         for recipient in intent.config["recipients"].as_array().into_iter().flatten() {
@@ -1262,14 +1319,34 @@ fn deliver_with(
                 return Err(NotificationError::Stale);
             }
             let id = text(recipient, "id", "");
-            if client
-                .send(http, id, &intent.message, || intent.cancellation.current())
-                .is_ok()
-            {
+            let current = || intent.cancellation.current();
+            let private = (recipient["type"] == "private").then(|| id.parse::<i64>().ok()).flatten().filter(|chat| *chat > 0);
+            let delivered = if let (Some(chat), Some(calendar), Some(_)) = (private, &calendar, &interactive) {
+                client.call(http, "sendMessage", json!({
+                    "chat_id":chat, "text":calendar_message, "reply_markup":calendar.keyboard()
+                }), current).map(|sent| {
+                    if let Some(message) = sent["message_id"].as_i64() {
+                        messages.insert(chat, (message, telegram_updates::button_deadline()));
+                    }
+                }).is_ok()
+            } else {
+                client.send(http, id, &intent.message, current).is_ok()
+            };
+            if delivered {
                 accepted += 1;
             } else {
                 failures += 1;
             }
+        }
+        if let (Some(calendar), Some(subscription)) = (calendar, interactive)
+            && !messages.is_empty()
+        {
+            let http = http.clone();
+            let cancellation = intent.cancellation();
+            let booking = booking.zip(intent.booking_document.clone());
+            let _ = std::thread::Builder::new().name("ceh-telegram-calendar".into()).spawn(move || {
+                calendar.listen(client, http, calendar_message, messages, cancellation, subscription, booking);
+            });
         }
         if !intent.cancellation.current() {
             return Err(NotificationError::Stale);

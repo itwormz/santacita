@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 const MAX_OFFERS: usize = 8;
+pub const MAX_LIVE_OFFERS: usize = 256;
 static LABEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)D[ií]a\s*:\s*(\d{2})/(\d{2})/(\d{4})\s+Hora\s*:\s*(\d{2}):(\d{2})")
         .expect("fixed offer pattern")
@@ -23,6 +24,18 @@ pub struct PublicBookingDetails {
     pub office: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<Offer>,
+}
+/// Evidence after a Telegram-authorized attempt. Unknown pages are never restartable.
+pub struct BookingRecovery {
+    pub document: String,
+    pub status: BookingRecoveryStatus,
+}
+
+pub enum BookingRecoveryStatus {
+    Blocked,
+    CaptchaRefreshed { details: PublicBookingDetails, image: String, rejected: bool },
+    Unavailable,
+    Expired,
 }
 fn normalized_space(value: &str) -> String {
     value
@@ -41,11 +54,19 @@ fn date_string(date: NaiveDate) -> String {
 }
 
 pub fn parse_offers(raw: &Value) -> Vec<Offer> {
+    parse_offer_labels(raw, 32, MAX_OFFERS)
+}
+
+pub fn parse_live_offers(raw: &Value) -> Vec<Offer> {
+    parse_offer_labels(raw, MAX_LIVE_OFFERS, MAX_LIVE_OFFERS)
+}
+
+fn parse_offer_labels(raw: &Value, input_limit: usize, output_limit: usize) -> Vec<Offer> {
     let mut offers = Vec::new();
     let Some(labels) = raw.as_array() else {
         return offers;
     };
-    for raw_label in labels.iter().take(32) {
+    for raw_label in labels.iter().take(input_limit) {
         let Some(label) = raw_label.as_str() else {
             continue;
         };
@@ -91,7 +112,7 @@ pub fn parse_offers(raw: &Value) -> Vec<Offer> {
         if !offers.contains(&offer) {
             offers.push(offer);
         }
-        if offers.len() >= MAX_OFFERS {
+        if offers.len() >= output_limit {
             break;
         }
     }

@@ -1,7 +1,7 @@
 //! Bounded public labels only. These reads must run after handoff, never delay it.
 use crate::{BrowserError, bidi::BidiConnection, observer::ObservedPage};
 use ceh_core::{
-    booking::{PublicBookingDetails, normalize_booking_details, parse_offers},
+    booking::{MAX_LIVE_OFFERS, PublicBookingDetails, normalize_booking_details, parse_live_offers},
     model::PageKind,
 };
 use serde_json::{Value, json};
@@ -61,7 +61,7 @@ pub fn decode_offers(
     let labels: Value = serde_json::from_str(raw).map_err(|_| BrowserError::NoObservation)?;
     let rows = labels
         .as_array()
-        .filter(|v| v.len() <= 32)
+        .filter(|v| v.len() <= MAX_LIVE_OFFERS)
         .ok_or(BrowserError::NoObservation)?;
     if rows
         .iter()
@@ -69,7 +69,7 @@ pub fn decode_offers(
     {
         return Err(BrowserError::NoObservation);
     }
-    let offers = parse_offers(&labels);
+    let offers = parse_live_offers(&labels);
     if offers.is_empty() {
         return Ok(PublicBookingDetails::default());
     }

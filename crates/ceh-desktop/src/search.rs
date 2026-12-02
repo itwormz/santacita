@@ -54,6 +54,7 @@ enum LiveCommand {
     ManualRestart,
     /// The person asked to continue searching after the booking handoff.
     Resume,
+    Booking(ceh_services::notifications::BookingRequest),
     /// Boxed: the timings are many times larger than every other command.
     Timings(Box<ceh_core::timings::AssistTimings>),
 }
@@ -265,6 +266,10 @@ impl SearchController {
         let (notification_config, prepared) = crate::notification_worker::prepare_for_start(root, id, &vault)?;
         let http = ceh_services::notifications::HttpDelivery::new().map_err(|_| "notification_transport_unavailable")?;
         let (live, live_receiver) = mpsc::channel();
+        let booking: ceh_services::notifications::BookingHandler = {
+            let live = live.clone();
+            Arc::new(move |request| live.send(LiveCommand::Booking(request)).is_ok())
+        };
         let mut notifications = crate::notification_worker::LiveNotifications::start(
             crate::notification_worker::LiveSettings {
                 profile_id: id.to_owned(),
@@ -279,7 +284,7 @@ impl SearchController {
                 timezone: profile.timezone.clone(),
             },
             prepared,
-            move |intent, prepared| ceh_services::notifications::deliver_intent_prepared(intent, prepared, &http),
+            move |intent, prepared| ceh_services::notifications::deliver_intent_with_booking_handler(intent, prepared, &http, Some(booking.clone())),
             |_, _| {},
         );
         let (sender, receiver) = mpsc::sync_channel(32);
