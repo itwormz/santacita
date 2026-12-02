@@ -4,16 +4,16 @@
 
 ### New
 
-- Use `/menu` in a linked private Telegram chat to check the selected profile and control its search while SantaCita is open. Optionally send a menu button when a search starts. Menu buttons expire five minutes after the message is sent.
-- Open Cl@ve Móvil from a sign-in button in a linked private Telegram chat.
+- Use `/menu` in a linked private Telegram chat to check a profile’s status and start, pause, resume, stop, or restart its search. You can also receive a menu button when the search starts. Menu buttons expire after five minutes.
+- Open Cl@ve Móvil from the sign-in button in a linked private Telegram chat.
 
 ### Fixes
 
-- Preserve full search journals and rotate diagnostic logs so the events near a failure remain available for export.
-- Explain when the browser disappears, events are missed, or the background search stops responding.
-- Save search-stop notifications on disk before delivery so they survive a full queue or an app restart.
-
-- Leave JavaScript confirmation dialogs open in Chromium browsers during manual booking or pause.
+- The Work tab shows why a search stopped when its browser or tab disappears. It also distinguishes a lost connection to the app from a background search that has stopped responding.
+- After browser events are missed during pause or manual control, the app explains why the search cannot safely resume.
+- The Work tab stays responsive when loading long journals. It shows the latest 250 entries, and the last-session export includes the full journal and diagnostic segments from long runs.
+- Notifications about a stopped search are saved before delivery. Pending messages survive an app restart, and an uncertain delivery is recorded without sending a duplicate.
+- Chromium browsers keep JavaScript confirmation dialogs open during manual control or pause.
 - The Work journal labels grouped “no appointments” rows as journal entries. The Today and All totals show the actual number of appointment checks.
 
 ## 0.4.11
