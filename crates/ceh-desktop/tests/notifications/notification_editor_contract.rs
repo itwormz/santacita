@@ -62,6 +62,7 @@ fn plain_editor_and_plain_save_never_touch_vault() {
     let vault = Vault::new(Memory::default());
     let empty = editor(root.path(), None, &profile(root.path()).1, &vault).unwrap();
     assert!(!empty.draft.telegram.enabled);
+    assert!(!empty.draft.telegram.menu_on_start);
     assert_eq!(vault.backend().calls.get(), 0);
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
     let (draft, revision) = profile(root.path());
@@ -73,7 +74,8 @@ fn save_roundtrip_keeps_secrets_out_of_yaml_and_unchanged_edit_reuses_refs() {
     let root = tempfile::tempdir().unwrap();
     let vault = Vault::new(Memory::default());
     let (draft, revision) = profile(root.path());
-    let notifications = enabled();
+    let mut notifications = enabled();
+    notifications.telegram.menu_on_start = true;
     let created = save(
         root.path(),
         None,
@@ -90,6 +92,9 @@ fn save_roundtrip_keeps_secrets_out_of_yaml_and_unchanged_edit_reuses_refs() {
     }
     let opened = editor(root.path(), Some(&created.id), &created.revision, &vault).unwrap();
     assert_eq!(opened.draft.telegram.token, "123456:FAKE_TOKEN");
+    assert!(opened.draft.telegram.menu_on_start);
+    let runtime = ceh_desktop::notification_editor::runtime_config(root.path(), &created.id).unwrap();
+    assert_eq!(runtime["telegram"]["menu_on_start"], true);
     assert_eq!(
         opened.draft.webhook.config.headers[0].value,
         "FIXTURE_HEADER_SECRET"

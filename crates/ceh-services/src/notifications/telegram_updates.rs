@@ -5,8 +5,13 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock, Mutex, mpsc},
+    time::{Duration, Instant},
 };
 
+pub(super) const BUTTON_LIFETIME: Duration = Duration::from_secs(300);
+pub(super) fn button_deadline() -> Instant {
+    Instant::now() + BUTTON_LIFETIME
+}
 static STREAMS: LazyLock<Mutex<HashMap<u64, Arc<Stream>>>> = LazyLock::new(Mutex::default);
 
 type Filter = Box<dyn Fn(&Value) -> bool + Send + Sync>;
@@ -110,6 +115,25 @@ impl Subscription {
         self.stream.dispatch(updates, &mut offset)?;
         Ok(self.receiver.try_iter().collect())
     }
+}
+
+/// A callback binds the sender to the private chat and exact message.
+pub(super) fn private_callback(update: &Value) -> Option<(i64, i64, &str, &str)> {
+    let query = &update["callback_query"];
+    let message = &query["message"];
+    let chat = message["chat"]["id"].as_i64()?;
+    if chat <= 0
+        || message["chat"]["type"] != "private"
+        || query["from"]["id"].as_i64() != Some(chat)
+    {
+        return None;
+    }
+    Some((
+        chat,
+        message["message_id"].as_i64()?,
+        query["id"].as_str()?,
+        query["data"].as_str()?,
+    ))
 }
 
 #[cfg(test)]

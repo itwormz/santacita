@@ -3,7 +3,7 @@ export interface Recipient {id:string;label:string;type:'private'|'group'|'super
 export type NotificationEvent='auth'|'office'|'booking'|'error';
 export interface NamedValue {name:string;value:string;secret:boolean}
 export interface WebhookConfig {url:string;method:'GET'|'POST';headers:NamedValue[];query:NamedValue[];body_mode:'standard'|'custom';body:string}
-export interface NotificationDraft {telegram:{enabled:boolean;events:NotificationEvent[];recipients:Recipient[];token:string};webhook:{enabled:boolean;events:NotificationEvent[];config:WebhookConfig}}
+export interface NotificationDraft {telegram:{enabled:boolean;menu_on_start:boolean;events:NotificationEvent[];recipients:Recipient[];token:string};webhook:{enabled:boolean;events:NotificationEvent[];config:WebhookConfig}}
 export interface NotificationEditorData {revision:string;draft:NotificationDraft}
 export interface PairTicket {id:string;link:string;expires_in_seconds:number}
 export function pairingLinkHint(seconds:number|undefined,t:(key:string)=>string):string{

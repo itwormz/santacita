@@ -4,6 +4,8 @@ use ceh_core::profiles::{ProfileDraft, ValidationReport, validate_desktop_profil
 use ceh_desktop::{Bootstrap, bootstrap, trusted_origin};
 use std::path::PathBuf;
 use tauri::{Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[path = "runtime/telegram_control.rs"]
+mod telegram_control;
 struct DesktopRuntime {
     search: ceh_desktop::search::SearchController,
     root: PathBuf,
@@ -687,7 +689,7 @@ fn reset_session_blocking(runtime: &DesktopRuntime, id: &str) -> Result<&'static
         if snapshot.manual {
             return Err("search_manual");
         }
-        runtime.search.restart()?;
+        runtime.search.restart_for_profile(id)?;
         return Ok("restarted");
     }
     // The profile may have been used with any of the browsers it could choose; reset each one's own copy.
@@ -1063,6 +1065,7 @@ fn main() {
                 &window,
                 ceh_desktop::presentation::IconStatus::Idle,
             );
+            telegram_control::start(window);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

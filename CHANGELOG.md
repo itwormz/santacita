@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+
+- Use `/menu` in a linked private Telegram chat to check the selected profile and control its search while SantaCita is open. Optionally send a menu button when a search starts. Menu buttons expire five minutes after the message is sent.
+
 ### Fixes
 
 - Leave JavaScript confirmation dialogs open in Chromium browsers during manual booking or pause.

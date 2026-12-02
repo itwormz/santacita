@@ -118,6 +118,7 @@ El bot avisa cuando hace falta su acción o la búsqueda se ha detenido.
 
 - 🔊 **Sonido.** Una señal en el ordenador cuando hace falta su acción o la búsqueda se detuvo con un error.
 - ✈️ **Telegram.** Un mensaje en el chat: requiere token de bot y destinatarios.
+  En un chat privado vinculado, envíe `/menu` para consultar el perfil y controlar la búsqueda.
 - 🔗 **Webhook.** Una petición a su dirección HTTPS; las cabeceras y la plantilla son opcionales.
 
 **De qué avisa** (en Telegram y webhook, los eventos se eligen en el perfil)

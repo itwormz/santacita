@@ -35,6 +35,8 @@ pub struct SearchSnapshot {
     /// Today's budget (Python `summary()` keys) while a search runs; the window shows it and its wait reason.
     pub appointment_budget: Option<ceh_core::appointment_budget::BudgetSummary>,
     pub revision: u64,
+    #[serde(skip)]
+    pub start_revision: u64,
 }
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,11 +118,12 @@ impl SearchController {
         plan
     }
     pub fn control(&self, command: Control) -> Result<(), &'static str> {
+        self.control_for_profile(command, None)
+    }
+    pub fn control_for_profile(&self, command: Control, profile: Option<&str>) -> Result<(), &'static str> {
         let handle = self.handle.lock().map_err(|_| "search_unavailable")?;
         let h = handle.as_ref().ok_or("search_not_running")?;
-        if !self.snapshot()?.active {
-            return Err("search_not_running");
-        }
+        self.check_control_target(profile)?;
         let generation = h
             .gate
             .lock()
@@ -189,13 +192,38 @@ impl SearchController {
     pub fn restart(&self) -> Result<(), &'static str> {
         self.send_live(LiveCommand::ManualRestart)
     }
+    pub fn restart_for_profile(&self, profile: &str) -> Result<(), &'static str> {
+        self.send_live_for_profile(Some(profile), [LiveCommand::ManualRestart])
+    }
+    pub fn start_over_for_profile(&self, profile: &str) -> Result<(), &'static str> {
+        self.send_live_for_profile(Some(profile), [LiveCommand::FreshPass])
+    }
+    pub fn try_now_for_profile(&self, profile: &str) -> Result<(), &'static str> {
+        self.send_live_for_profile(Some(profile), [
+            LiveCommand::Budget(BudgetCommand::TryNow), LiveCommand::FreshPass,
+        ])
+    }
     fn send_live(&self, command: LiveCommand) -> Result<(), &'static str> {
+        self.send_live_for_profile(None, std::iter::once(command))
+    }
+    fn send_live_for_profile(&self, profile: Option<&str>, commands: impl IntoIterator<Item = LiveCommand>) -> Result<(), &'static str> {
         let handle = self.handle.lock().map_err(|_| "search_unavailable")?;
         let h = handle.as_ref().ok_or("search_not_running")?;
-        if !self.snapshot()?.active {
+        self.check_control_target(profile)?;
+        for command in commands {
+            h.live.send(command).map_err(|_| "search_not_running")?;
+        }
+        Ok(())
+    }
+    fn check_control_target(&self, profile: Option<&str>) -> Result<(), &'static str> {
+        let state = self.snapshot()?;
+        if !state.active || profile.is_some_and(|id| state.profile.as_deref() != Some(id)) {
             return Err("search_not_running");
         }
-        h.live.send(command).map_err(|_| "search_not_running")
+        if profile.is_some() && state.manual {
+            return Err("search_manual");
+        }
+        Ok(())
     }
     pub fn start(
         &self,
@@ -261,6 +289,7 @@ impl SearchController {
         *self.state.lock().map_err(|_| "search_unavailable")? = SearchSnapshot {
             profile: Some(id.into()),
             active: true,
+            start_revision: revision,
             revision,
             ..Default::default()
         };

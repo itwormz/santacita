@@ -33,6 +33,8 @@ fn hidden() -> bool {
 #[serde(deny_unknown_fields)]
 pub struct TelegramDraft {
     #[serde(default)]
+    pub menu_on_start: bool,
+    #[serde(default)]
     pub enabled: bool,
     #[serde(default = "events")]
     pub events: Vec<String>,
@@ -201,6 +203,7 @@ fn from_secrets(
     Ok(NotificationDraft {
         telegram: TelegramDraft {
             enabled: metadata.telegram.channel.enabled,
+            menu_on_start: metadata.telegram.menu_on_start,
             events: metadata.telegram.channel.events.clone(),
             recipients: metadata.telegram.recipients.clone(),
             token: tg.get("token").map_or(Ok(String::new()), |v| {
@@ -443,6 +446,7 @@ pub fn save_full<B: Backend>(
         Err(_) => {}
     }
     metadata.telegram.channel.enabled = draft_notifications.telegram.enabled;
+    metadata.telegram.menu_on_start = draft_notifications.telegram.menu_on_start;
     metadata.telegram.channel.events = draft_notifications.telegram.events.clone();
     metadata.telegram.recipients = draft_notifications.telegram.recipients.clone();
     metadata.webhook.enabled = draft_notifications.webhook.enabled;

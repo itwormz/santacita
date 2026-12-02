@@ -38,6 +38,8 @@ impl Default for Channel {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Telegram {
+    #[serde(default)]
+    pub menu_on_start: bool,
     #[serde(flatten)]
     pub channel: Channel,
     #[serde(default)]
@@ -91,6 +93,7 @@ impl NotificationMetadata {
         let mut result = Self {
             telegram: Telegram {
                 channel: channel(tg)?,
+                menu_on_start: tg.and_then(|t| t.get("menu_on_start")).is_some_and(RawValue::truthy),
                 recipients: vec![],
             },
             webhook: channel(raw.get("webhook"))?,
