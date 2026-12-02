@@ -149,6 +149,7 @@ pub struct SessionDriver {
     typing_ms:f64,
     appointment_ready_at: Option<u64>,
     confirm_appointment_round: bool,
+    applicant_banner_reload_seconds: Option<u32>,
     fresh_pass_requested: bool,
 }
 /// What the driver remembers of the previous action after a navigation recovery (Python `recover`): a
@@ -185,6 +186,7 @@ impl SessionDriver {
             no_slots_mode: match profile.no_slots_mode.as_str() {
                 "salir" => NoSlotsMode::Salir,
                 "reload" => NoSlotsMode::Reload,
+                "repeat" => NoSlotsMode::Repeat,
                 _ => return Err(BrowserError::Unsupported),
             },
             applicant_no_slots_mode: match profile.applicant_no_slots_mode.as_str() {
@@ -216,6 +218,7 @@ impl SessionDriver {
             typing_ms,
             appointment_ready_at: None,
             confirm_appointment_round: false,
+            applicant_banner_reload_seconds: None,
             fresh_pass_requested: false,
         })
     }
@@ -329,6 +332,9 @@ impl SessionDriver {
         self.appointment_ready_at = Some(deadline);
         self.confirm_appointment_round = confirm_round;
     }
+    pub fn set_banner_reload_delay(&mut self, delay: Option<u32>) {
+        self.applicant_banner_reload_seconds = delay;
+    }
     pub fn plan(
         &mut self,
         connection: &mut BidiConnection,
@@ -371,6 +377,7 @@ impl SessionDriver {
         let mut facts = PageFacts {
             appointment_ready_at: self.appointment_ready_at,
             confirm_appointment_round: self.confirm_appointment_round,
+            applicant_banner_reload_seconds: self.applicant_banner_reload_seconds,
             authentication: if self.profile.access_mode == "certificate" {
                 AuthenticationMode::Certificate
             } else {
@@ -717,7 +724,7 @@ impl SessionDriver {
                         guard,
                         requested,
                     )?;
-                    let action = if guard.expected_page == PageKind::ApplicantNoSlots {
+                    let action = if matches!(guard.expected_page, PageKind::Applicant | PageKind::ApplicantNoSlots) {
                         ActionKind::ApplicantReload
                     } else {
                         ActionKind::RequestReload

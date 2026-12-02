@@ -306,6 +306,8 @@ pub fn save_profile_changes(
             let raw = match value {
                 serde_json::Value::Bool(flag) => RawValue::Bool(*flag),
                 serde_json::Value::Number(number) => RawValue::Integer(number.to_string()),
+                serde_json::Value::String(text) => RawValue::String(text.clone()),
+                serde_json::Value::Null => continue,
                 _ => return Err(ProfileWriteError::Read),
             };
             set(&mut task, &["request", "appointment_protection", key], raw)?;

@@ -103,6 +103,7 @@ pub enum NoSlotsMode {
     #[default]
     Salir,
     Reload,
+    Repeat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

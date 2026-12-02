@@ -155,6 +155,7 @@ pub struct PageFacts {
     pub office_count: usize,
     pub appointment_ready_at: Option<u64>,
     pub confirm_appointment_round: bool,
+    pub applicant_banner_reload_seconds: Option<u32>,
     pub cookie_accept_available: bool,
     pub authentication: AuthenticationMode,
     pub recovery: RecoveryFacts,
@@ -694,6 +695,16 @@ impl FlowEngine {
                         reason = "salir_without_control";
                         FlowEffect::Hold
                     }
+                } else if self.options.no_slots_mode == NoSlotsMode::Repeat {
+                    if observed.method == RequestMethod::Get
+                        && facts.recovery.official_site
+                        && facts.recovery.endpoint == RecoveryEndpoint::Availability
+                    {
+                        FlowEffect::Reload { guard }
+                    } else {
+                        reason = "repeat_request_unsafe";
+                        FlowEffect::Hold
+                    }
                 } else if facts.appointment_ready_at.is_some() && facts.recovery.official_site {
                     FlowEffect::Recover { guard, action: RecoveryAction::GetEntry }
                 } else if safe_reload {
@@ -767,7 +778,7 @@ impl FlowEngine {
                 | FlowEffect::SelectCertificate { guard } => Some((guard, ActionKind::Auth)),
                 FlowEffect::Reload { guard } | FlowEffect::FetchApplicant { guard } => Some((
                     guard,
-                    if guard.expected_page == PageKind::ApplicantNoSlots {
+                    if matches!(guard.expected_page, PageKind::Applicant | PageKind::ApplicantNoSlots) {
                         ActionKind::ApplicantReload
                     } else {
                         ActionKind::RequestReload
@@ -885,7 +896,9 @@ impl FlowEngine {
         let guard = self.guard(&observed);
         if observed.kind == PageKind::Province {
             self.round_saw_banner = false;
-        } else if observed.kind == PageKind::ApplicantNoSlots && facts.confirm_appointment_round {
+        } else if observed.kind == PageKind::ApplicantNoSlots
+            && self.options.applicant_no_slots_mode == ApplicantNoSlotsMode::Wait
+            && (facts.confirm_appointment_round || facts.applicant_banner_reload_seconds.is_some()) {
             self.round_saw_banner = true;
         }
         // A banner is a bounded pre-action, never permission to touch a manual
@@ -1060,7 +1073,10 @@ impl FlowEngine {
                 self.hold("office_count_zero")
             }]);
         }
+        let rechecking_form = observed.kind == PageKind::Applicant && self.round_saw_banner
+            && facts.applicant_banner_reload_seconds.is_some();
         if matches!(observed.kind, PageKind::Applicant | PageKind::RequestMenu)
+            && !rechecking_form
             && matches!(self.phase, None | Some(Phase::Prepared(ActionKind::Applicant)))
             && let Some(deadline) = facts.appointment_ready_at.filter(|deadline| now < *deadline)
         {
@@ -1130,6 +1146,24 @@ impl FlowEngine {
                 if now < deadline {
                     return Ok(vec![]);
                 }
+                if observed.kind == PageKind::Applicant && self.round_saw_banner
+                    && facts.applicant_banner_reload_seconds.is_some()
+                {
+                    if !facts.recovery.official_site || !self.applicant_refresh_safe(&observed, &facts) {
+                        self.phase = Some(Phase::Held);
+                        return Ok(vec![self.hold("applicant_refresh_unsafe")]);
+                    }
+                    self.round_saw_banner = false;
+                    self.attempted.push((observed.document.clone(), ActionKind::ApplicantReload));
+                    self.phase = Some(Phase::Dispatched);
+                    return Ok(vec![FlowEffect::FetchApplicant { guard }]);
+                }
+                if observed.kind == PageKind::RequestNoSlots && self.options.no_slots_mode == NoSlotsMode::Repeat
+                    && let Some(ready) = facts.appointment_ready_at.filter(|ready| *ready > now)
+                {
+                    self.phase = Some(Phase::Waiting(ready));
+                    return Ok(vec![FlowEffect::WaitUntil(ready)]);
+                }
                 let (key, effect, reason) = self.wait_action(&observed, &facts);
                 self.attempted.push((observed.document.clone(), key));
                 self.phase = Some(if effect == FlowEffect::Hold {
@@ -1179,6 +1213,13 @@ impl FlowEngine {
             None => {}
         }
         if observed.kind == PageKind::Applicant && self.round_saw_banner
+            && let Some(seconds) = facts.applicant_banner_reload_seconds
+        {
+            let deadline = deadline_millis(now, f64::from(seconds)).map_err(|_| FlowError::ClockOverflow)?;
+            self.phase = Some(Phase::Waiting(deadline));
+            return Ok(vec![FlowEffect::WaitUntil(deadline)]);
+        }
+        if observed.kind == PageKind::Applicant && self.round_saw_banner
             && facts.confirm_appointment_round && facts.recovery.official_site
         {
             self.phase = Some(Phase::Dispatched);
@@ -1189,7 +1230,7 @@ impl FlowEngine {
             PageKind::Procedure => Some(ActionKind::Procedure),
             PageKind::Applicant => Some(ActionKind::Applicant),
             PageKind::ApplicantNoSlots
-                if self.options.applicant_no_slots_mode == ApplicantNoSlotsMode::Continue && !facts.confirm_appointment_round =>
+                if self.options.applicant_no_slots_mode == ApplicantNoSlotsMode::Continue =>
             {
                 Some(ActionKind::Applicant)
             }

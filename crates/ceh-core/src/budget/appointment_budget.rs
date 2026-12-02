@@ -10,10 +10,20 @@ use chrono_tz::Europe::Madrid;
 const ADAPTIVE_FLOOR: u32 = 5;
 const MAX_MANUAL_TARGET: u32 = i32::MAX as u32;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApplicantAfterBanner {
+    Restart,
+    Reload,
+    Fill,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct AppointmentPolicy {
     pub confirm_new_round: bool,
+    pub applicant_after_banner: Option<ApplicantAfterBanner>,
+    pub applicant_banner_delay_seconds: u32,
     pub daily_target: u32,
     pub adaptive_target: bool,
     pub distribute_attempts: bool,
@@ -25,6 +35,8 @@ impl Default for AppointmentPolicy {
     fn default() -> Self {
         Self {
             confirm_new_round: true,
+            applicant_after_banner: None,
+            applicant_banner_delay_seconds: 5,
             daily_target: 10,
             adaptive_target: true,
             distribute_attempts: false,
@@ -43,7 +55,7 @@ impl AppointmentPolicy {
     }
     pub fn is_valid(&self) -> bool {
         // The minimum pause is not a setting any more (see `without_minimum_pause`), so it is not checked.
-        self.daily_target > 0
+        self.daily_target > 0 && (1..=3600).contains(&self.applicant_banner_delay_seconds)
     }
 }
 

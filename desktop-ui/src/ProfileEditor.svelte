@@ -13,7 +13,7 @@ let {model,editingId,t,language,onclose,onsaved}: {language:string;model:Profile
 let draft=$state(untrack(()=>({...structuredClone($state.snapshot(model.draft)),browser:model.draft.browser??'firefox'})));let saving=$state(false);let errors=$state<string[]>([]);let dialog:HTMLDialogElement;
 let notifications=$state<NotificationDraft|null>(null);let notificationLoading=$state(false);let notificationsDirty=$state(false);let notificationFailure=$state('');let alive=true;
 async function notificationTab(){tab='notifications';if(notifications||notificationLoading)return;notificationLoading=true;notificationFailure='';try{const result=await loadNotificationEditor(editingId,model.revision);if(alive)notifications=result.draft;}catch(reason){if(alive)notificationFailure=notificationError(reason,t);}finally{if(alive)notificationLoading=false;}}
-let protection=$state<Protection>(untrack(()=>({...model.protection})));let protectionText=$state<Record<string,string>>(untrack(()=>Object.fromEntries(Object.entries(model.protection).filter(([,v])=>typeof v==='number').map(([k,v])=>[k,String(v)]))));let protectionDirty=$state(false);let budgetNote=$state<BudgetSummary|null>(null);let budgetDialog=$state(false);
+let protection=$state<Protection>(untrack(()=>({...model.protection})));let afterBanner=$state(untrack(()=>model.protection.applicant_after_banner??(model.protection.confirm_new_round?'restart':'fill')));let bannerDelay=$state(untrack(()=>String(model.protection.applicant_banner_delay_seconds??5)));let protectionText=$state<Record<string,string>>(untrack(()=>Object.fromEntries(Object.entries(model.protection).filter(([,v])=>typeof v==='number').map(([k,v])=>[k,String(v)]))));let protectionDirty=$state(false);let budgetNote=$state<BudgetSummary|null>(null);let budgetDialog=$state(false);
 let tab=$state('data');let timingsDirty=$state(false);let timingFields=$state(untrack(()=>timingInputs(model.timings,{decimals:2,comma:language!=='en'})));
 let browsers=$state<InstalledBrowser[]|null>(null);const browserList=$derived(browserChoices(browsers,draft.browser));
 const onLinux=/Linux/i.test(navigator.platform);const missingLinks=[{id:'firefox' as const,label:'Firefox'},{id:'chrome' as const,label:'Google Chrome'},{id:'brave' as const,label:'Brave'},{id:'chromium' as const,label:'Chromium'},...(/Win/i.test(navigator.platform)?[{id:'edge' as const,label:'Microsoft Edge'}]:[])];
@@ -23,7 +23,7 @@ const flagLocked=(field:ProtectionField):boolean=>field.key==='switch_browser_on
 const flagOn=(field:ProtectionField):boolean=>field.source==='timings'?timingFields[field.key]?.[0]!=='false':Boolean((protection as unknown as Record<string,unknown>)[field.key]);
 function setFlag(field:ProtectionField,on:boolean){if(field.source==='timings'){timingFields[field.key]=[String(on)];timingsDirty=true;}else{(protection as unknown as Record<string,unknown>)[field.key]=on;protectionDirty=true;}}
 const riskMessages=['Пока сайт сообщает, что сит нет, данные не отправляются повторно. Для следующей проверки используется штатная кнопка Salir.','Повторная отправка данных может повысить риск блокировки','Часть настроек защиты отключена. Сайт может временно ограничить отправку запросов.'];
-const risk=$derived(searchRisk(draft.applicant_no_slots_mode==='continue',Object.fromEntries(protectionFields.filter(field=>field.kind==='flag').map(field=>[field.key,flagOn(field)]))));
+const risk=$derived(searchRisk(draft.applicant_no_slots_mode==='continue'||draft.no_slots_mode==='repeat',Object.fromEntries(protectionFields.filter(field=>field.kind==='flag').map(field=>[field.key,flagOn(field)]))));
 let access=$state(draft.access_mode==='certificate'?'certificate':draft.access_mode==='clave'?draft.clave_method:'unconfigured');
 let lastDocument=draft.document_type;let regresoDocument=draft.document_type;const documentDrafts=new Map([[draft.document_type,draft.document_number]]);
 function documentChanged(type:string){documentDrafts.set(lastDocument,draft.document_number);draft.document_number=documentDrafts.get(type)??'';draft.document_type=type;lastDocument=type;}
@@ -32,7 +32,14 @@ const choices=(values:string[])=>values.map(value=>({value,label:value}));
 onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});dialog.showModal();dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;dialog.close();};});
 async function save(){if(saving||notificationLoading)return;if(!['certificate','movil','permanente'].includes(access)){errors=[t('Выбрать способ авторизации')];return;}let timings:Timings|null=null;if(timingsDirty){try{timings=parseTimingInputs($state.snapshot(timingFields),model.timings);}catch{errors=[t('Проверить значения интервалов')];tab='timings';return;}}
  const candidate:Record<string,unknown>={...$state.snapshot(protection)};for(const field of protectionFields)if(field.kind==='int'&&field.source==='protection')candidate[field.key]=parseDailyTarget(protectionText[field.key]??'')??NaN;
- if(protectionDirty&&validateProtection(candidate).length){errors=[t('Проверить значения защиты от бана')];return;}
+ if(protectionDirty&&draft.applicant_no_slots_mode==='wait'){
+  candidate.applicant_after_banner=afterBanner;
+  if(afterBanner==='reload')candidate.applicant_banner_delay_seconds=parseDailyTarget(bannerDelay)??NaN;
+ }
+ if(protectionDirty){
+  const invalid=validateProtection(candidate);
+  if(invalid.length){errors=[t(invalid.includes('applicant_banner_delay_seconds')?'Пауза перед обновлением должна быть от 1 до 3600 секунд.':'Проверить значения защиты от бана')];return;}
+ }
  saving=true;errors=[];draft.access_mode=access==='certificate'?'certificate':'clave';if(access!=='certificate')draft.clave_method=access;
  try{const result=await saveProfile(editingId,draft,model.revision,timings,notificationsDirty&&notifications?$state.snapshot(notifications):null,protectionDirty?candidate as unknown as Protection:null);onsaved(result.id);}catch(error){const failure=error as {code?:string;errors?:string[]};errors=failure?.code?.startsWith('secrets_')?[notificationError(failure,t)]:failure?.code==='validation'?profileErrors(failure.errors??['unknown'],t):[t(failure?.code==='conflict'?'Файл изменён извне. Перед сохранением открыть настройки заново.':'Не удалось сохранить профиль')];}finally{saving=false;}}
 </script>
@@ -57,11 +64,17 @@ async function save(){if(saving||notificationLoading)return;if(!['certificate','
   {#if draft.procedure==='huellas'}<div class="wide"><Choice label={t('Гражданство')} icon="globe" bind:value={draft.nationality} options={choices(model.nationalities)}/></div>{/if}
  </div>{:else if tab==='timings'}
  <div class="timings-grid">
- <h2>{t('Проверка сит')}</h2>
- <Choice label={t('На форме заявителя')} icon="user" bind:value={draft.applicant_no_slots_mode} options={[{value:'wait',label:t('Ждать при «нет сит»')},{value:'continue',label:t('Вводить и продолжать')}]}/>
- <Choice label={t('После ответа «нет сит»')} icon="restart" bind:value={draft.no_slots_mode} options={[{value:'reload',label:t('Начать новый круг')},{value:'salir',label:t('Через Salir')}]}/>
- <small class="muted">{t(draft.applicant_no_slots_mode==='continue'?'Вводить или копировать данные даже при предупреждении «нет сит».':'Не вводить данные, пока форма сообщает об отсутствии сит.')}</small>
- <small class="muted">{t(draft.no_slots_mode==='reload'?'После паузы открыть начальную страницу и пройти поиск заново.':'После паузы нажать Salir и продолжить по странице сайта.')}</small>
+ <h2>{t('Форма заявителя')}</h2>
+ <div class:wide={draft.applicant_no_slots_mode!=='wait'}><Choice label={t('Пока видно «Сит нет»')} icon="user" bind:value={draft.applicant_no_slots_mode} options={[{value:'wait',label:t('Ждать')},{value:'continue',label:t('Заполнить форму')}]}/></div>
+ {#if draft.applicant_no_slots_mode==='wait'}
+ <div class="banner-preference" class:with-delay={afterBanner==='reload'}>
+  <Choice label={t('Когда плашка исчезла')} icon="restart" value={afterBanner} onchange={value=>{if(value==='restart'||value==='reload'||value==='fill'){afterBanner=value;protectionDirty=true;}}} options={[{value:'restart',label:t('Начать заново')},{value:'reload',label:t('Обновить после паузы')},{value:'fill',label:t('Заполнить форму')}]}/>
+  {#if afterBanner==='reload'}<div class="timing-field" title={t('Пауза перед обновлением текущей формы')}><span>{t('Пауза')}</span><div class="timing-values"><input aria-label={t('Пауза перед обновлением в секундах')} inputmode="numeric" bind:value={bannerDelay} oninput={()=>protectionDirty=true}/><small>{t('с')}</small></div></div>{/if}
+ </div>
+ {/if}
+ <h2>{t('Ответ на запрос ситы')}</h2>
+ <div class="wide"><Choice label={t('Если сайт ответил «Сит нет»')} icon="restart" bind:value={draft.no_slots_mode} options={[{value:'reload',label:t('Начать поиск с начала')},{value:'salir',label:t('Нажать Salir')},{value:'repeat',label:t('Повторить запрос')}]}/></div>
+ {#if draft.no_slots_mode==='repeat'}<small class="muted wide">{t('Повторная отправка данных расходует одну попытку.')}</small>{/if}
  <h2>{t('Защита от бана')}</h2>
  {#each protectionFields as field}{#if field.kind==='flag'}<div class="protection-card" class:locked={flagLocked(field)} title={t(flagLocked(field)?'Нужен второй браузер: Chrome, Brave, Chromium или Firefox.':field.description)}><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><button type="button" class="switch" role="switch" aria-label={t(field.title)} aria-checked={flagOn(field)&&!flagLocked(field)} disabled={flagLocked(field)} onclick={()=>setFlag(field,!flagOn(field))}><span></span></button></div>{:else if field.kind==='timing'}<div class="timing-field with-icon" title={t(field.description)}><i class="lead"><Icon name="shield" size={17}/></i><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values"><input aria-label={t(field.title)} inputmode="decimal" autocomplete="off" spellcheck="false" bind:value={timingFields[field.key][0]} oninput={()=>timingsDirty=true}/><small>s</small></div></div>{:else}<div class="timing-field" title={t(field.description)}><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values"><input aria-label={t(field.title)} inputmode="numeric" maxlength="10" value={protectionText[field.key]} aria-invalid={parseDailyTarget(protectionText[field.key]??'')===null} oninput={event=>{protectionText[field.key]=event.currentTarget.value;protectionDirty=true;}}/>{#if field.unit}<small>{t(field.unit)}</small>{/if}</div></div>{/if}{/each}
  {#if budgetNote}<div class="budget-note"><span class="muted">{budgetLine(budgetNote,t).split('\n')[0]} · {t(sourceKey(budgetNote))}</span><button type="button" class="icon-button" title={t('Изменить на сегодня')} aria-label={t('Изменить на сегодня')} onclick={()=>budgetDialog=true}><Icon name="pencil" size={16}/></button></div>{/if}
@@ -77,3 +90,12 @@ async function save(){if(saving||notificationLoading)return;if(!['certificate','
 </form>
 {#if budgetDialog&&budgetNote}<DailyBudgetDialog budget={budgetNote} {t} onclose={()=>budgetDialog=false} onsave={async target=>{await setDailyTarget(target,editingId);budgetNote=await loadBudget(editingId!);budgetDialog=false;}}/>{/if}
 </dialog>
+
+<style>
+.banner-preference.with-delay{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:6px;align-items:stretch}
+.banner-preference .timing-field{padding-inline:6px}
+.banner-preference .timing-values input{max-width:32px}
+.banner-preference :global(.profile-field){padding-inline:8px}
+.banner-preference :global(.profile-field small){white-space:normal}
+@media(max-width:600px){.banner-preference{grid-column:1/-1}}
+</style>

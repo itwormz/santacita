@@ -362,7 +362,7 @@ impl<'a> StatisticsWriter<'a> {
             ("authentication", &["certificate", "clave"][..]),
             ("auth", &["certificate", "clave"]),
             ("clave_method", &["movil", "permanente"]),
-            ("no_slots_mode", &["salir", "reload"]),
+            ("no_slots_mode", &["salir", "reload", "repeat"]),
             ("applicant_no_slots_mode", &["wait", "continue"]),
             ("procedure", &["huellas", "regreso"]),
             ("browser", &["firefox", "chrome", "brave", "edge", "chromium", "camoufox"]),

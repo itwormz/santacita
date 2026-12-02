@@ -27,8 +27,8 @@ pub fn plan_refresh(
         .as_deref()
         .or(snapshot.last_action.as_deref());
     match (observed.kind, observed.method) {
-        (PageKind::ApplicantNoSlots, RequestMethod::Get) => Ok(RefreshAction::ReloadApplicant),
-        (PageKind::ApplicantNoSlots, RequestMethod::Post)
+        (PageKind::Applicant | PageKind::ApplicantNoSlots, RequestMethod::Get) => Ok(RefreshAction::ReloadApplicant),
+        (PageKind::Applicant | PageKind::ApplicantNoSlots, RequestMethod::Post)
             if snapshot.endpoint == "acEntrada"
                 && !matches!(
                     previous,

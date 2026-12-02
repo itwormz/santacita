@@ -135,7 +135,7 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     if value.label.is_empty() {
         reject("label is required");
     }
-    if !matches!(value.no_slots_mode.as_str(), "reload" | "salir") {
+    if !matches!(value.no_slots_mode.as_str(), "reload" | "salir" | "repeat") {
         reject("request.no_slots_mode must be reload or salir");
     }
     if !matches!(value.applicant_no_slots_mode.as_str(), "wait" | "continue") {

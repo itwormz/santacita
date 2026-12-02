@@ -866,7 +866,12 @@ fn run_owned(
                 let budget_now = crate::current_time()?;
                 let ready = budget.next_submission(budget_now, appointment_policy, observer.hot_retry());
                 let delay = (ready - budget_now).num_milliseconds().max(0) as u64;
-                driver.set_appointment_schedule(mono().saturating_add(delay), appointment_policy.confirm_new_round);
+                use ceh_core::appointment_budget::ApplicantAfterBanner;
+                let mode = appointment_policy.applicant_after_banner;
+                let confirm = mode.map_or(appointment_policy.confirm_new_round, |mode| mode == ApplicantAfterBanner::Restart);
+                driver.set_appointment_schedule(mono().saturating_add(delay), confirm);
+                driver.set_banner_reload_delay((mode == Some(ApplicantAfterBanner::Reload))
+                    .then_some(appointment_policy.applicant_banner_delay_seconds));
                 driver.sample_waits(unit_sample(), unit_sample()).map_err(|_| "profile_invalid")?;
                 let step = match driver.plan(browser.connection(), mono()) {
                     Ok(step) => {
@@ -953,6 +958,10 @@ fn run_owned(
                 }
                 if site_opened(before.observation.kind) {
                     SITE_REACHED.store(true, Ordering::Release);
+                }
+                if before.report["flow"]["hold_reason"] == "repeat_request_unsafe" {
+                    update(state, |s| s.page = Some(before.observation.kind))?;
+                    return Err("repeat_request_unsafe");
                 }
                 let now = mono();
                 if before.control.mode() == ControlMode::Manual {
@@ -1095,7 +1104,11 @@ fn run_owned(
                 let executing_since = Instant::now();
                 let acted_document = before.observation.document.clone();
                 let entering_auth = effects.iter().any(|effect| matches!(effect, FlowEffect::EnterAuthentication { .. }));
-                let submits_appointment = effects.iter().any(|effect| matches!(effect, FlowEffect::Activate { action: ActionKind::Request, .. }));
+                let repeats_appointment = profile.no_slots_mode == "repeat" && effects.iter().any(|effect|
+                    matches!(effect, FlowEffect::Reload { guard } if guard.expected_page == PageKind::RequestNoSlots));
+                let request_action = if repeats_appointment { ActionKind::RequestReload } else { ActionKind::Request };
+                let submits_appointment = repeats_appointment || effects.iter().any(|effect|
+                    matches!(effect, FlowEffect::Activate { action: ActionKind::Request, .. }));
                 let mut prior_budget = if submits_appointment {
                     let prior = (budget.clone(), observer.clone());
                     observer.request_sent(&mut budget, crate::current_time()?, appointment_policy);
@@ -1204,7 +1217,7 @@ fn run_owned(
                 }
                 if let Some((prior_budget, prior_observer)) = prior_budget {
                     // The request was counted before it was sent; an undelivered click gives the attempt back.
-                    if !after.receipts.iter().any(|receipt| receipt.action == ActionKind::Request && receipt.outcome != DispatchOutcome::NotDispatched) {
+                    if !after.receipts.iter().any(|receipt| receipt.action == request_action && receipt.outcome != DispatchOutcome::NotDispatched) {
                         budget = prior_budget;
                         observer = prior_observer;
                         budget_store.save(&budget).map_err(|_| "appointment_budget_unavailable")?;
@@ -1253,7 +1266,7 @@ fn run_owned(
                             wall()?,
                         )
                         .map_err(|_| "statistics_unavailable")?;
-                    let check = crate::counts_as_check(receipt.action);
+                    let check = crate::counts_as_check(receipt.action) || (repeats_appointment && receipt.action == request_action);
                     if check {
                         stats
                             .operation(

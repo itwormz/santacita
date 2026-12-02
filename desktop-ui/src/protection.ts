@@ -1,7 +1,6 @@
 /** "Защита от бана" fields of the profile editor, in Python 0.3.6 order (`build_appointment_protection`). */
 export interface ProtectionField {key:string;title:string;description:string;kind:'flag'|'int'|'timing';unit?:string;source:'protection'|'timings'}
 export const protectionFields:ProtectionField[]=[
- {key:'confirm_new_round',title:'Перепроверять наличие сит',description:'Когда плашка «Сит нет» исчезнет, начнётся новый проход. Запрос уйдёт, если плашка больше не появится.',kind:'flag',source:'protection'},
  {key:'daily_target',title:'Базовый бюджет',description:'Используется без адаптации или пока нет адаптивной оценки. Бюджет только на сегодня можно изменить отдельно.',kind:'int',source:'protection'},
  {key:'adaptive_target',title:'Адаптивный бюджет',description:'Бюджет на завтра определяется числом запросов до первого ответа с cod. oper, но составляет не менее пяти попыток. Запрос с этим ответом не учитывается.',kind:'flag',source:'protection'},
  {key:'retry_after_office',title:'Повторить после офиса',description:'Если после показа офиса сайт ответит «Сит нет», можно сделать одну попытку раньше запланированного времени. Чистый проход и паузы по-прежнему обязательны.',kind:'flag',source:'protection'},

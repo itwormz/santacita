@@ -1130,3 +1130,47 @@ fn a_fresh_pass_navigation_can_be_acknowledged_by_the_worker() {
     // The worker reports the navigation it dispatched: the engine must know this command.
     e.acknowledge_dispatch(guard, ActionKind::Recovery, DispatchOutcome::Dispatched).expect("the fresh pass is a recorded dispatch");
 }
+
+#[test]
+fn the_applicant_form_rechecks_five_seconds_after_the_banner_disappears() {
+    let mut e = engine();
+    let mut facts = applicant_entry_facts();
+    facts.applicant_banner_reload_seconds = Some(5);
+    e.observe_with_facts(observation(PageKind::ApplicantNoSlots), facts, 0).unwrap();
+    let page = observation(PageKind::Applicant);
+    assert!(e.observe_with_facts(page.clone(), facts, 10).unwrap().is_empty());
+    assert_eq!(e.observe_with_facts(page.clone(), facts, 11).unwrap(), [FlowEffect::WaitUntil(5011)]);
+    assert!(e.observe_with_facts(page.clone(), facts, 5010).unwrap().is_empty());
+    assert!(matches!(e.observe_with_facts(page, facts, 5011).unwrap().as_slice(), [FlowEffect::FetchApplicant { .. }]));
+}
+
+#[test]
+fn fill_while_the_notice_is_visible_ignores_the_after_notice_setting() {
+    let options = SearchOptions { applicant_no_slots_mode: ApplicantNoSlotsMode::Continue, ..Default::default() };
+    let mut e = FlowEngine::new(SessionId::new("s").unwrap(), options);
+    let facts = PageFacts { confirm_appointment_round: true, applicant_banner_reload_seconds: Some(5), ..Default::default() };
+    let effects = e.observe_with_facts(observation(PageKind::ApplicantNoSlots), facts, 0).unwrap();
+    assert!(matches!(effects.as_slice(), [FlowEffect::Prepare { action: ActionKind::Applicant, .. }]));
+}
+
+#[test]
+fn repeat_checks_the_budget_and_never_replays_a_post() {
+    for method in [RequestMethod::Get, RequestMethod::Post] {
+        let options = SearchOptions { no_slots_mode: NoSlotsMode::Repeat, ..Default::default() };
+        let mut e = FlowEngine::new(SessionId::new("s").unwrap(), options);
+        let mut page = observation(PageKind::RequestNoSlots);
+        page.method = method;
+        let mut facts = PageFacts { appointment_ready_at: Some(40_000), ..Default::default() };
+        facts.recovery.official_site = true;
+        facts.recovery.endpoint = ceh_core::recovery::RecoveryEndpoint::Availability;
+        assert_eq!(e.observe_with_facts(page.clone(), facts, 0).unwrap(), [FlowEffect::WaitUntil(30_000)]);
+        assert_eq!(e.observe_with_facts(page.clone(), facts, 30_000).unwrap(), [FlowEffect::WaitUntil(40_000)]);
+        let effects = e.observe_with_facts(page, facts, 40_000).unwrap();
+        if method == RequestMethod::Get {
+            assert!(matches!(effects.as_slice(), [FlowEffect::Reload { .. }]));
+        } else {
+            assert_eq!(effects, [FlowEffect::Hold]);
+            assert_eq!(e.diagnostics().hold_reason, Some("repeat_request_unsafe"));
+        }
+    }
+}
