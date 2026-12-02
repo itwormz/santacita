@@ -113,6 +113,16 @@ impl SearchDiagnostics {
         crate::session_report::with(|recorder| recorder.step(&session_timeline::madrid_text(None), row.clone()));
         self.timeline.append("step", row);
     }
+    /// Persist events already received during handoff. No browser command or page capture is needed.
+    pub(crate) fn flush_handoff_network(&self, connection: &mut BidiConnection, driver: &mut SessionDriver) {
+        let events = connection.take_events();
+        let Some(directory) = self.directory.as_ref().filter(|_| self.enabled) else { return };
+        for event in events {
+            let _ = driver.ingest(&event);
+        }
+        append_network_rows(&directory.join("icp-network.jsonl"), driver.take_network_rows());
+    }
+
     /// Commands sent to the browser and header/cookie-name rows of the site's traffic since the last call.
     pub(crate) fn flush_timeline(&self, connection: &mut BidiConnection, driver: &mut SessionDriver) {
         if !self.timeline.is_enabled() {
@@ -194,7 +204,8 @@ impl SearchDiagnostics {
             self.last_page = Some(page);
             self.timeline.append("page", session_timeline::page_row(observation.kind, observation.method, &observation.document));
         }
-        if matches!(observation.kind, ceh_core::model::PageKind::Blocked | ceh_core::model::PageKind::RateLimited)
+        if self.blocks < 16
+            && matches!(observation.kind, ceh_core::model::PageKind::Blocked | ceh_core::model::PageKind::RateLimited)
             && self.blocked_documents.insert(observation.document.clone())
         {
             let context = step.context().unwrap_or_default().to_owned();
@@ -274,23 +285,38 @@ fn console_capture_state() -> CaptureState {
 
 /// Append rows as JSON lines; the file is private to the user, like the rest of the diagnostics.
 pub(crate) fn append_network_rows(path: &Path, rows: Vec<serde_json::Value>) {
-    use std::io::Write;
-    if rows.is_empty() {
-        return;
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let Ok(mut file) = options.open(path) else { return };
-    for row in rows {
-        let _ = writeln!(file, "{row}");
-    }
+    session_timeline::append_diagnostic_rows(path, &rows, session_timeline::DIAGNOSTIC_FILE_LIMIT);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rotation_keeps_every_diagnostic_row_including_the_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace.jsonl");
+        let row = json!({"event": "request", "details": "x".repeat(90)});
+        let limit = 512;
+        for _ in 0..2_000 {
+            session_timeline::append_diagnostic_rows(&path, [&row], limit);
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.len() <= limit as usize);
+        let mut count = text.lines().count();
+        let segments = crate::log_segments::closed(&path);
+        assert!(segments.len() > 1);
+        for segment in segments {
+            use std::io::Read;
+            let file = std::fs::File::open(segment).unwrap();
+            let mut archive = zip::ZipArchive::new(file).unwrap();
+            let mut contents = String::new();
+            archive.by_index(0).unwrap().read_to_string(&mut contents).unwrap();
+            assert!(contents.len() <= limit as usize);
+            count += contents.lines().count();
+        }
+        assert_eq!(count, 2_000);
+    }
+
     #[test]
     fn network_rows_are_appended_as_private_json_lines() {
         let dir = tempfile::tempdir().unwrap();

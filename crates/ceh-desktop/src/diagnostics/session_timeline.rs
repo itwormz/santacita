@@ -143,13 +143,19 @@ impl SessionTimeline {
         }
     }
     fn write(&self, row: &Value, path: &Path) {
-        use std::io::Write;
-        let mut options = std::fs::OpenOptions::new();
-        options.create(true).append(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        if let Ok(mut file) = options.open(path) {
-            let _ = writeln!(file, "{row}");
+        append_diagnostic_rows(path, std::iter::once(row), DIAGNOSTIC_FILE_LIMIT);
+    }
+}
+
+pub(crate) const DIAGNOSTIC_FILE_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// Keep recording after each segment reaches its target size.
+pub(crate) fn append_diagnostic_rows<'a>(path: &Path, rows: impl IntoIterator<Item = &'a Value>, limit: u64) {
+    for row in rows {
+        let mut line = row.to_string().into_bytes();
+        line.push(b'\n');
+        if crate::log_segments::append(path, &line, limit).is_err() {
+            return;
         }
     }
 }
