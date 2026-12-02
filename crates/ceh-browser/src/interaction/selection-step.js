@@ -13,8 +13,18 @@ step => {
         if ((step.office ? (!['','0','-1'].includes(option.value.trim()) && !/selecci[oó]n|seleccione|seleccionar|elija|cualquier oficina/i.test(option.text)) : step.labels.includes(option.label)) && !option.disabled && !(option.parentElement.tagName === 'OPTGROUP' && option.parentElement.disabled)) choices.push({select,option});
       }
     }
-    if (choices.length !== 1) return 'refused';
-    const {select, option} = choices[0];
+    let candidates = choices;
+    if (step.office && step.officeOptions?.length) {
+      // The callback names an option in this exact list, never a site option value.
+      if (choices.length !== step.officeOptions.length ||
+          choices.some(({select, option}, i) => select !== choices[0].select || option.text !== step.officeOptions[i])) return 'refused';
+      candidates = choices.filter(({option}) => step.labels.includes(option.text));
+      if (candidates.length !== 1) return 'refused';
+      const target = candidates[0].option;
+      if (choices.some(({option}) => option !== target && (option.value === target.value || option.selected))) return 'refused';
+    }
+    if (candidates.length !== 1) return 'refused';
+    const {select, option} = candidates[0];
     // Python `_select_without_focus`: one input and one change event, no focus, no keyboard or pointer events.
     if (step.operation === 'select') {
       if (select.selectedOptions[0] === option) return 'unchanged';

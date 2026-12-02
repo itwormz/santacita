@@ -8,6 +8,7 @@
 - Use `/menu` in a linked private Telegram chat to check a profile’s status and start, pause, resume, stop, or restart its search. You can also receive a menu button when the search starts. Menu buttons expire after five minutes.
 - Open Cl@ve Móvil from the sign-in button in a linked private Telegram chat.
 - Set the scroll speed in the profile timings (“Scrolling”). Scrolling is about three times faster by default.
+- Choose an office from Telegram when several are available. SantaCita accepts the first valid reply from a linked private chat and updates the message with the chosen office.
 
 ### Fixes
 

@@ -142,6 +142,8 @@ pub struct LiveSettings {
 /// Declared worker first: pending alerts are delivered before the planner cancels its intents.
 pub struct LiveNotifications {
     #[cfg(feature = "shell")]
+    office_channel: Option<std::sync::Arc<ceh_services::notifications::office_choice::OfficeChannel>>,
+    #[cfg(feature = "shell")]
     clave_channel: Option<ceh_services::notifications::clave_prompt::ClaveChannel>,
     worker: NotificationWorker,
     planner: NotificationPlanner,
@@ -163,12 +165,19 @@ impl LiveNotifications {
     {
         Self {
             #[cfg(feature = "shell")]
+            office_channel: ceh_services::notifications::office_choice::OfficeChannel::from_prepared(&prepared, &settings.config).map(std::sync::Arc::new),
+            #[cfg(feature = "shell")]
             clave_channel: ceh_services::notifications::clave_prompt::ClaveChannel::from_prepared(&prepared, &settings.config),
             worker: NotificationWorker::spawn_with_outbox(prepared, deliver, sink, outbox),
             planner: NotificationPlanner::default(),
             settings,
         }
     }
+    #[cfg(feature = "shell")]
+    pub(crate) fn office_selection(&self) -> super::office_selection::OfficeSelection {
+        super::office_selection::OfficeSelection::new(self.office_channel.clone(), self.settings.label.clone(), self.settings.language.clone())
+    }
+
     #[cfg(feature = "shell")]
     pub(crate) fn offer_clave(
         &self, step: &ceh_browser::session_driver::NativeStep, browser: &mut ceh_browser::bidi::BidiConnection,

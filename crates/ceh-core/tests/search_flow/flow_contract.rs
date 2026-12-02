@@ -418,6 +418,25 @@ fn office_choice_is_temporary_but_booking_handoff_is_permanent() {
     ));
 }
 #[test]
+fn a_chosen_office_releases_the_wait_only_while_the_choice_is_valid() {
+    let mut engine = engine();
+    let office = observation(PageKind::Office);
+    let mut facts = PageFacts { office_count: 2, ..Default::default() };
+    assert_eq!(engine.observe_with_facts(office.clone(), facts, 0).unwrap(), [FlowEffect::Alert]);
+    facts.office_choice_ready = true;
+    let effects = engine.observe_with_facts(office.clone(), facts, 1).unwrap();
+    let [FlowEffect::Silence, FlowEffect::Prepare { guard, action: ActionKind::Office }] = effects.as_slice() else {
+        panic!("expected guarded office preparation, got {effects:?}");
+    };
+    engine.complete_preparation(guard, ActionKind::Office, PreparationOutcome::Completed).unwrap();
+    facts.office_choice_ready = false;
+    facts.office_choice_stale = true;
+    facts.office_count = 1;
+    assert!(!engine.observe_with_facts(office.clone(), facts, 2).unwrap().iter().any(|effect| matches!(effect, FlowEffect::Activate { .. })));
+    assert!(engine.observe_with_facts(office, facts, 3).unwrap().is_empty());
+}
+
+#[test]
 fn single_office_requires_selection_completion_and_fresh_observation() {
     let mut e = engine();
     let o = observation(PageKind::Office);

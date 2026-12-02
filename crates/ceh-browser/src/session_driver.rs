@@ -134,6 +134,48 @@ impl NativeStep {
 fn fresh_pass_applicable(official: bool, kind: PageKind) -> bool {
     official && !matches!(kind, PageKind::Captcha | PageKind::Booking)
 }
+/// A short-lived choice bound to one recognized document and all its public office labels.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OfficeOffer {
+    document: DocumentId,
+    session: SessionId,
+    epoch: u64,
+    offices: Vec<String>,
+}
+impl OfficeOffer {
+    pub fn from_update(update: &DriverUpdate) -> Option<Self> {
+        (update.control.mode() == ControlMode::Automatic
+            && update.observation.kind == PageKind::Office
+            && update.offices.len() > 1
+            && update.offices.iter().collect::<std::collections::BTreeSet<_>>().len() == update.offices.len())
+            .then(|| Self {
+                document: update.observation.document.clone(),
+                session: update.control.session().clone(),
+                epoch: update.control.epoch(),
+                offices: update.offices.clone(),
+            })
+    }
+
+    pub fn labels(&self) -> &[String] {
+        &self.offices
+    }
+
+    fn choose(self, index: usize) -> Option<OfficeChoice> {
+        let label = self.offices.get(index)?.clone();
+        Some(OfficeChoice { offer: self, label })
+    }
+
+    fn applies(&self, control: &ControlSnapshot, document: &DocumentId, offices: &[String]) -> bool {
+        control.mode() == ControlMode::Automatic && self.session == *control.session()
+            && self.epoch == control.epoch() && self.document == *document && self.offices == offices
+    }
+}
+
+struct OfficeChoice {
+    offer: OfficeOffer,
+    label: String,
+}
+
 pub struct SessionDriver {
     flow: FlowEngine,
     observer: PageObserver,
@@ -143,6 +185,8 @@ pub struct SessionDriver {
     last: Option<ActionKind>,
     pending: Option<(DocumentId, ActionKind)>,
     office: Option<String>,
+    office_choice: Option<OfficeChoice>,
+    stale_office_choice: Option<DocumentId>,
     cancelled_preactions: Vec<(DocumentGuard, ActionKind)>,
     preparation:SessionPreparation,
     contact_typing_ms:f64,
@@ -212,6 +256,8 @@ impl SessionDriver {
             last: None,
             pending: None,
             office: None,
+            office_choice: None,
+            stale_office_choice: None,
             cancelled_preactions: Vec::new(),
             preparation,
             contact_typing_ms,
@@ -270,6 +316,12 @@ impl SessionDriver {
         self.preparation=preparation;
         Ok(snapshot)
     }
+    pub fn request_office_choice(&mut self, offer: OfficeOffer, index: usize) {
+        if self.office_choice.is_none() {
+            self.office_choice = offer.choose(index);
+        }
+    }
+
     /// Only native observations / trusted fixtures call this; never expose it to IPC.
     pub fn accept_observation(
         &mut self,
@@ -418,6 +470,20 @@ impl SessionDriver {
         let offices = if page.observation.kind == PageKind::Office {
             let read = crate::public_details::read_offices(connection, &page)?;
             facts.office_count = read.offices.len();
+            facts.office_choice_ready = self.office_choice.as_ref().is_some_and(|choice| {
+                choice.offer.applies(&self.flow.control(), &page.observation.document, &read.offices)
+                    && read.selected.as_ref().is_none_or(|selected| selected == &choice.label)
+            });
+            if !facts.office_choice_ready {
+                if let Some(OfficeChoice { offer, .. }) = self.office_choice.take()
+                    && offer.document == page.observation.document
+                {
+                    self.stale_office_choice = Some(offer.document);
+                }
+            } else {
+                self.stale_office_choice = None;
+            }
+            facts.office_choice_stale = self.stale_office_choice.as_ref() == Some(&page.observation.document);
             update_office_cache(
                 &mut self.office,
                 page.observation.kind,
@@ -429,6 +495,11 @@ impl SessionDriver {
             Vec::new()
         };
         if page.observation.kind != PageKind::Office {
+            if let Some(OfficeChoice { offer, .. }) = self.office_choice.take()
+                && offer.document == page.observation.document
+            {
+                self.stale_office_choice = Some(offer.document);
+            }
             update_office_cache(&mut self.office, page.observation.kind, None, &[]);
         }
         if matches!(page.observation.kind, PageKind::Auth | PageKind::AuthWait) {
@@ -834,7 +905,10 @@ impl SessionDriver {
             ActionKind::Procedure => {
                 crate::selection::Selection::procedure(&self.profile.procedure)
             }
-            ActionKind::Office => Ok(crate::selection::Selection::single_office()),
+            ActionKind::Office => Ok(match &self.office_choice {
+                Some(choice) => crate::selection::Selection::chosen_office(&choice.label, &choice.offer.offices),
+                None => crate::selection::Selection::single_office(),
+            }),
             _ => Err(BrowserError::Unsupported),
         }
     }
