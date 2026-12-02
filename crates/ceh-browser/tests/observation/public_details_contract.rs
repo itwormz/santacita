@@ -42,7 +42,7 @@ fn offers_are_explicit_labels_not_filters_or_private_fields() {
     );
     for raw in [
         json!({"token":"PRIVATE"}),
-        json!(vec!["label"; 33]),
+        json!(vec!["label"; 257]),
         json!(["x".repeat(241)]),
         json!([{"confirmation":"PRIVATE"}]),
     ] {
@@ -54,13 +54,17 @@ fn offers_are_explicit_labels_not_filters_or_private_fields() {
 }
 
 #[test]
-fn table_labels_follow_the_same_limits_as_radio_labels() {
-    let mut labels: Vec<String> = (1..=12).map(|day| format!("Día: {day:02}/01/2027 Hora: 09:14")).collect();
+fn live_calendar_keeps_all_113_valid_labels() {
+    let mut labels: Vec<String> = (1..=3)
+        .flat_map(|day| (0..38).filter(move |step| (day, *step) != (1, 26)).map(move |step| {
+            let minutes = 15 * 60 + step * 5;
+            format!("Día: {day:02}/01/2027 Hora: {:02}:{:02}", minutes / 60, minutes % 60)
+        }))
+        .collect();
     labels.insert(0, "Día: 31/02/2027 Hora: 09:14".into());
-    labels.insert(1, "Día: 01/01/2027 Hora: 09:14".into());
+    labels.insert(1, "Día: 01/01/2027 Hora: 15:00".into());
     let details = decode_offers(&json!(labels).to_string(), None).unwrap();
-    assert_eq!(details.offers.len(), 8, "at most eight offers, duplicates and impossible dates dropped");
-    assert_eq!(details.offers[0].date, "2027-01-01");
-    assert_eq!(details.offers[7].date, "2027-01-08");
+    assert_eq!(details.offers.len(), 113, "duplicates and impossible dates dropped");
+    assert_eq!(details.offers.last().unwrap().time, "18:05");
     assert!(details.office.is_none());
 }

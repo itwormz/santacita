@@ -28,7 +28,7 @@ Si la aplicación te ha ayudado, agradecería una donación para apoyar su desar
 [![Apoyar en GitHub](https://img.shields.io/badge/Apoyar%20en%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donar con criptomonedas](https://img.shields.io/badge/Donar%20con%20criptomonedas-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita es una aplicación de escritorio que ayuda a conseguir cita para Toma de huellas / TIE y Autorización de regreso. Abre sola la web de citas, la vigila, introduce sus datos cuando hace falta y le lleva hasta la pantalla de selección de cita, respetando los límites del sitio. La fecha, la hora, el CAPTCHA y la confirmación de la reserva los hace usted.
+SantaCita es una aplicación de escritorio que ayuda a conseguir cita para Toma de huellas / TIE y Autorización de regreso. Abre sola la web de citas, la vigila, introduce sus datos cuando hace falta y le lleva hasta la pantalla de selección de cita, respetando los límites del sitio. Usted elige la hora y lee el CAPTCHA. Responder al CAPTCHA en el chat vinculado de Telegram autoriza la reserva de esa cita.
 
 La aplicación funciona con el navegador que ya tiene instalado en el ordenador.
 
@@ -54,7 +54,7 @@ Así ninguna de las cinco solicitudes diarias se gasta en comprobaciones vacías
 1. Descargue la última versión para su sistema desde [Releases](https://github.com/itwormz/santacita/releases) e instálela (véase «Instalación» más abajo).
 2. Cree un perfil: provincia, trámite, forma de acceso y datos del solicitante.
 3. Inicie la búsqueda y acceda a la web en el navegador que se abre.
-4. Cuando aparezca una cita, elija oficina y termine la reserva usted mismo. **Fecha, hora, CAPTCHA y confirmación de la reserva siguen siendo manuales.**
+4. Cuando aparezca una cita, elija oficina y hora. Termine la reserva en el navegador o responda al CAPTCHA vigente en el chat privado vinculado de Telegram.
 
 ## ✨ Funciones
 
@@ -82,8 +82,8 @@ Un perfil nuevo usa el primer navegador basado en Chromium que se encuentre (pri
 ### 🔎 Búsqueda
 
 - El bot abre la web, accede y llega al formulario del solicitante; después espera a que desaparezca el mensaje de que no hay citas y actualiza la página con las pausas que haya fijado.
-- Cuando aparece una cita, introduce sus datos y sigue hasta la selección. Si hay una sola oficina disponible, la elige él; si hay varias, le pide que elija.
-- La fecha, la hora, el CAPTCHA y la confirmación de la reserva siempre quedan en sus manos.
+- Cuando aparece una cita, introduce sus datos y sigue hasta la selección. Si hay una sola oficina disponible, la selecciona automáticamente. Si hay varias, elija en el navegador o desde un chat privado de Telegram vinculado con avisos de oficinas activados. Se usa la primera respuesta válida de Telegram.
+- En Telegram, responder al CAPTCHA vigente autoriza reservar la hora elegida. SantaCita envía el justificante cuando ICP confirma la cita.
 
 Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 
@@ -120,14 +120,14 @@ El bot avisa cuando hace falta su acción o la búsqueda se ha detenido.
 
 - 🔊 **Sonido.** Una señal en el ordenador cuando hace falta su acción o la búsqueda se detuvo con un error.
 - ✈️ **Telegram.** Un mensaje en el chat: requiere token de bot y destinatarios.
-  En un chat privado vinculado, envíe `/menu` para consultar el perfil y controlar la búsqueda. Abra Cl@ve Móvil desde el aviso de acceso.
+  En un chat privado vinculado, envíe `/menu` para consultar el estado del perfil seleccionado y controlar la búsqueda mientras la aplicación está abierta. En el chat privado, el calendario muestra hasta nueve botones de hora por fecha. Junto a la fecha se indica cuántas horas más hay disponibles. Abre la fecha para ver todos los horarios de ese día. Los botones de oficinas, calendario y control caducan cinco minutos después de enviar el mensaje.
 - 🔗 **Webhook.** Una petición a su dirección HTTPS; las cabeceras y la plantilla son opcionales.
 
 **De qué avisa** (en Telegram y webhook, los eventos se eligen en el perfil)
 
 - **Acceso:** hay que acceder a la web.
 - **Elección de oficina:** hay varias y debe elegir usted.
-- **Elección de cita:** se ha encontrado una cita, el resto es manual.
+- **Elección de cita:** se ha encontrado una cita y puede elegir una hora.
 - **Búsqueda detenida:** la búsqueda se detuvo por un error.
 - **Página desconocida:** el bot lleva un minuto en una página que no reconoce. Desactivado por defecto; un mensaje por página.
 

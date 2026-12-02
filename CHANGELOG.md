@@ -9,6 +9,8 @@
 - Open Cl@ve Móvil from the sign-in button in a linked private Telegram chat.
 - Set the scroll speed in the profile timings (“Scrolling”). Scrolling is about three times faster by default.
 - Choose an office from Telegram when several are available. SantaCita accepts the first valid reply from a linked private chat and updates the message with the chosen office.
+- Browse appointment times in a linked private chat. Each date shows up to nine time buttons and the number of additional options. Tap the date to see all its available times. Reply to the current CAPTCHA to authorize booking the selected time. SantaCita sends the reference only after ICP confirms the appointment.
+- Decline an appointment while the CAPTCHA is open, or restart the search after a recognized expired or unavailable booking page.
 
 ### Fixes
 
@@ -20,6 +22,7 @@
 - Notifications about a stopped search are saved before delivery. Pending messages survive an app restart, and an uncertain delivery is recorded without sending a duplicate.
 - Chromium browsers keep JavaScript confirmation dialogs open during manual control or pause.
 - The Work journal labels grouped “no appointments” rows as journal entries. The Today and All totals show the actual number of appointment checks.
+- Large calendars can contribute up to 256 visible free times to Telegram alerts. Previously, the browser collected at most 32 labels and the parser kept at most eight times.
 
 ### Refactoring
 

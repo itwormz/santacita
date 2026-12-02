@@ -19,7 +19,7 @@
   const time=heading.innerText.trim();
   if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))continue;
   for(const cell of Array.from(row.querySelectorAll(':scope > td')).slice(0,32)){
-   if(labels.length>=32)return JSON.stringify(labels);
+   if(labels.length>=256)return JSON.stringify(labels);
    const column=Array.from(cell.classList).find(name=>dates.has(name));
    if(!column || !visible(cell) || cell.closest('[disabled], [aria-disabled="true"]'))continue;
    const free=Array.from(cell.querySelectorAll('a[role="button"]')).slice(0,8).some(link=>visible(link) && !link.closest('[disabled], [aria-disabled="true"]') && link.innerText.trim().toUpperCase()==='LIBRE');
