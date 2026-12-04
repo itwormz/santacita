@@ -252,7 +252,7 @@ impl CdpWire {
     fn page(&mut self, method: &str, params: Value, deadline: Instant) -> Result<Value, ProtocolError> {
         self.request(method, params, true, deadline)
     }
-    fn request(&mut self, method: &str, params: Value, session: bool, deadline: Instant) -> Result<Value, ProtocolError> {
+    fn send(&mut self, method: &str, params: Value, session: bool) -> Result<u64, ProtocolError> {
         self.next += 1;
         let id = self.next;
         let mut packet = json!({"id":id,"method":method,"params":params});
@@ -264,6 +264,28 @@ impl CdpWire {
             return Err(ProtocolError::InvalidData);
         }
         self.socket.send(Message::Text(text.into())).map_err(|_| ProtocolError::Unavailable)?;
+        Ok(id)
+    }
+    /// Wait for the replies of commands sent ahead with `send`; any of them refused fails the wait.
+    fn settle(&mut self, pending: &mut Vec<u64>, deadline: Instant) -> Result<(), ProtocolError> {
+        while !pending.is_empty() {
+            let message = self.read(deadline)?;
+            let Some(id) = message["id"].as_u64() else {
+                self.on_event(&message);
+                continue;
+            };
+            if let Some(index) = pending.iter().position(|sent| *sent == id) {
+                pending.swap_remove(index);
+                if message.get("error").is_some() {
+                    pending.clear();
+                    return Err(ProtocolError::Rejected);
+                }
+            }
+        }
+        Ok(())
+    }
+    fn request(&mut self, method: &str, params: Value, session: bool, deadline: Instant) -> Result<Value, ProtocolError> {
+        let id = self.send(method, params, session)?;
         loop {
             let message = self.read(deadline)?;
             if message["id"].as_u64() == Some(id) {
@@ -744,6 +766,10 @@ impl CdpWire {
         let mut centres: HashMap<String, (f64, f64)> = HashMap::new();
         // The element the cursor last moved to and the offset from its centre: the press goes there.
         let mut target: Option<(String, (f64, f64))> = None;
+        // Cursor moves go out in their planned rhythm without waiting for each reply (a busy page answers every one
+        // late, and waiting made one click take seconds); the replies are collected before a button or key goes
+        // down and at the end, within the gesture's whole budget, so a move the page refused still stops it there.
+        let mut moves = Vec::new();
         for source in params["actions"].as_array().into_iter().flatten() {
             for action in source["actions"].as_array().into_iter().flatten() {
                 let duration = Duration::from_millis(action["duration"].as_u64().unwrap_or(0).min(10_000));
@@ -759,6 +785,8 @@ impl CdpWire {
                             Some(shared) => match centres.get(shared).copied() {
                                 Some(centre) => centre,
                                 None => {
+                                    // A reply read here would hide the replies of moves still on their way.
+                                    self.settle(&mut moves, overall)?;
                                     let centre = self.center(shared, deadline)?;
                                     centres.insert(shared.to_owned(), centre);
                                     centre
@@ -769,16 +797,22 @@ impl CdpWire {
                         };
                         std::thread::sleep(duration);
                         let (x, y) = (base.0 + dx, base.1 + dy);
-                        self.page("Input.dispatchMouseEvent", json!({"type":"mouseMoved","x":x,"y":y,"modifiers":modifiers}), deadline)?;
+                        moves.push(self.send("Input.dispatchMouseEvent", json!({"type":"mouseMoved","x":x,"y":y,"modifiers":modifiers}), true)?);
                         self.pointer = (x, y);
                     }
                     "scroll" => {
+                        self.settle(&mut moves, overall)?;
+                        // The time of this event starts once the moves before it are answered.
+                        let deadline = (Instant::now() + duration + window).min(overall);
                         // A wheel notch at a viewport position.
                         let (x, y) = (action["x"].as_f64().unwrap_or(0.0), action["y"].as_f64().unwrap_or(0.0));
                         let (dx, dy) = (action["deltaX"].as_f64().unwrap_or(0.0), action["deltaY"].as_f64().unwrap_or(0.0));
                         self.page("Input.dispatchMouseEvent", json!({"type":"mouseWheel","x":x,"y":y,"deltaX":dx,"deltaY":dy,"modifiers":modifiers}), deadline)?;
                     }
                     "pointerDown" | "pointerUp" => {
+                        self.settle(&mut moves, overall)?;
+                        // The time of this event starts once the moves before it are answered.
+                        let deadline = (Instant::now() + duration + window).min(overall);
                         let down = action["type"] == "pointerDown";
                         // A hover or a layout change during the gesture may have moved the element: right before the
                         // button goes down its place is read again and the cursor follows it. When it cannot be read,
@@ -800,6 +834,9 @@ impl CdpWire {
                         )?;
                     }
                     kind @ ("keyDown" | "keyUp") => {
+                        self.settle(&mut moves, overall)?;
+                        // The time of this event starts once the moves before it are answered.
+                        let deadline = (Instant::now() + duration + window).min(overall);
                         let value = action["value"].as_str().ok_or(ProtocolError::InvalidData)?;
                         if let Some((_, _, _, bit)) = special_key(value) {
                             if kind == "keyDown" {
@@ -816,6 +853,7 @@ impl CdpWire {
                 }
             }
         }
+        self.settle(&mut moves, overall)?;
         // A click may navigate: take what the page reports in the next moments into the event queue.
         self.pump(Duration::from_millis(15));
         Ok(json!({}))
