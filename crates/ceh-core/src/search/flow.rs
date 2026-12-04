@@ -696,7 +696,10 @@ impl FlowEngine {
                         FlowEffect::Hold
                     }
                 } else if self.options.no_slots_mode == NoSlotsMode::Repeat {
-                    if observed.method == RequestMethod::Get
+                    let can_repeat_post = observed.method == RequestMethod::Post
+                        && matches!(facts.recovery.pending_action.or(facts.recovery.last_action),
+                            Some(ActionKind::Request | ActionKind::RequestReload));
+                    if (observed.method == RequestMethod::Get || can_repeat_post)
                         && facts.recovery.official_site
                         && facts.recovery.endpoint == RecoveryEndpoint::Availability
                     {

@@ -50,7 +50,7 @@ fn refresh_requires_actual_method_endpoint_and_prior_action() {
             RequestMethod::Post,
             "acCitar",
             Some("request"),
-            RefreshAction::ReloadAvailability,
+            RefreshAction::RepeatAvailabilityPost,
         ),
     ] {
         let (p, s) = facts(kind, method, endpoint, last, None);

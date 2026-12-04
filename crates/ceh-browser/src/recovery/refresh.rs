@@ -13,6 +13,7 @@ pub enum RefreshAction {
     ReloadApplicant,
     FetchApplicant,
     ReloadAvailability,
+    RepeatAvailabilityPost,
 }
 /// This is a transport safety check, not the core's timing/profile policy.
 pub fn plan_refresh(
@@ -39,9 +40,9 @@ pub fn plan_refresh(
         }
         (PageKind::RequestNoSlots, RequestMethod::Get) => Ok(RefreshAction::ReloadAvailability),
         (PageKind::RequestNoSlots, RequestMethod::Post)
-            if snapshot.endpoint == "acCitar" && previous == Some("request") =>
+            if snapshot.endpoint == "acCitar" && matches!(previous, Some("request" | "request_reload")) =>
         {
-            Ok(RefreshAction::ReloadAvailability)
+            Ok(RefreshAction::RepeatAvailabilityPost)
         }
         _ => Err(BrowserError::Unsupported),
     }
@@ -59,12 +60,32 @@ pub fn execute_refresh(
     if plan_refresh(&fresh.observation, &fresh.page.snapshot)? != requested {
         return Err(BrowserError::Unsupported);
     }
-    // Bare JS/standard BiDi POST reload did not issue another request in native
-    // Camoufox. Keep this opt-in branch blocked until a verified transport exists.
-    if requested == RefreshAction::ReloadAvailability
-        && fresh.observation.method == RequestMethod::Post
-    {
-        return Err(BrowserError::Unsupported);
+    if requested == RefreshAction::RepeatAvailabilityPost {
+        if connection.cdp_target().is_none() {
+            return repeat_post_firefox(connection, gate, guard, &fresh);
+        }
+        let mut permit = gate.begin(guard, &fresh.observation, ActionKind::RequestReload)?;
+        let mut ticket = None;
+        permit.send(&fresh.observation, || {
+            match connection.send("ceh.repeatAvailabilityPost", json!({
+                "target":{"realm":fresh.observation.document.as_str()}
+            })) {
+                Ok(sent) => {
+                    ticket = Some(sent);
+                    DispatchOutcome::Unknown
+                }
+                Err(_) => DispatchOutcome::NotDispatched,
+            }
+        })?;
+        if let Some(ticket) = ticket {
+            let outcome = match connection.receive(ticket) {
+                Ok(_) => DispatchOutcome::Dispatched,
+                Err(crate::bidi::ProtocolError::NotPerformed) => DispatchOutcome::NotDispatched,
+                Err(_) => DispatchOutcome::Unknown,
+            };
+            permit.complete_step(outcome)?;
+        }
+        return Ok(permit.finish());
     }
     let action = if requested == RefreshAction::ReloadAvailability {
         ActionKind::RequestReload
@@ -80,6 +101,64 @@ pub fn execute_refresh(
         include_str!("refresh-step.js"),
     )?;
     Ok(permit.finish())
+}
+
+/// Firefox: reload the answer page so the browser resends the same form, as F5 and "Resend" do. The app's
+/// profile turns the resend question off (`dom.confirm_repost.testing.always_accept`); the reload counts as
+/// sent only when Firefox reports a POST to the same address in the new navigation.
+fn repeat_post_firefox(
+    connection: &mut BidiConnection,
+    gate: &DispatchGate,
+    guard: &DocumentGuard,
+    fresh: &crate::observer::ObservedPage,
+) -> Result<DispatchOutcome, BrowserError> {
+    let Some(context) = fresh.page.sources.first().map(|source| source.context.clone()) else {
+        return Err(BrowserError::Unsupported);
+    };
+    let mut permit = gate.begin(guard, &fresh.observation, ActionKind::RequestReload)?;
+    let mut reloaded = None;
+    permit.send(&fresh.observation, || {
+        match connection.call("browsingContext.reload", json!({"context":context,"wait":"none"})) {
+            Ok(result) => {
+                reloaded = Some(result);
+                DispatchOutcome::Unknown
+            }
+            // An error answer means Firefox did not start the reload.
+            Err(crate::bidi::ProtocolError::Rejected) => DispatchOutcome::NotDispatched,
+            Err(_) => DispatchOutcome::Unknown,
+        }
+    })?;
+    if let Some(navigation) = reloaded.as_ref().and_then(|result| result["navigation"].as_str()).map(str::to_owned) {
+        let outcome = if resent_post(connection, &context, &navigation) { DispatchOutcome::Dispatched } else { DispatchOutcome::Unknown };
+        permit.complete_step(outcome)?;
+    }
+    Ok(permit.finish())
+}
+/// Waits (a few seconds at most) for Firefox to report the form request of `navigation`.
+fn resent_post(connection: &mut BidiConnection, context: &str, navigation: &str) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let seen = connection.pending_events().iter().find_map(|event| {
+            let p = &event["params"];
+            (event["method"] == "network.beforeRequestSent" && p["context"] == context && p["navigation"] == navigation)
+                .then(|| p["request"]["method"] == "POST" && p["request"]["url"].as_str().is_some_and(is_availability_address))
+        });
+        if let Some(post) = seen {
+            return post;
+        }
+        if std::time::Instant::now() >= deadline
+            || connection.call("browsingContext.getTree", json!({"root":context,"maxDepth":0})).is_err()
+        {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+fn is_availability_address(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|url| {
+        url.scheme() == "https" && url.host_str() == Some("icp.administracionelectronica.gob.es")
+            && url.path().rsplit('/').next() == Some("acCitar")
+    })
 }
 
 /// Shared startup capability: never replay a POST or refresh a manual/form page.

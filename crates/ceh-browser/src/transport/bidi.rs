@@ -409,4 +409,8 @@ impl BidiConnection {
         self.event_bytes = 0;
         std::mem::take(&mut self.events)
     }
+    /// The events received and not yet taken, left in place for the page observer.
+    pub(crate) fn pending_events(&self) -> &[Value] {
+        &self.events
+    }
 }

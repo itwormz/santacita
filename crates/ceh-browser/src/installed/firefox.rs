@@ -120,7 +120,10 @@ pub fn startup_preferences(os: crate::launch::TargetOs) -> serde_json::Value {
      "remote.experimental.dynamicstart.enabled":true,"remote.experimental.dynamicstart.prompt.enabled":false,
      "remote.prefs.recommended":false,
      // Firefox's terms-of-use dialog covers the page of a new profile and takes the clicks meant for it.
-     "termsofuse.bypassNotification":true
+     "termsofuse.bypassNotification":true,
+     // "Repeat the request" reloads the answer to a form; Firefox would hold that reload on its resend question,
+     // which automation cannot answer. Chromium resends without asking when the app reloads.
+     "dom.confirm_repost.testing.always_accept":true
     });
     if os == crate::launch::TargetOs::Windows {
         prefs["widget.windows.window_occlusion_tracking.enabled"] = json!(false);

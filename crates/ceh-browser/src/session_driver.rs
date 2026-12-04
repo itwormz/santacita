@@ -717,6 +717,11 @@ impl SessionDriver {
                 FlowEffect::Reload { guard } | FlowEffect::FetchApplicant { guard } => {
                     let requested =
                         crate::refresh::plan_refresh(&page.observation, &page.page.snapshot)?;
+                    if requested == crate::refresh::RefreshAction::RepeatAvailabilityPost
+                        && self.profile.no_slots_mode != "repeat"
+                    {
+                        return Err(BrowserError::Unsupported);
+                    }
                     let outcome = crate::refresh::execute_refresh(
                         connection,
                         &mut self.observer,

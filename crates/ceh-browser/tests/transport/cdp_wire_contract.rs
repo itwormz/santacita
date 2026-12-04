@@ -87,3 +87,56 @@ fn a_click_held_after_the_button_went_down_stays_ambiguous() {
     let mut connection = connect(port);
     assert_eq!(connection.call("input.performActions", click(3)), Err(ProtocolError::Rejected));
 }
+
+#[test]
+fn availability_repost_is_bound_to_the_frame_and_requires_post_network_evidence() {
+    const URL: &str = "https://icp.administracionelectronica.gob.es/icpplus/acCitar";
+    for (loader, method) in [("original", "POST"), ("original", "GET"), ("stale", "POST")] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            let mut reloads = 0;
+            while let Ok(message) = socket.read() {
+                let Ok(text) = message.into_text() else { break };
+                let cmd: Value = serde_json::from_str(&text).unwrap();
+                let mut send = |value: Value| socket.send(tungstenite::Message::Text(value.to_string().into()));
+                let result = match cmd["method"].as_str().unwrap() {
+                    "Target.getTargets" => json!({"targetInfos":[{"targetId":"T","type":"page"}]}),
+                    "Target.attachToTarget" => json!({"sessionId":"S"}),
+                    "Page.enable" => {
+                        send(json!({"method":"Page.frameNavigated","params":{"frame":{"id":"T","loaderId":"original","url":URL}}})).unwrap();
+                        json!({})
+                    }
+                    "Page.createIsolatedWorld" => json!({"executionContextId":1}),
+                    "Runtime.evaluate" => json!({"result":{"type":"number","value":2}}),
+                    "Page.getFrameTree" => json!({"frameTree":{"frame":{"id":"T","loaderId":loader,"url":URL}}}),
+                    "Page.reload" => {
+                        reloads += 1;
+                        assert_eq!(cmd["params"], json!({"loaderId":"original","checkForRepost":false,"ignoreCache":true}));
+                        send(json!({"method":"Network.requestWillBeSent","params":{
+                            "frameId":"T","type":"Document","requestId":"next","loaderId":"next",
+                            "request":{"url":URL,"method":method}
+                        }})).unwrap();
+                        json!({})
+                    }
+                    _ => json!({}),
+                };
+                if send(json!({"id":cmd["id"],"result":result})).is_err() { break; }
+            }
+            reloads
+        });
+        let mut connection = connect(port);
+        connection.call("session.subscribe", json!({"events":[]})).unwrap();
+        let reply = connection.call("script.evaluate", json!({"target":{"context":"T"},"expression":"1+1"})).unwrap();
+        let result = connection.call("ceh.repeatAvailabilityPost", json!({"target":{"realm":reply["realm"]}}));
+        drop(connection);
+        assert_eq!(server.join().unwrap(), usize::from(loader == "original"));
+        match (loader, method) {
+            ("stale", _) => assert_eq!(result, Err(ProtocolError::NotPerformed)),
+            (_, "POST") => assert!(result.is_ok()),
+            _ => assert!(result.is_err()),
+        }
+    }
+}

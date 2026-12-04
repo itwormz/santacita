@@ -1154,19 +1154,25 @@ fn fill_while_the_notice_is_visible_ignores_the_after_notice_setting() {
 }
 
 #[test]
-fn repeat_checks_the_budget_and_never_replays_a_post() {
-    for method in [RequestMethod::Get, RequestMethod::Post] {
+fn repeat_checks_the_budget_and_resends_only_a_known_request() {
+    for (method, last, expected) in [
+        (RequestMethod::Get, None, true),
+        (RequestMethod::Post, None, false),
+        (RequestMethod::Post, Some(ActionKind::Request), true),
+        (RequestMethod::Post, Some(ActionKind::RequestReload), true),
+    ] {
         let options = SearchOptions { no_slots_mode: NoSlotsMode::Repeat, ..Default::default() };
         let mut e = FlowEngine::new(SessionId::new("s").unwrap(), options);
         let mut page = observation(PageKind::RequestNoSlots);
         page.method = method;
         let mut facts = PageFacts { appointment_ready_at: Some(40_000), ..Default::default() };
+        facts.recovery.last_action = last;
         facts.recovery.official_site = true;
         facts.recovery.endpoint = ceh_core::recovery::RecoveryEndpoint::Availability;
         assert_eq!(e.observe_with_facts(page.clone(), facts, 0).unwrap(), [FlowEffect::WaitUntil(30_000)]);
         assert_eq!(e.observe_with_facts(page.clone(), facts, 30_000).unwrap(), [FlowEffect::WaitUntil(40_000)]);
         let effects = e.observe_with_facts(page, facts, 40_000).unwrap();
-        if method == RequestMethod::Get {
+        if expected {
             assert!(matches!(effects.as_slice(), [FlowEffect::Reload { .. }]));
         } else {
             assert_eq!(effects, [FlowEffect::Hold]);

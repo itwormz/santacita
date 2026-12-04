@@ -450,6 +450,7 @@ impl CdpWire {
             "browsingContext.getTree" => self.tree(deadline),
             "browsingContext.navigate" => self.navigate(params, deadline, false),
             "browsingContext.reload" => self.navigate(params, deadline, true),
+            "ceh.repeatAvailabilityPost" => self.repeat_availability_post(params, deadline),
             "browsingContext.create" => {
                 let created = self.browser("Target.createTarget", json!({"url":"about:blank"}), deadline)?;
                 Ok(json!({"context":created["targetId"]}))
@@ -546,6 +547,45 @@ impl CdpWire {
         }
         Ok(json!({"contexts":[walk(&frames["frameTree"])]}))
     }
+    fn repeat_availability_post(&mut self, params: &Value, deadline: Instant) -> Result<Value, ProtocolError> {
+        let target = &params["target"];
+        if !target["realm"].is_string() {
+            return Err(ProtocolError::NotPerformed);
+        }
+        let tree = self.page("Page.getFrameTree", json!({}), deadline)
+            .map_err(|_| ProtocolError::NotPerformed)?;
+        let (_, _, context, _) = self.resolve(target, deadline).map_err(|_| ProtocolError::NotPerformed)?;
+        let frame = &tree["frameTree"]["frame"];
+        let loader = frame["loaderId"].as_str().filter(|id| !id.is_empty())
+            .ok_or(ProtocolError::NotPerformed)?;
+        let address = frame["url"].as_str().ok_or(ProtocolError::NotPerformed)?;
+        let url = url::Url::parse(address).map_err(|_| ProtocolError::NotPerformed)?;
+        if frame["id"] != context || self.loaders.get(&context).map(String::as_str) != Some(loader)
+            || url.scheme() != "https" || url.host_str() != Some("icp.administracionelectronica.gob.es")
+            || url.port_or_known_default() != Some(443) || url.path().rsplit('/').next() != Some("acCitar")
+        {
+            return Err(ProtocolError::NotPerformed);
+        }
+        let offset = self.events.len();
+        self.page("Page.reload", json!({"loaderId":loader,"checkForRepost":false,"ignoreCache":true}), deadline)?;
+        loop {
+            let sent = self.events.iter().skip(offset).any(|event| {
+                let p = &event["params"];
+                event["method"] == "network.beforeRequestSent" && p["context"] == context
+                    && p["request"]["url"] == address && p["request"]["method"] == "POST"
+                    && p["navigation"].as_str().is_some_and(|id| !id.is_empty() && id != loader)
+                    && p["redirectCount"] == 0
+            });
+            if sent {
+                return Ok(json!({}));
+            }
+            let message = self.read(deadline)?;
+            if message.get("id").is_none() {
+                self.on_event(&message);
+            }
+        }
+    }
+
     fn navigate(&mut self, params: &Value, deadline: Instant, reload: bool) -> Result<Value, ProtocolError> {
         let context = params["context"].as_str().ok_or(ProtocolError::InvalidData)?.to_owned();
         let wait = params["wait"].as_str().unwrap_or("none");

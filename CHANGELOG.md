@@ -10,6 +10,7 @@
 
 ### Fixes
 
+- “Repeat the request” works in every browser: after a confirmed “No appointments” answer the app resends the same request, as F5 does. Each repeat uses an attempt.
 - The default base budget is now 10 appointment checks per day. Existing profile budgets stay as saved.
 - The Work tab shows why a search stopped when its browser or tab disappears. It also distinguishes a lost connection to the app from a background search that has stopped responding.
 - After browser events are missed during pause or manual control, the app explains why the search cannot safely resume.
