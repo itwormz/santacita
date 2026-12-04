@@ -60,7 +60,6 @@ pub struct Status {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PanelPurpose {
-    Start,
     Collapsed,
     Status,
     ConfirmReset,
@@ -72,6 +71,15 @@ struct Panel {
     expires: Instant,
     actions: Vec<Action>,
     confirming_reset: bool,
+    /// The start message is a picture: its text cannot be edited, the menu opens as a new message.
+    photo: bool,
+}
+
+/// The picture of the start message.
+const START_IMAGE: &[u8] = include_bytes!("../../../../assets/telegram-start.png");
+
+fn html(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 impl Panel {
@@ -115,6 +123,16 @@ fn chat_message(update: &Value) -> Option<i64> {
         && matches!(message["text"].as_str(), Some("/menu" | "/status")))
     .then_some(chat)
 }
+
+/// What the bot does in this chat, shown under the picture when a search starts.
+const START_TEXT: &str = "Здесь я напишу, когда понадобится ваше участие:
+🔐 вход через Cl@ve — ссылка и проверочный код;
+🏢 выбор офиса — кнопки с офисами, которые предложил сайт;
+📅 найденная сита — выберите время прямо здесь;
+🧩 CAPTCHA — ответьте кодом с картинки, остальное я заполню сам;
+⚠️ остановка или ошибка — сразу сообщу.
+
+☰ «Меню» или /menu — статус, пауза, остановка и перезапуск поиска.";
 
 pub struct MenuProfile<'a> {
     pub label: &'a str,
@@ -200,8 +218,7 @@ impl ControlChannel {
                     if let Some(old) = panels.remove(&chat) {
                         self.clear(http, chat, old.id);
                     }
-                    let startup = Status { label: "Поиск запущен", actions: vec![] };
-                    if let Ok(panel) = self.send_panel(http, profile, PanelRequest { chat, status: startup, purpose: PanelPurpose::Start, notice: "", previous_message: None }, &current) {
+                    if let Ok(panel) = self.send_start(http, profile, chat, &current) {
                         panels.insert(chat, panel);
                     }
                 }
@@ -249,7 +266,8 @@ impl ControlChannel {
                         } else {
                             PanelPurpose::Status
                         };
-                        (chat, purpose, notice, Some(message))
+                        let edit = !panel.is_some_and(|panel| panel.photo);
+                        (chat, purpose, notice, edit.then_some(message))
                     };
                     if previous_message.is_none() && let Some(old) = panels.remove(&chat) {
                         self.clear(http, chat, old.id);
@@ -289,7 +307,7 @@ impl ControlChannel {
         let MenuProfile { label: profile, language } = *profile;
         let prefix = format!("ctrl:{}:", uuid::Uuid::new_v4().simple());
         let button = |(icon, label), key| json!({"text":format!("{icon} {}", tr(label, language)), "callback_data":format!("{prefix}{key}")});
-        let collapsed = matches!(purpose, PanelPurpose::Start | PanelPurpose::Collapsed);
+        let collapsed = purpose == PanelPurpose::Collapsed;
         let mut actions = if collapsed { vec![] } else { status.actions };
         actions.insert(0, Action::Status);
         if !collapsed {
@@ -317,7 +335,6 @@ impl ControlChannel {
             )
         };
         let icon = match purpose {
-            PanelPurpose::Start => "🔎",
             PanelPurpose::Status | PanelPurpose::Collapsed => "ℹ️",
             PanelPurpose::ConfirmReset => "⚠️",
         };
@@ -343,6 +360,39 @@ impl ControlChannel {
             expires: button_deadline(),
             actions,
             confirming_reset,
+            photo: false,
+        })
+    }
+
+    /// The first message of a search: the picture, what the bot does here and the menu button.
+    fn send_start(
+        &self,
+        http: &HttpDelivery,
+        profile: &MenuProfile<'_>,
+        chat: i64,
+        current: impl Fn() -> bool,
+    ) -> Result<Panel, NotificationError> {
+        let MenuProfile { label, language } = *profile;
+        let prefix = format!("ctrl:{}:", uuid::Uuid::new_v4().simple());
+        let caption = format!(
+            "🔎 <b>SantaCita</b> · {}\n<b>{}</b>\n\n{}",
+            html(label),
+            html(&tr("Поиск запущен", language)),
+            html(&tr(START_TEXT, language)),
+        );
+        let keyboard = json!({"inline_keyboard":[[{
+            "text":format!("☰ {}", tr("Меню", language)), "callback_data":format!("{prefix}{}", Action::Status.key())
+        }]]});
+        let fields = [("chat_id", chat.to_string()), ("caption", caption), ("parse_mode", "HTML".into()),
+            ("reply_markup", keyboard.to_string())];
+        let sent = self.telegram.send_photo(http, &fields, START_IMAGE, current)?;
+        Ok(Panel {
+            id: sent["message_id"].as_i64().ok_or(NotificationError::InvalidResponse)?,
+            prefix,
+            expires: button_deadline(),
+            actions: vec![Action::Status],
+            confirming_reset: false,
+            photo: true,
         })
     }
 
@@ -371,6 +421,7 @@ mod tests {
             expires: sent + BUTTON_LIFETIME,
             actions: vec![Action::Reset, Action::Back],
             confirming_reset: false,
+            photo: false,
         };
         assert!(
             panel.resolve(8, "ctrl:test:reset", sent + Duration::from_secs(299))
