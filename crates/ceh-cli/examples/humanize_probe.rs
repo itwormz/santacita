@@ -78,7 +78,7 @@ fn scroll_to(browser: &mut OwnedFirefox, id: &str) -> Result<(), Fail> {
         let needed = scroll_needed(seed(), g[2], g[5], g[2] + g[3]);
         if needed == 0 { return Ok(()); }
         let mut actions = Vec::new();
-        for notch in wheel_plan(seed(), needed) {
+        for notch in wheel_plan(seed(), needed, (15, 40)) {
             actions.push(json!({"type":"scroll","x":300,"y":300,"deltaX":0,"deltaY":notch.delta,"duration":0,"origin":"viewport"}));
             actions.push(json!({"type":"pause","duration":notch.pause_ms}));
         }

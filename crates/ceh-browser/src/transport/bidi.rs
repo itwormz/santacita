@@ -95,6 +95,8 @@ pub struct BidiConnection {
     /// Where the pointer was last left, in viewport coordinates: the next move starts there (a person's
     /// cursor does not jump between actions).
     cursor: Option<(f64, f64)>,
+    /// The pause between wheel notches (the profile's scroll timing), in milliseconds.
+    scroll_pause_ms: (u64, u64),
 }
 impl BidiConnection {
     pub fn connect(address: SocketAddr, timeout: Duration) -> Result<Self, ProtocolError> {
@@ -138,6 +140,7 @@ impl BidiConnection {
             command_log: Vec::new(),
             in_flight: None,
             cursor: None,
+            scroll_pause_ms: (15, 40),
         })
     }
     /// Chrome/Brave: connect to the browser websocket named by `DevToolsActivePort` and attach to its page.
@@ -172,6 +175,7 @@ impl BidiConnection {
             command_log: Vec::new(),
             in_flight: None,
             cursor: None,
+            scroll_pause_ms: (15, 40),
         })
     }
     /// Chrome: ask the browser to quit cleanly (it flushes its cookie store); a no-op for other connections.
@@ -384,6 +388,15 @@ impl BidiConnection {
         let sent = self.call("input.performActions", params).is_ok();
         self.cursor = sent.then_some(end);
         Some(motion.next_in_ms)
+    }
+    /// The pause between wheel notches for the next scrolls (the profile's scroll timing).
+    pub fn set_scroll_pause(&mut self, pause_ms: (u64, u64)) {
+        if pause_ms.0 <= pause_ms.1 {
+            self.scroll_pause_ms = pause_ms;
+        }
+    }
+    pub(crate) fn scroll_pause(&self) -> (u64, u64) {
+        self.scroll_pause_ms
     }
     /// Leave Chromium JavaScript dialogs open while a person controls the page.
     pub fn preserve_dialogs(&mut self, preserve: bool) {

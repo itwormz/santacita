@@ -237,17 +237,27 @@ fn an_element_that_is_fully_in_view_is_not_scrolled_to() {
 #[test]
 fn the_wheel_scrolls_in_notches_of_about_a_hundred_pixels_with_pauses() {
     for seed in 0..100u64 {
-        let plan = wheel_plan(seed, 1234);
+        let plan = wheel_plan(seed, 1234, (40, 120));
         assert_eq!(plan.iter().map(|n| n.delta).sum::<i32>(), 1234, "exactly the needed distance");
         assert!(plan.len() >= 10);
         assert!(plan.iter().all(|n| (1..=120).contains(&n.delta)));
         assert!(plan[..plan.len() - 1].iter().all(|n| (80..=120).contains(&n.delta)), "{plan:?}");
         assert!(plan.iter().all(|n| (40..=120).contains(&n.pause_ms)));
     }
-    let up = wheel_plan(2, -500);
+    let up = wheel_plan(2, -500, (40, 120));
     assert_eq!(up.iter().map(|n| n.delta).sum::<i32>(), -500);
-    assert!(wheel_plan(2, 0).is_empty());
-    assert_ne!(wheel_plan(1, 900), wheel_plan(2, 900));
+    assert!(wheel_plan(2, 0, (40, 120)).is_empty());
+    assert_ne!(wheel_plan(1, 900, (40, 120)), wheel_plan(2, 900, (40, 120)));
+}
+
+#[test]
+fn the_wheel_pauses_as_long_as_the_profile_scroll_timing_says() {
+    let quick = ceh_core::timings::AssistTimings::default().scroll_ms();
+    assert_eq!(quick, (15, 40), "the default scroll is about three times quicker than a slow hand");
+    for seed in 0..100u64 {
+        assert!(wheel_plan(seed, 1234, quick).iter().all(|n| (15..=40).contains(&n.pause_ms)));
+    }
+    assert!(wheel_plan(3, 900, (0, 0)).iter().all(|n| n.pause_ms == 0));
 }
 
 use ceh_core::input::{idle_motion, idle_motion_allowed};

@@ -490,6 +490,7 @@ impl SessionDriver {
         connection: &mut BidiConnection,
         step: NativeStep,
     ) -> Result<DriverUpdate, BrowserError> {
+        connection.set_scroll_pause(self.timings.scroll_ms());
         let candidates: Vec<_> = step
             .update
             .effects

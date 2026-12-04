@@ -413,7 +413,7 @@ fn scroll_with_wheel(connection: &mut BidiConnection, context: &str, realm: &ceh
     let (x, y) = (x.round().max(1.0) as i64, y.round().clamp(1.0, (geometry.viewport_height - 1.0).max(1.0)) as i64);
     // Chunks of 20 notches: one command must finish well inside the 5 s command timeout, which a timed-out
     // command would otherwise poison.
-    let notches = ceh_core::input::wheel_plan(seed, needed);
+    let notches = ceh_core::input::wheel_plan(seed, needed, connection.scroll_pause());
     for chunk in notches.chunks(20) {
         let mut actions = Vec::new();
         for notch in chunk {
