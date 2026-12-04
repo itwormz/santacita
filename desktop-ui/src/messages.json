@@ -1,5 +1,13 @@
 {
   "en": {
+    "Доп. пауза восстановления": "Extra recovery delay",
+    "Повтор неотправленного действия": "Retry an unsent action",
+    "Ожидание результата действия": "Wait for the action result",
+    "Пауза перед новым проходом": "Delay before a new search pass",
+    "К паузе восстановления добавляется случайное время из этого диапазона.": "Adds a random delay from this range to the recovery wait.",
+    "Каждое число задаёт паузу перед повтором действия, которое точно не отправилось.": "Each value sets the delay before retrying an action confirmed as unsent.",
+    "Сколько ждать изменения страницы после отправки автоматического действия или при неизвестном результате отправки.": "How long to wait for the page to change after an automatic action was or may have been sent.",
+    "Пауза перед возвратом к началу поиска, если действие не дало результата или повторы исчерпаны.": "Delay before restarting the search if the action had no visible result or retries ran out.",
     "Пауза перед обновлением должна быть от 1 до 3600 секунд.": "The refresh delay must be between 1 and 3600 seconds.",
     "Пока видно «Сит нет»": "While “No appointments” is shown",
     "Ждать": "Wait",
@@ -444,6 +452,14 @@
     "последнее состояние": "last state"
   },
   "es": {
+    "Доп. пауза восстановления": "Pausa adicional de recuperación",
+    "Повтор неотправленного действия": "Reintentar una acción no enviada",
+    "Ожидание результата действия": "Espera del resultado de la acción",
+    "Пауза перед новым проходом": "Pausa antes de una nueva ronda",
+    "К паузе восстановления добавляется случайное время из этого диапазона.": "Añade a la espera de recuperación una demora aleatoria de este intervalo.",
+    "Каждое число задаёт паузу перед повтором действия, которое точно не отправилось.": "Cada valor fija la espera antes de reintentar una acción que no llegó a enviarse.",
+    "Сколько ждать изменения страницы после отправки автоматического действия или при неизвестном результате отправки.": "Cuánto esperar a que cambie la página tras una acción automática enviada o posiblemente enviada.",
+    "Пауза перед возвратом к началу поиска, если действие не дало результата или повторы исчерпаны.": "Pausa antes de reiniciar la búsqueda si la acción no dio resultado o se agotaron los reintentos.",
     "Пауза перед обновлением должна быть от 1 до 3600 секунд.": "La pausa antes de actualizar debe ser de entre 1 y 3600 segundos.",
     "Пока видно «Сит нет»": "Mientras aparece «No hay citas»",
     "Ждать": "Esperar",
