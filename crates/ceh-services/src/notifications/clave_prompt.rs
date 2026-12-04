@@ -91,7 +91,12 @@ impl ClaveChannel {
             if !matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                 return;
             }
-            let prompt = format!("🔐 Cl@ve Móvil\n{}: <b>{code}</b>", tr("Проверочный код", &language));
+            let prompt = format!(
+                "🔐 Cl@ve Móvil\n{}: <b>{code}</b>\n<i>{}</i>",
+                tr("Проверочный код", &language),
+                // The app drops the request when the link starts it from closed; a second tap reaches it.
+                tr("Если Cl@ve открылось без запроса, нажмите кнопку ещё раз.", &language)
+            );
             let Ok(sent) = telegram.call(&http, "sendMessage", json!({
                 "chat_id":chat, "text":prompt, "parse_mode":"HTML", "protect_content":true,
                 "link_preview_options":{"is_disabled":true},

@@ -2,6 +2,7 @@
   "en": {
     "Назад": "Back",
     "Проверочный код": "Verification code",
+    "Если Cl@ve открылось без запроса, нажмите кнопку ещё раз.": "If Cl@ve opened without the request, tap the button again.",
     "Авторизоваться в Cl@ve": "Open Cl@ve",
     "✅ Вход через Cl@ve подтверждён.": "✅ Cl@ve sign-in confirmed.",
     "⌛ Вход через Cl@ve не подтверждён.": "⌛ Cl@ve sign-in was not confirmed.",
@@ -1193,6 +1194,7 @@
   "es": {
     "Назад": "Volver",
     "Проверочный код": "Código de verificación",
+    "Если Cl@ve открылось без запроса, нажмите кнопку ещё раз.": "Si Cl@ve se abrió sin la solicitud, pulse el botón otra vez.",
     "Авторизоваться в Cl@ve": "Abrir Cl@ve",
     "✅ Вход через Cl@ve подтверждён.": "✅ Acceso con Cl@ve confirmado.",
     "⌛ Вход через Cl@ve не подтверждён.": "⌛ No se confirmó el acceso con Cl@ve.",
