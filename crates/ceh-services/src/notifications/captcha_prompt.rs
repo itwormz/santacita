@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn receive(
     telegram: &Telegram, http: &HttpDelivery, chat: i64, document: &str,
     handler: &BookingHandler, offer: Offer, language: &str, expires: Instant, cancellation: Cancellation,
@@ -32,11 +33,11 @@ pub(super) fn receive(
         "text":format!("✕ {}", tr("Отказаться от ситы", language)), "callback_data":decline
     }]]});
     let caption = tr("🔐 Ответьте кодом с изображения, чтобы подтвердить запись.", language);
-    let Ok(message) = send_photo(telegram, http, chat, &image, &caption, &keyboard, &current) else {
+    let Ok(message) = send_photo(telegram, http, chat, &image, &caption, &keyboard, current) else {
         return None;
     };
     'prompt: while current() {
-        let Ok(updates) = subscription.updates(telegram, http, &current) else {
+        let Ok(updates) = subscription.updates(telegram, http, current) else {
             std::thread::sleep(Duration::from_millis(500));
             continue;
         };
@@ -44,7 +45,7 @@ pub(super) fn receive(
             if let Some((sender, source, callback, data)) = private_callback(&update)
                 && sender == chat && source == message && data == decline && current()
             {
-                let _ = telegram.call(http, "answerCallbackQuery", json!({"callback_query_id":callback}), &current);
+                let _ = telegram.call(http, "answerCallbackQuery", json!({"callback_query_id":callback}), current);
                 let (result, response) = mpsc::sync_channel(1);
                 let resumed = current() && handler(BookingRequest {
                     action: BookingAction::Decline, document: document.into(), expires, result,
@@ -62,31 +63,31 @@ pub(super) fn receive(
             if reply.map_or(id <= Some(message), |reply| reply != message) {
                 let _ = telegram.call(http, "sendMessage", json!({
                     "chat_id":chat, "text":tr("Ответьте на последнее сообщение с изображением CAPTCHA.", language)
-                }), &current);
+                }), current);
                 continue;
             }
             clear_decline(telegram, http, chat, message);
             let applied = dispatch(handler, BookingAction::FillCaptcha {
                 offer: offer.clone(), image: image.clone(), code: zeroize::Zeroizing::new(code.to_owned())
-            }, document, expires, Duration::from_secs(45), &current);
+            }, document, expires, Duration::from_secs(45), current);
             if applied && ceh_core::booking::FINAL_CLICK_WITHHELD {
                 // A test build stopped before “Confirmar”: the page is filled and ticked, nothing is booked.
                 let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                    "text":tr("🧪 Тестовая сборка: всё заполнено и отмечено, «Confirmar» не нажата. Сита не оформлена.", language)}), &current);
+                    "text":tr("🧪 Тестовая сборка: всё заполнено и отмечено, «Confirmar» не нажата. Сита не оформлена.", language)}), current);
                 return None;
             }
             let limit = expires.min(Instant::now() + Duration::from_secs(if applied { 25 } else { 6 }));
             while current() && Instant::now() < limit {
-                if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, &current) {
+                if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, current) {
                     let text = format!("{}\n{}: {number}", tr("✅ Сита подтверждена", language), tr("Номер записи", language));
-                    let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,"protect_content":true}), &current);
+                    let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,"protect_content":true}), current);
                     return None;
                 }
-                if let Some(page) = read_browser(handler, BookingAction::ReadRecovery, document, limit, &current) {
+                if let Some(page) = read_browser(handler, BookingAction::ReadRecovery, document, limit, current) {
                     match page.status {
                         BookingRecoveryStatus::Blocked => {
                             let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                                "text":tr("⚠️ ICP отклонил запрос. Попытка остановлена.", language)}), &current);
+                                "text":tr("⚠️ ICP отклонил запрос. Попытка остановлена.", language)}), current);
                             return None;
                         }
                         BookingRecoveryStatus::CaptchaRefreshed { details, image: refreshed, rejected }
@@ -94,30 +95,30 @@ pub(super) fn receive(
                             let status = if rejected { "⚠️ Код с изображения не подошёл." }
                                 else { "🔄 Страница обновила код с изображения." };
                             let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                                "text":tr(status, language)}), &current);
+                                "text":tr(status, language)}), current);
                             if details.offers.contains(&offer)
-                                && dispatch(handler, BookingAction::Select(offer.clone()), &page.document, expires, Duration::from_secs(3), &current)
+                                && dispatch(handler, BookingAction::Select(offer.clone()), &page.document, expires, Duration::from_secs(3), current)
                             {
                                 return receive(telegram, http, chat, &page.document, handler, offer, language, expires, cancellation);
                             }
                             if !details.offers.is_empty() {
                                 return Some((page.document, details));
                             }
-                            restart_button(telegram, http, chat, &page.document, handler, language, expires, &current);
+                            restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
                             return None;
                         }
                         BookingRecoveryStatus::Unavailable => {
-                            let resumed = dispatch(handler, BookingAction::Restart, &page.document, expires, Duration::from_secs(15), &current);
+                            let resumed = dispatch(handler, BookingAction::Restart, &page.document, expires, Duration::from_secs(15), current);
                             if resumed {
                                 let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                                    "text":tr("⚠️ Не удалось подтвердить запись. Поиск продолжается.", language)}), &current);
+                                    "text":tr("⚠️ Не удалось подтвердить запись. Поиск продолжается.", language)}), current);
                             } else {
-                                restart_button(telegram, http, chat, &page.document, handler, language, expires, &current);
+                                restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
                             }
                             return None;
                         }
                         BookingRecoveryStatus::Expired => {
-                            restart_button(telegram, http, chat, &page.document, handler, language, expires, &current);
+                            restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
                             return None;
                         }
                         _ => {}
@@ -126,7 +127,7 @@ pub(super) fn receive(
                 std::thread::sleep(Duration::from_millis(750));
             }
             let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                "text":tr("⚠️ Не удалось подтвердить запись. Проверьте текущую страницу.", language)}), &current);
+                "text":tr("⚠️ Не удалось подтвердить запись. Проверьте текущую страницу.", language)}), current);
             return None;
         }
     }
@@ -159,6 +160,7 @@ fn read_browser<T>(
     receiver.recv_timeout(Duration::from_secs(2)).ok().flatten()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn restart_button(
     telegram: &Telegram, http: &HttpDelivery, chat: i64, document: &str,
     handler: &BookingHandler, language: &str, expires: Instant, current: impl Fn() -> bool,

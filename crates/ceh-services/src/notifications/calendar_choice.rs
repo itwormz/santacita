@@ -224,6 +224,7 @@ impl Calendar {
         Some((text, json!({"inline_keyboard":keyboard})))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn listen(
         self,
         telegram: Telegram,
@@ -345,6 +346,7 @@ impl Calendar {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn refreshed_offers(
     telegram: &Telegram, http: &HttpDelivery, chat: i64, document: &str, handler: &BookingHandler,
     details: ceh_core::booking::PublicBookingDetails, language: &str, expires: Instant, cancellation: Cancellation,
@@ -355,7 +357,7 @@ fn refreshed_offers(
     let Ok(subscription) = calendar.subscribe(telegram) else { return };
     let text = format!("{}\n{}", tr("Прежнее время недоступно.", language), calendar.summary(""));
     let Ok(sent) = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,
-        "reply_markup":calendar.keyboard()}), &current) else { return };
+        "reply_markup":calendar.keyboard()}), current) else { return };
     let Some(id) = sent["message_id"].as_i64() else { return };
     calendar.listen(telegram.clone(), http.clone(), text, [(chat, (id, expires))].into(),
         cancellation, subscription, Some((handler.clone(), document.into())));
