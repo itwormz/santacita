@@ -25,6 +25,8 @@ pub(crate) struct SearchDiagnostics {
     /// Page visibility and focus as last written, and when it was last read.
     window_state: Option<(String, bool)>,
     window_read: Option<std::time::Instant>,
+    /// Booking pages already saved: the realm of the read and the moment.
+    booking_pages: HashSet<(String, &'static str)>,
 }
 
 impl SearchDiagnostics {
@@ -39,7 +41,7 @@ impl SearchDiagnostics {
         ]);
         Self { archive, session, directory: None, collector: None, enabled: false, documents: HashSet::new(), index: 0,
             timeline: SessionTimeline::new(None), last_page: None,
-            blocked_documents: HashSet::new(), blocks: 0, header, window_state: None, window_read: None }
+            blocked_documents: HashSet::new(), blocks: 0, header, window_state: None, window_read: None, booking_pages: HashSet::new() }
     }
 
     pub(crate) fn set_enabled(
@@ -117,6 +119,28 @@ impl SearchDiagnostics {
         self.timeline.append("telegram_booking", json!({
             "stage":stage, "elapsed_ms":started.elapsed().as_millis()
         }));
+    }
+
+    /// The page during a Telegram booking, saved at the moments the app itself acts on it (a slot chosen, a code
+    /// typed, the page read again): never on a timer, so the person's own input is never held. One file set per
+    /// document and moment.
+    pub(crate) fn booking_page(&mut self, connection: &mut BidiConnection, context: &str, moment: &'static str) {
+        let Some(directory) = self.directory.clone().filter(|_| self.enabled && self.index < 512) else { return };
+        let screenshot = console_capture_state() == CaptureState::Unlocked;
+        let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
+        if !self.booking_pages.insert((page.realm.clone(), moment)) {
+            return;
+        }
+        self.index += 1;
+        let stem = format!("{:04}", self.index);
+        let _ = std::fs::write(directory.join(format!("{stem}.html")), page.html);
+        if let Some(image) = page.image.filter(|_| console_capture_state() == CaptureState::Unlocked) {
+            let _ = std::fs::write(directory.join(format!("{stem}.png")), image);
+        }
+        let Ok(now) = crate::current_time() else { return };
+        let metadata = json!({"at": now, "page": "booking", "moment": moment});
+        let _ = std::fs::write(directory.join(format!("{stem}.json")), metadata.to_string());
+        self.timeline.append("booking_page", json!({"file": stem, "moment": moment}));
     }
 
     /// Persist events already received during handoff. No browser command or page capture is needed.
@@ -239,14 +263,15 @@ impl SearchDiagnostics {
         if self.index >= 512 || !self.documents.insert(observation.document.clone()) {
             return;
         }
-        let Some(html) = step.diagnostic_snapshot(connection) else {
+        let screenshot = console_capture_state() == CaptureState::Unlocked;
+        let Some(page) = step.diagnostic_page(connection, screenshot) else {
             self.documents.remove(&observation.document);
             return;
         };
         self.index += 1;
         let stem = format!("{:04}", self.index);
-        let _ = std::fs::write(directory.join(format!("{stem}.html")), html);
-        if let Ok(image) = capture_if_allowed(console_capture_state, || step.diagnostic_image(connection)) {
+        let _ = std::fs::write(directory.join(format!("{stem}.html")), page.html);
+        if let Some(image) = page.image.filter(|_| console_capture_state() == CaptureState::Unlocked) {
             let _ = std::fs::write(directory.join(format!("{stem}.png")), image);
         }
         let metadata = json!({

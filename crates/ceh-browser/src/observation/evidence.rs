@@ -62,6 +62,36 @@ pub fn read_cookie_names(connection: &mut BidiConnection) -> Option<Value> {
     Some(Value::Array(all))
 }
 
+/// The whole page of a context as it is now, for the diagnostics folder.
+pub struct PageEvidence {
+    /// The realm of the read: another document gives another realm.
+    pub realm: String,
+    /// The page's HTML with what its fields hold (script bodies left out).
+    pub html: String,
+    /// The visible part of the page.
+    pub image: Option<Vec<u8>>,
+}
+
+/// Read the page of `context`: a sandboxed copy of its HTML and, when asked, a screenshot of the viewport. Read only and bounded
+/// (2 s each): nothing is focused, scrolled, typed or waited for, so the person's input on the page is never held.
+pub fn read_page(connection: &mut BidiConnection, context: &str, screenshot: bool) -> Option<PageEvidence> {
+    use base64::Engine;
+    let deadline = || std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let reply = connection.call_before("script.callFunction", json!({
+        "target":{"context":context,"sandbox":"ceh-evidence"},"awaitPromise":false,
+        "functionDeclaration":include_str!("page-evidence.js")
+    }), deadline()).ok()?;
+    let html = reply["result"]["value"].as_str()?.to_owned();
+    let realm = reply["realm"].as_str()?.to_owned();
+    let image = if !screenshot { None } else { connection.call_before("browsingContext.captureScreenshot", json!({
+        "context":context, "origin":"viewport", "format":{"type":"image/png"}
+    }), deadline()).ok()
+        .and_then(|result| result["data"].as_str().filter(|data| data.len() <= 8 * 1024 * 1024)
+            .and_then(|data| base64::engine::general_purpose::STANDARD.decode(data).ok()))
+        .filter(|bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n")) };
+    Some(PageEvidence { realm, html, image })
+}
+
 /// The protection script's cookie for the check is there (`TSPD_101`, set when its script has run on the page).
 /// Names only; if the site renames it, nothing is lost but the shortcut (the start wait then runs its full length).
 /// The device cookie `TSPD_101_DID` alone does not count, and `f5_cspm` only comes much later on this site.

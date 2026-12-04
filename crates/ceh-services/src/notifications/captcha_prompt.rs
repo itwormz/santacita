@@ -76,7 +76,8 @@ pub(super) fn receive(
                     "text":tr("🧪 Тестовая сборка: всё заполнено и отмечено, «Confirmar» не нажата. Сита не оформлена.", language)}), current);
                 return None;
             }
-            let limit = expires.min(Instant::now() + Duration::from_secs(if applied { 25 } else { 6 }));
+            // A refused code leaves time to read the reloaded page: the app may save it for diagnostics first.
+            let limit = expires.min(Instant::now() + Duration::from_secs(if applied { 25 } else { 15 }));
             while current() && Instant::now() < limit {
                 if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, current) {
                     let text = format!("{}\n{}: {number}", tr("✅ Сита подтверждена", language), tr("Номер записи", language));

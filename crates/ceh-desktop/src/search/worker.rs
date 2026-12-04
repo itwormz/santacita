@@ -760,6 +760,8 @@ fn run_owned(
                                             || !cancelled.load(Ordering::Acquire),
                                         );
                                     let _ = request.result.send(selected);
+                                    // Saved after the answer: Telegram waits for it only a few seconds.
+                                    diagnostics.booking_page(browser.connection(), &context, "slot_selected");
                                     continue;
                                 }
                                 BookingAction::ReadConfirmation(response) => {
@@ -777,6 +779,7 @@ fn run_owned(
                                         .then(|| driver.booking_captcha(browser.connection(), &request.document, offer, request.expires))
                                         .flatten();
                                     let _ = response.try_send(image);
+                                    diagnostics.booking_page(browser.connection(), &context, "captcha_read");
                                     continue;
                                 }
                                 BookingAction::FillCaptcha { offer, image, code } => {
@@ -790,6 +793,7 @@ fn run_owned(
                                         diagnostics.telegram_booking_stage("submission_unconfirmed", started);
                                     }
                                     let _ = request.result.send(applied);
+                                    diagnostics.booking_page(browser.connection(), &context, "after_code");
                                     continue;
                                 }
                                 BookingAction::ReadRecovery(response) => {
@@ -807,6 +811,7 @@ fn run_owned(
                                         diagnostics.telegram_booking_stage(stage, started);
                                     }
                                     let _ = response.try_send(state);
+                                    diagnostics.booking_page(browser.connection(), &context, "recovery");
                                     continue;
                                 }
                                 BookingAction::Decline | BookingAction::Restart => {}

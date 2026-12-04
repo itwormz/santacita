@@ -51,27 +51,15 @@ impl NativeStep {
     pub fn visible_words(&self) -> usize {
         self.page.page.snapshot.frames.first().map_or(0, |f| f.text.split_whitespace().count())
     }
-    pub fn diagnostic_snapshot(&self, connection: &mut BidiConnection) -> Option<String> {
-        if self.update.control.mode() != ControlMode::Automatic
-            || !self.page.page.snapshot.official
-            || !matches!(self.update.observation.kind, PageKind::Province | PageKind::Procedure | PageKind::Auth | PageKind::Applicant | PageKind::ApplicantNoSlots | PageKind::RequestMenu | PageKind::RequestNoSlots | PageKind::RequestNoSlotsRestart | PageKind::ServerError | PageKind::Blocked | PageKind::RateLimited | PageKind::Expired)
-        {
+    /// The whole page this automatic step read (HTML with field values, and a screenshot when asked).
+    pub fn diagnostic_page(&self, connection: &mut BidiConnection, screenshot: bool) -> Option<crate::evidence::PageEvidence> {
+        if self.update.control.mode() != ControlMode::Automatic || !self.page.page.snapshot.official {
             return None;
         }
-        let script = include_str!("observation/diagnostic_snapshot.js");
-        let value = connection.call_before("script.callFunction", serde_json::json!({
-            "target": {"realm": self.update.observation.document.as_str()},
-            "functionDeclaration": script,
-            "awaitPromise": false
-        }), Instant::now() + Duration::from_millis(750)).ok()?;
-        value["result"]["value"].as_str().filter(|html| html.len() <= 256 * 1024).map(str::to_owned)
-    }
-
-    pub fn diagnostic_image(&self, connection: &mut BidiConnection) -> Option<Vec<u8>> {
-        if !matches!(self.update.observation.kind, PageKind::Province | PageKind::Procedure | PageKind::Auth) {
-            return None;
-        }
-        self.capture(connection)
+        let page = crate::evidence::read_page(connection, self.context()?, screenshot)?;
+        // The read must still be the observed document: a page that moved on is not this step's page.
+        let current = crate::dom::read_document(connection, self.context()?, "manual").ok()?;
+        (current.realm == self.update.observation.document && current.snapshot.official).then_some(page)
     }
     /// The block / rate-limit page itself (the ordinary screenshots only cover the entry forms).
     pub fn block_image(&self, connection: &mut BidiConnection) -> Option<Vec<u8>> {
