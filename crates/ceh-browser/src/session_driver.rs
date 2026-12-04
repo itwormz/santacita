@@ -567,7 +567,7 @@ impl SessionDriver {
             return false;
         }
         let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
-        if facts["image"] != image || facts["empty"] != true {
+        if facts["image"] != image {
             return false;
         }
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
@@ -583,7 +583,16 @@ impl SessionDriver {
                 return false;
             }
         }
-        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        if facts["empty"] != true && facts["focused"] == true && current() {
+            // After a wrong code the site shows the page again with that code still in the field: a person
+            // selects it and deletes it before typing the new one.
+            if !crate::trusted_input::person_clear(connection, context) {
+                return false;
+            }
+            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+            facts = cleared;
+        }
         if facts["image"] != image || facts["empty"] != true || facts["focused"] != true || !current() {
             return false;
         }

@@ -502,6 +502,15 @@ pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
     connection.call("input.performActions", params).is_ok()
 }
+/// Selects all and deletes in the focused field with the platform shortcut, keys held and paused like a person's.
+pub(crate) fn person_clear(connection: &mut BidiConnection, context: &str) -> bool {
+    let mut actions = vec![json!({"type":"pause","duration":180})];
+    for action in clear_actions(cfg!(target_os = "macos")) {
+        actions.push(action);
+        actions.push(json!({"type":"pause","duration":70}));
+    }
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"ceh-keyboard","actions":actions}]})).is_ok()
+}
 /// Types `text` into the focused field in a person's rhythm around `median_ms` per key (the profile's typing
 /// timing): a wait after focus, every key held and a varied pause after it. Returns whether the browser took it.
 pub(crate) fn person_type(connection: &mut BidiConnection, context: &str, text: &str, median_ms: u64) -> bool {
