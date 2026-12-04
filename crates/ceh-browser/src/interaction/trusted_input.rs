@@ -484,6 +484,40 @@ fn pinned_to_window(connection: &mut BidiConnection, realm: &ceh_core::model::Do
         .and_then(|result| result["result"]["value"].as_bool())
         .unwrap_or(false)
 }
+/// A person's click on an element that a booking step found (Telegram booking): the wheel brings it into view,
+/// then the cursor travels a planned path from where it was, hovers, presses and releases inside the element,
+/// exactly as the search's own clicks do. Never a jump to the element's centre with an instant press.
+/// Returns whether the browser took the gesture.
+pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str) -> bool {
+    let before = element_geometry(connection, realm, shared);
+    if before.centre.is_none() {
+        return false;
+    }
+    scroll_with_wheel(connection, context, realm, shared, &before);
+    let geometry = element_geometry(connection, realm, shared);
+    if geometry.centre.is_none() {
+        return false;
+    }
+    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre);
+    let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
+    connection.call("input.performActions", params).is_ok()
+}
+/// Types `text` into the focused field in a person's rhythm around `median_ms` per key (the profile's typing
+/// timing): a wait after focus, every key held and a varied pause after it. Returns whether the browser took it.
+pub(crate) fn person_type(connection: &mut BidiConnection, context: &str, text: &str, median_ms: u64) -> bool {
+    let rhythm = ceh_core::input::typing_rhythm(pointer_seed(), median_ms, text.chars().count());
+    let mut actions = Vec::new();
+    if rhythm.first_ms > 0 {
+        actions.push(json!({"type":"pause","duration":rhythm.first_ms}));
+    }
+    for (value, stroke) in text.chars().zip(&rhythm.keys) {
+        actions.extend(key_actions(value, stroke.hold_ms));
+        if stroke.pause_ms > 0 {
+            actions.push(json!({"type":"pause","duration":stroke.pause_ms}));
+        }
+    }
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"ceh-keyboard","actions":actions}]})).is_ok()
+}
 fn pointer_seed() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64)
 }

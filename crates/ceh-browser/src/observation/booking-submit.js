@@ -11,17 +11,8 @@
    const found = [...root.querySelectorAll(selector)].filter(visible);
    return found.length === 1 ? found[0] : null;
  };
- const point = el => {
-   if (!visible(el)) return null;
-   const box = el.getBoundingClientRect();
-   const x = Math.floor(box.left + box.width / 2), y = Math.floor(box.top + box.height / 2);
-   if (y < 0 || y >= innerHeight) {
-     return JSON.stringify([Math.floor(innerWidth / 2), Math.floor(innerHeight / 2),
-       Math.round(y - innerHeight / 2)]);
-   }
-   if (!el.contains(document.elementFromPoint(x,y))) return null;
-   return JSON.stringify([x,y]);
- };
+ // The element to click: the app scrolls to it with the wheel and moves the cursor there as a person does.
+ const point = el => visible(el) ? el : null;
  const form = document.forms.namedItem("procedimientos");
  const [year,month,day] = date.split("-");
  const dateText = day+"/"+month+"/"+year;
@@ -62,10 +53,15 @@
    return fields.length === 1 ? one(".mf-psdinput",fields[0])?.innerText.trim() : null;
  };
  if (read("Día de la cita") !== dateText || read("Hora cita") !== time) return null;
- const conform = one("input#chkTotal[type=checkbox]", form);
- if (!conform || (form.querySelector("#aceptaRgpd") && !form.querySelector("#aceptaRgpd").checked)) return null;
- if (phase === "review") return conform.checked ? "checked" : point(conform);
- if (!conform.checked) return null;
+ // Every box of the review: the confirmation (required), the e-mail copy and the data-protection consent.
+ const boxes = ["chkTotal", "enviarCorreo", "aceptaRgpd"]
+   .map(id => one("input#" + id + "[type=checkbox]", form)).filter(Boolean);
+ if (!boxes.some(box => box.id === "chkTotal")) return null;
+ if (phase === "review") {
+   const open = boxes.find(box => !box.checked);
+   return open ? point(open) : "checked";
+ }
+ if (boxes.some(box => !box.checked)) return null;
  const confirm = one("input#btnConfirmar[type=button]");
  return confirm?.getAttribute("onclick") === "envia()" ? point(confirm) : null;
 }

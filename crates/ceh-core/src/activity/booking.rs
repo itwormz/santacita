@@ -7,6 +7,21 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 const MAX_OFFERS: usize = 8;
+/// Whether this build stops before the final “Confirmar” of a booking: every `-dev` build fills and ticks the
+/// whole booking, so a live test reaches the last step without booking an appointment.
+pub const FINAL_CLICK_WITHHELD: bool = is_dev_version(env!("CARGO_PKG_VERSION"));
+/// Whether a version is a test build (`<release>-dev.N`).
+pub const fn is_dev_version(version: &str) -> bool {
+    let bytes = version.as_bytes();
+    let mut at = 0;
+    while at + 4 <= bytes.len() {
+        if bytes[at] == b'-' && bytes[at + 1] == b'd' && bytes[at + 2] == b'e' && bytes[at + 3] == b'v' {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
 pub const MAX_LIVE_OFFERS: usize = 256;
 static LABEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)D[ií]a\s*:\s*(\d{2})/(\d{2})/(\d{4})\s+Hora\s*:\s*(\d{2}):(\d{2})")

@@ -70,7 +70,13 @@ pub(super) fn receive(
             clear_decline(telegram, http, chat, control_message);
             let applied = dispatch(handler, BookingAction::FillCaptcha {
                 offer: offer.clone(), image: image.clone(), code: zeroize::Zeroizing::new(code.to_owned())
-            }, document, expires, Duration::from_secs(22), &current);
+            }, document, expires, Duration::from_secs(45), &current);
+            if applied && ceh_core::booking::FINAL_CLICK_WITHHELD {
+                // A test build stopped before “Confirmar”: the page is filled and ticked, nothing is booked.
+                let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+                    "text":tr("🧪 Тестовая сборка: всё заполнено и отмечено, «Confirmar» не нажата. Сита не оформлена.", language)}), &current);
+                return None;
+            }
             let limit = expires.min(Instant::now() + Duration::from_secs(if applied { 25 } else { 6 }));
             while current() && Instant::now() < limit {
                 if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, &current) {

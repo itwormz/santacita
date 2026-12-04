@@ -15,10 +15,5 @@
  if (!(slot || (cell && input.form.contains(cell)))) return null;
  const date = slot ? slot[3]+"-"+slot[2]+"-"+slot[1] : requested.date;
  const time = slot ? slot[4] : requested.time;
- const rect = input.getBoundingClientRect();
- const x = Math.floor(rect.left + rect.width / 2), y = Math.floor(rect.top + rect.height / 2);
- const scroll = (y < 0 || y >= innerHeight)
-   ? [Math.floor(innerWidth / 2), Math.floor(innerHeight / 2), Math.round(y - innerHeight / 2)] : null;
- return JSON.stringify({image:image.src, date, time, empty:!input.value, focused:document.activeElement===input,
-     point:document.elementFromPoint(x,y)===input ? [x,y] : null, scroll});
+ return JSON.stringify({image:image.src, date, time, empty:!input.value, focused:document.activeElement===input});
 }

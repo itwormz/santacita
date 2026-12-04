@@ -128,14 +128,10 @@ impl NativeStep {
         &self.update
     }
 }
-fn scroll_booking_target(
-    connection: &mut BidiConnection, context: &str, [x, y, delta]: [i32; 3], deadline: Instant,
-) -> bool {
-    connection.call_before("input.performActions", serde_json::json!({
-        "context":context,"actions":[{"type":"wheel","id":"ceh-booking-wheel","actions":[
-            {"type":"scroll","x":x,"y":y,"deltaX":0,"deltaY":delta,"duration":0,"origin":"viewport"}
-        ]}]
-    }), (Instant::now() + Duration::from_secs(2)).min(deadline)).is_ok()
+/// The shared id of the element a booking script returned, when it returned one.
+fn returned_node(reply: &serde_json::Value) -> Option<&str> {
+    (reply["result"]["type"] == "node").then(|| reply["result"]["sharedId"].as_str()).flatten()
+        .filter(|shared| !shared.is_empty() && shared.len() <= 1024)
 }
 
 fn booking_slot_script(script: &str) -> String {
@@ -472,22 +468,15 @@ impl SessionDriver {
         if target["result"]["value"] == true {
             return true;
         }
-        let Some([x, y]) = target["result"]["value"].as_str()
-            .and_then(|value| serde_json::from_str::<[i32; 2]>(value).ok())
-        else {
+        let Some(radio) = returned_node(&target).map(str::to_owned) else {
             return false;
         };
         if source.context != context || !current() {
             return false;
         }
-        let sent = connection.call_before("input.performActions", serde_json::json!({
-            "context":source.context,
-            "actions":[{"type":"pointer","id":"ceh-booking-radio","parameters":{"pointerType":"mouse"},
-                "actions":[{"type":"pointerMove","x":x,"y":y,"origin":"viewport"},
-                           {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]
-            }]
-        }), deadline);
-        sent.is_ok() && probe(connection, true).is_some_and(|reply| reply["result"]["value"] == true)
+        self.think();
+        crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio)
+            && probe(connection, true).is_some_and(|reply| reply["result"]["value"] == true)
     }
 
     pub fn booking_recovery(
@@ -570,6 +559,14 @@ impl SessionDriver {
         (value["date"] == offer.date && value["time"] == offer.time).then_some(value)
     }
 
+    /// The pause of a person who reads the page before the next click: the profile's delay between actions.
+    fn think(&self) {
+        let [low, high] = self.timings.action_delay_seconds();
+        let unit = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.5, |time| f64::from(time.subsec_nanos() % 1_000_000) / 1_000_000.0);
+        std::thread::sleep(Duration::from_secs_f64((low + (high - low) * unit).max(0.0)));
+    }
+
     /// Apply the explicitly authorized Telegram reply to its exact slot and challenge.
     #[allow(clippy::too_many_arguments)]
     pub fn submit_booking_captcha(
@@ -581,30 +578,20 @@ impl SessionDriver {
         if !(1..=16).contains(&code.len()) || !code.bytes().all(|c| c.is_ascii_alphanumeric()) || !current() {
             return false;
         }
-        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
         if facts["image"] != image || facts["empty"] != true {
             return false;
         }
-        if facts["focused"] != true
-            && let Ok([x,y,delta]) = serde_json::from_value::<[i32; 3]>(facts["scroll"].clone())
-        {
-            if !current() || !scroll_booking_target(connection, context, [x, y, delta], deadline) {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(150));
-            let Some(seen) = self.captcha_facts(connection, document, offer, deadline) else { return false };
-            if seen["image"] != image || seen["empty"] != true {
-                return false;
-            }
-            facts = seen;
-        }
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
         if facts["focused"] != true {
-            let Ok([x,y]) = serde_json::from_value::<[i32; 2]>(facts["point"].clone()) else { return false };
-            if !current() || connection.call_before("input.performActions", json!({
-                "context":context,"actions":[{"type":"pointer","id":"ceh-captcha-field","parameters":{"pointerType":"mouse"},
-                "actions":[{"type":"pointerMove","x":x,"y":y,"origin":"viewport"},{"type":"pointerDown","button":0},
-                {"type":"pointerUp","button":0}]}]
-            }), deadline).is_err() {
+            // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
+            let field = connection.call_before("script.callFunction", json!({
+                "target":{"realm":document},"awaitPromise":false,
+                "functionDeclaration":"() => document.querySelector('#comp19_captcha input#captcha')"
+            }), deadline).ok();
+            let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return false };
+            self.think();
+            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field) {
                 return false;
             }
         }
@@ -613,13 +600,12 @@ impl SessionDriver {
             return false;
         }
         progress("challenge_verified");
-        let keys: Vec<_> = code.chars().flat_map(|key| crate::trusted_input::key_actions(key, 0)).collect();
-        if connection.call_before("input.performActions", json!({
-            "context":context,"actions":[{"type":"key","id":"ceh-captcha","actions":keys}]
-        }), deadline).is_err() {
+        // Typed in the profile's rhythm: a person copies a CAPTCHA no faster than a name.
+        if !crate::trusted_input::person_type(connection, context, code, self.typing_ms.round() as u64) {
             return false;
         }
         progress("code_input_dispatched");
+        // The element a phase names on the current page (or "checked" for a ticked review), while it is current.
         let target = |connection: &mut BidiConnection, phase: &str, realm: Option<&str>| {
             if !current() || Instant::now() >= deadline {
                 return None;
@@ -633,58 +619,65 @@ impl SessionDriver {
                 "functionDeclaration":booking_slot_script(include_str!("observation/booking-submit.js")),
                 "arguments":[{"type":"string","value":payload.to_string()}]
             }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
-            Some((reply["realm"].as_str()?.to_owned(), reply["result"]["value"].as_str()?.to_owned()))
-        };
-        let click = |connection: &mut BidiConnection, point: &str| {
-            let Ok([x,y]) = serde_json::from_str::<[i32; 2]>(point) else { return false };
-            if !current() || Instant::now() >= deadline {
-                return false;
-            }
-            connection.call_before("input.performActions", json!({
-                "context":context,"actions":[{"type":"pointer","id":"ceh-booking-submit","parameters":{"pointerType":"mouse"},
-                "actions":[{"type":"pointerMove","x":x,"y":y,"origin":"viewport"},{"type":"pointerDown","button":0},
-                {"type":"pointerUp","button":0}]}]
-            }), (Instant::now() + Duration::from_secs(3)).min(deadline)).is_ok()
+            let seen = reply["realm"].as_str()?.to_owned();
+            let found = returned_node(&reply).map(str::to_owned)
+                .or_else(|| reply["result"]["value"].as_str().filter(|value| *value == "checked").map(str::to_owned))?;
+            Some((seen, found))
         };
         let wait_target = |connection: &mut BidiConnection, phase, realm| {
-            let mut scrolled = false;
             while current() && Instant::now() < deadline {
-                if let Some((seen, point)) = target(connection, phase, realm) {
-                    if let Ok([x,y,delta]) = serde_json::from_str::<[i32; 3]>(&point) {
-                        if scrolled {
-                            return None;
-                        }
-                        if !scroll_booking_target(connection, context, [x, y, delta], deadline) {
-                            return None;
-                        }
-                        scrolled = true;
-                    } else {
-                        return Some((seen, point));
-                    }
+                if let Some(found) = target(connection, phase, realm) {
+                    return Some(found);
                 }
-                std::thread::sleep(Duration::from_millis(150));
+                std::thread::sleep(Duration::from_millis(300));
             }
             None
         };
+        // A person reads what the page shows before every click.
+        let click = |connection: &mut BidiConnection, realm: &str, shared: &str| {
+            let Ok(realm) = ceh_core::model::DocumentId::new(realm) else { return false };
+            if !current() || Instant::now() >= deadline {
+                return false;
+            }
+            self.think();
+            crate::trusted_input::person_click(connection, context, &realm, shared)
+        };
         let Some((_, next)) = wait_target(connection, "next", Some(document)) else { return false };
         progress("filled_field_verified");
-        if !click(connection, &next) {
+        if !click(connection, document, &next) {
             return false;
         }
         progress("next_click_dispatched");
         let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else { return false };
         progress("reserve_dialog_verified");
-        if !click(connection, &reserve) {
+        if !click(connection, document, &reserve) {
             return false;
         }
         progress("reservation_click_dispatched");
-        let Some((review, consent)) = wait_target(connection, "review", None) else { return false };
-        if review == document || (consent != "checked" && !click(connection, &consent)) {
-            return false;
+        // The review: every box is ticked, one click at a time, until the page reports them all ticked.
+        let mut review = None;
+        for _ in 0..4 {
+            let Some((seen, found)) = wait_target(connection, "review", None) else { return false };
+            if seen == document {
+                return false;
+            }
+            if found == "checked" {
+                review = Some(seen);
+                break;
+            }
+            if !click(connection, &seen, &found) {
+                return false;
+            }
         }
+        let Some(review) = review else { return false };
         progress("review_slot_verified");
         let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else { return false };
-        let sent = click(connection, &confirm);
+        if ceh_core::booking::FINAL_CLICK_WITHHELD {
+            // A test build: everything is filled and ticked, the final click is left to the person.
+            progress("final_click_withheld");
+            return true;
+        }
+        let sent = click(connection, &review, &confirm);
         if sent {
             progress("final_click_dispatched");
         }

@@ -16,9 +16,6 @@
  if (radios.some(other => other !== radio && other.form === radio.form && other.checked)) return false;
  if (verify || radio.checked) return radio.checked;
  if (!/^coloreaSel\(['"]\d+['"]\);?$/.test(radio.getAttribute("onclick") || "")) return false;
- const rect = radio.getBoundingClientRect();
- const x = Math.floor(rect.left + rect.width / 2);
- const y = Math.floor(rect.top + rect.height / 2);
- if (document.elementFromPoint(x, y) !== radio) return false;
- return JSON.stringify([x, y]);
+ // The radio itself: the app scrolls to it with the wheel and moves the cursor there as a person does.
+ return radio;
 }
