@@ -289,7 +289,7 @@ impl Calendar {
                             json!({"chat_id":chat,"message_id":message,"text":text,"reply_markup":if selected.is_some() { json!({"inline_keyboard":[]}) } else { keyboard }}), current_message);
                         if let Some(offer) = selected && let Some((handler, document)) = &booking {
                             if let Some((document, details)) = super::captcha_prompt::receive(
-                                &telegram, &http, chat, message, document, handler, offer, &self.language, *end, cancellation.clone()
+                                &telegram, &http, chat, document, handler, offer, &self.language, *end, cancellation.clone()
                             ) {
                                 refreshed_offers(&telegram, &http, chat, &document, handler, details,
                                     &self.language, *end, cancellation.clone());

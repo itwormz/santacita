@@ -1159,6 +1159,38 @@ impl Telegram {
             .cloned()
             .ok_or(NotificationError::InvalidResponse)
     }
+    /// `sendPhoto` with a PNG and the given text fields (caption, reply_markup, …); returns the sent message.
+    fn send_photo(
+        &self,
+        delivery: &HttpDelivery,
+        fields: &[(&str, String)],
+        png: &[u8],
+        current: impl Fn() -> bool,
+    ) -> Result<Value, NotificationError> {
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(NotificationError::InvalidResponse);
+        }
+        let boundary = uuid::Uuid::new_v4().simple().to_string();
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
+        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"image.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes());
+        body.extend_from_slice(png);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let request = NotificationRequest {
+            url: format!("{}/bot{}/sendPhoto", self.api_base, *self.token),
+            method: "POST",
+            headers: vec![("Content-Type".into(), format!("multipart/form-data; boundary={boundary}"))],
+            body: Some(body),
+        };
+        let result: Value = serde_json::from_slice(delivery.send(&request, 1, current)?.body())
+            .map_err(|_| NotificationError::InvalidResponse)?;
+        if result["ok"] != true {
+            return Err(NotificationError::InvalidResponse);
+        }
+        result.get("result").cloned().ok_or(NotificationError::InvalidResponse)
+    }
     fn bot_id(&self) -> Result<u64, NotificationError> {
         self.token.split_once(':').and_then(|(id, _)| id.parse().ok())
             .ok_or(NotificationError::InvalidConfig)
