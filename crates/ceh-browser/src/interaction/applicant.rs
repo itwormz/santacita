@@ -238,13 +238,25 @@ pub fn activate_applicant(
     guard: &DocumentGuard,
     input: &ApplicantInput,
 ) -> Result<DispatchOutcome, BrowserError> {
-    let fresh = fresh_page(connection, observer, input)?;
-    crate::trusted_input::click(
-        connection,
-        observer,
-        gate,
-        guard,
-        fresh,
-        crate::trusted_input::Target::icp(ActionKind::Applicant, input.payload("submit"), SCRIPT),
-    )
+    // Scrolling to "Aceptar" changes the site's header text, so the read after the scroll differs from the one
+    // before and the click is refused before the pointer is pressed. The page has scrolled by then: the next try
+    // reads it as it is now and clicks, as for the selection pages.
+    for attempt in 0..3 {
+        let fresh = fresh_page(connection, observer, input)?;
+        if fresh.observation.document != guard.document {
+            return Err(BrowserError::StaleDocument);
+        }
+        match crate::trusted_input::click(
+            connection,
+            observer,
+            gate,
+            guard,
+            fresh,
+            crate::trusted_input::Target::icp(ActionKind::Applicant, input.payload("submit"), SCRIPT),
+        ) {
+            Err(BrowserError::StaleDocument) if attempt < 2 => std::thread::sleep(Duration::from_millis(150)),
+            result => return result,
+        }
+    }
+    Err(BrowserError::StaleDocument)
 }
