@@ -513,6 +513,15 @@ impl SessionDriver {
                 _ => None,
             })
             .collect();
+        let activations: Vec<_> = step
+            .update
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                FlowEffect::Activate { guard, action } => Some((guard.clone(), *action)),
+                _ => None,
+            })
+            .collect();
         let (now, planned_at) = (step.now, step.planned_at);
         let result = self.execute_inner(connection, step);
         if matches!(result, Err(BrowserError::Paused)) {
@@ -523,6 +532,14 @@ impl SessionDriver {
                 if *action == ActionKind::Cookie {
                     self.flow.cookie_click_not_sent(guard);
                 }
+            }
+            // The same holds for a form's own button: the page text changed between the two reads, the pointer was
+            // never pressed. Without a receipt the flow takes the click as sent and holds on the unchanged page; as
+            // unsent it waits the unsent-click delay and tries again against a fresh read.
+            let at = now.saturating_add(planned_at.elapsed().as_millis() as u64);
+            let mut ignored = Vec::new();
+            for (guard, action) in &activations {
+                let _ = self.receipt(guard, *action, DispatchOutcome::NotDispatched, &mut ignored, at);
             }
         }
         if matches!(result, Err(BrowserError::StaleDocument | BrowserError::NoObservation)) {
