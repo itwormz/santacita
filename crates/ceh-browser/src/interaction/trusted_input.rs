@@ -332,8 +332,15 @@ fn describe_change(kind: PageKind, before: &PageSnapshot, after: &PageSnapshot) 
     if matches!(kind, PageKind::Expired | PageKind::ServerError | PageKind::Blocked | PageKind::RateLimited) {
         let cut = |t: &str| t.chars().skip(at.saturating_sub(20)).take(60).collect::<String>();
         text.push_str(&format!(" before={:?} after={:?}", cut(a), cut(b)));
+    } else {
+        // Other pages may show personal data: only the shape of the change, letters as `a`, digits as `9`.
+        let cut = |t: &str| t.chars().skip(at.saturating_sub(20)).take(60).map(masked).collect::<String>();
+        text.push_str(&format!(" shape_before={:?} shape_after={:?}", cut(a), cut(b)));
     }
     text
+}
+fn masked(c: char) -> char {
+    if c.is_alphabetic() { 'a' } else if c.is_numeric() { '9' } else { c }
 }
 /// The cursor travels the planned path to a point inside the element, hovers, presses and releases there.
 pub(crate) fn click_actions(shared: &str, plan: &ceh_core::input::ClickPlan) -> Vec<Value> {
