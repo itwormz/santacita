@@ -208,11 +208,19 @@ fn activate(
     // A focus click submits nothing. When scrolling only changed the page's text (the site's sticky header, a
     // banner that went away) and the document, its kind and its address are the same, the click goes ahead
     // against this new read: the step script resolves the field again and must find the very same element.
-    let same_page_moved = !submission
-        && source.is_none()
+    let same_page = source.is_none()
         && current.observation.document == fresh.observation.document
         && current.observation.kind == fresh.observation.kind
         && current.page.snapshot.official;
+    // A clock on the page (the site's header shows one on the form) ticked between the two reads: only digits
+    // changed. A submission goes ahead too; any other change of the text still stops it.
+    let clock_ticked = same_page
+        && current.page.snapshot.visible == fresh.page.snapshot.visible
+        && only_numbers_differ(
+            current.page.snapshot.frames.first().map_or("", |f| f.text.as_str()),
+            fresh.page.snapshot.frames.first().map_or("", |f| f.text.as_str()),
+        );
+    let same_page_moved = (!submission && same_page) || clock_ticked;
     if current.page.snapshot.endpoint != fresh.page.snapshot.endpoint || (text_changed && !same_page_moved) {
         return Err(stale(describe_change(current.observation.kind, &fresh.page.snapshot, &current.page.snapshot)));
     }
@@ -299,14 +307,27 @@ fn unseen(reason: &'static str) -> BrowserError {
     STALE_REASON.with(|r| *r.borrow_mut() = Some(reason.to_owned()));
     BrowserError::NoObservation
 }
+/// Whether two page texts are the same once every run of digits is taken as one number (`9:59` and `10:00` match).
+fn only_numbers_differ(a: &str, b: &str) -> bool {
+    fn shape(text: &str) -> impl Iterator<Item = char> + '_ {
+        let mut previous_digit = false;
+        text.chars().filter_map(move |c| {
+            let digit = c.is_ascii_digit();
+            let keep = !(digit && previous_digit);
+            previous_digit = digit;
+            keep.then_some(if digit { '#' } else { c })
+        })
+    }
+    shape(a).eq(shape(b))
+}
 /// Which part of the page read changed between two reads: lengths, where the text first differs and, for the
 /// public error pages only (no personal data there), a short snippet of both sides.
 fn describe_change(kind: PageKind, before: &PageSnapshot, after: &PageSnapshot) -> String {
     let (a, b) = (before.frames.first().map_or("", |f| f.text.as_str()), after.frames.first().map_or("", |f| f.text.as_str()));
     let at = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
     let mut text = format!(
-        "page changed: text_equal={} visible_equal={} endpoint_equal={} len={}->{} first_diff={at}",
-        a == b, before.visible == after.visible, before.endpoint == after.endpoint, a.chars().count(), b.chars().count()
+        "page changed: text_equal={} numbers_only={} visible_equal={} endpoint_equal={} len={}->{} first_diff={at}",
+        a == b, only_numbers_differ(a, b), before.visible == after.visible, before.endpoint == after.endpoint, a.chars().count(), b.chars().count()
     );
     if matches!(kind, PageKind::Expired | PageKind::ServerError | PageKind::Blocked | PageKind::RateLimited) {
         let cut = |t: &str| t.chars().skip(at.saturating_sub(20)).take(60).collect::<String>();
@@ -568,6 +589,14 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn a_ticking_clock_is_the_only_change_numbers_may_make() {
+        assert!(super::only_numbers_differ("Tiempo 9:59 CITA PREVIA", "Tiempo 10:00 CITA PREVIA"));
+        assert!(super::only_numbers_differ("same", "same"));
+        assert!(!super::only_numbers_differ("Tiempo 9:59 CITA", "Tiempo 9:59 CITAS"));
+        assert!(!super::only_numbers_differ("NIE Y1234", "NIE X1234"));
+        assert!(!super::only_numbers_differ("12 citas", "citas"));
+    }
     const TALL_PAGE: &str = "<!doctype html><title>t</title><body style='margin:0'><div style='height:3000px'>spacer</div><button id='b' style='height:40px;width:160px'>go</button><div style='height:800px'></div><script>const note=k=>document.documentElement.setAttribute('data-log',(document.documentElement.getAttribute('data-log')||'')+k+',');addEventListener('wheel',()=>note('wheel'),{passive:true});addEventListener('scroll',()=>note('scroll'),{passive:true});</script>";
     /// A button 3000 px down is reached by wheel notches: the page sees `wheel` before every `scroll`.
     fn wheel_scrolls_to_a_button_below_the_screen(mut browser: crate::firefox::OwnedFirefox) {
