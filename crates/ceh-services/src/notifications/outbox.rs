@@ -17,6 +17,12 @@ enum Saved {
     Confirmation { bot: u64, secret: String, chat: i64, message: String },
 }
 
+/// A saved notification that is due again, already checked against the current settings.
+pub(super) enum Due {
+    Stop(DeliveryIntent),
+    Confirmation { bot: u64, secret: String, chat: i64, message: String },
+}
+
 impl Outbox {
     pub(super) fn open(root: &Path, profile: &str, config: &Value) -> Result<Self, NotificationError> {
         let directory = root.join("data");
@@ -90,30 +96,31 @@ impl Outbox {
         Ok(())
     }
 
-    pub(super) fn deliver_one(&self, prepared: &PreparedNotifications, http: &HttpDelivery) -> Result<(), NotificationError> {
-        let Some((id, payload)) = self.claim()? else { return Ok(()) };
-        let result = match serde_json::from_str::<Saved>(&payload) {
+    /// Claims the oldest pending row and checks it against the current settings. A row they no longer allow
+    /// (channel off, other bot, recipient unlinked) is closed as failed and nothing is due in this call.
+    pub(super) fn next(&self) -> Result<Option<(i64, Due)>, NotificationError> {
+        let Some((id, payload)) = self.claim()? else { return Ok(None) };
+        let due = match serde_json::from_str::<Saved>(&payload) {
             Ok(Saved::Stop { channel, mut config, event, message }) => {
                 let channel = match channel.as_str() {
                     "telegram" => "telegram",
                     "webhook" => "webhook",
-                    _ => return self.finish(id, "failed"),
+                    _ => return self.refuse(id),
                 };
                 let current = &self.config[channel];
                 if current["enabled"] != true || current["secret_ref"] != config["secret_ref"] {
-                    return self.finish(id, "failed");
+                    return self.refuse(id);
                 }
                 if channel == "telegram" {
-                    let Some(recipients) = config["recipients"].as_array_mut() else { return self.finish(id, "failed") };
+                    let Some(recipients) = config["recipients"].as_array_mut() else { return self.refuse(id) };
                     recipients.retain(|saved| current["recipients"].as_array().is_some_and(|linked|
                         linked.iter().any(|entry| saved["id"] == entry["id"] && saved["type"] == entry["type"])
                     ));
                     if recipients.is_empty() {
-                        return self.finish(id, "failed");
+                        return self.refuse(id);
                     }
                 }
-                let intent = DeliveryIntent { channel, config, event, message, cancellation: Cancellation::new() };
-                deliver_intent_prepared(&intent, prepared, http)
+                Due::Stop(DeliveryIntent { channel, config, event, message, cancellation: Cancellation::new() })
             }
             Ok(Saved::Confirmation { bot, secret, chat, message }) => {
                 let current = &self.config["telegram"];
@@ -121,17 +128,21 @@ impl Outbox {
                     entry["type"] == "private" && entry["id"].as_str().and_then(|id| id.parse::<i64>().ok()) == Some(chat)
                 ));
                 if current["enabled"] != true || current["secret_ref"] != secret || !linked {
-                    return self.finish(id, "failed");
+                    return self.refuse(id);
                 }
-                let client = prepared.secrets.get(&secret)
-                    .and_then(|value| Telegram::new(text(value.value(), "token", "")).ok())
-                    .filter(|client| client.bot_id() == Ok(bot));
-                client.ok_or(NotificationError::SecretStorage).and_then(|client|
-                    client.call(http, "sendMessage", json!({"chat_id":chat,"text":message,"protect_content":true}), || true)
-                        .map(|_| DeliveryOutcome::TelegramAccepted))
+                Due::Confirmation { bot, secret, chat, message }
             }
-            Err(_) => return self.finish(id, "failed"),
+            Err(_) => return self.refuse(id),
         };
+        Ok(Some((id, due)))
+    }
+
+    fn refuse(&self, id: i64) -> Result<Option<(i64, Due)>, NotificationError> {
+        self.finish(id, "failed").map(|()| None)
+    }
+
+    /// Records how the delivery of a claimed row ended.
+    pub(super) fn settle(&self, id: i64, result: Result<DeliveryOutcome, NotificationError>) -> Result<(), NotificationError> {
         let status = match result {
             Ok(DeliveryOutcome::TelegramAccepted | DeliveryOutcome::Webhook { .. }) => "delivered",
             Err(NotificationError::SecretStorage | NotificationError::InvalidConfig) => "failed",

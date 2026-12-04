@@ -1339,8 +1339,20 @@ impl HttpDelivery {
     pub fn persist_terminal(&self, intent: &DeliveryIntent) -> Result<bool, NotificationError> {
         self.outbox.as_ref().map_or(Ok(false), |outbox| outbox.stop(intent))
     }
+    /// Sends the oldest saved notification that is still due (one per call).
     pub fn deliver_pending(&self, prepared: &PreparedNotifications) -> Result<(), NotificationError> {
-        self.outbox.as_ref().map_or(Ok(()), |outbox| outbox.deliver_one(prepared, self))
+        let Some(outbox) = self.outbox.as_ref() else { return Ok(()) };
+        let Some((id, due)) = outbox.next()? else { return Ok(()) };
+        let result = match due {
+            outbox::Due::Stop(intent) => deliver_intent_prepared(&intent, prepared, self),
+            outbox::Due::Confirmation { bot, secret, chat, message } => prepared.secrets.get(&secret)
+                .and_then(|value| Telegram::new(text(value.value(), "token", "")).ok())
+                .filter(|client| client.bot_id() == Ok(bot))
+                .ok_or(NotificationError::SecretStorage)
+                .and_then(|client| client.call(self, "sendMessage", json!({"chat_id":chat,"text":message,"protect_content":true}), || true)
+                    .map(|_| DeliveryOutcome::TelegramAccepted)),
+        };
+        outbox.settle(id, result)
     }
     fn configured(https_only: bool) -> Result<Self, NotificationError> {
         let client = reqwest::blocking::Client::builder()
