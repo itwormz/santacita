@@ -654,10 +654,48 @@ impl SessionDriver {
             return false;
         }
         progress("reservation_click_dispatched");
+        // A wrong code: the site opens the CAPTCHA page again, a new document, with a notice over it. The notice is
+        // answered ("OK", then "Sí" of the confirmation after it); the new slot list and image go to Telegram.
+        let dialog = |connection: &mut BidiConnection| {
+            let reply = connection.call_before("script.callFunction", json!({
+                "target":{"context":context},"awaitPromise":false,
+                "functionDeclaration":include_str!("observation/booking-dialog.js")
+            }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
+            let seen = reply["realm"].as_str().filter(|seen| *seen != document)?.to_owned();
+            let step = returned_node(&reply).map(str::to_owned)
+                .or_else(|| reply["result"]["value"].as_str().filter(|value| *value == "ready").map(str::to_owned))?;
+            Some((seen, step))
+        };
         // The review: every box is ticked, one click at a time, until the page reports them all ticked.
         let mut review = None;
+        let (mut answered, mut ready) = (0, false);
         for _ in 0..4 {
-            let Some((seen, found)) = wait_target(connection, "review", None) else { return false };
+            let (seen, found) = loop {
+                if !current() || Instant::now() >= deadline {
+                    return false;
+                }
+                if let Some(found) = target(connection, "review", None) {
+                    break found;
+                }
+                if let Some((seen, step)) = dialog(connection) {
+                    // The notice may open a moment after the page: "ready" counts when read twice in a row.
+                    if step == "ready" {
+                        if std::mem::replace(&mut ready, true) {
+                            progress("captcha_page_reloaded");
+                            return false;
+                        }
+                        std::thread::sleep(Duration::from_millis(300));
+                        continue;
+                    }
+                    ready = false;
+                    if answered >= 3 || !click(connection, &seen, &step) {
+                        return false;
+                    }
+                    answered += 1;
+                    progress("reload_notice_answered");
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            };
             if seen == document {
                 return false;
             }
