@@ -126,10 +126,15 @@ fn chat_message(update: &Value) -> Option<i64> {
 
 /// What the bot does in this chat, shown under the picture when a search starts.
 const START_TEXT: &str = "Здесь я напишу, когда понадобится ваше участие:
+
 🔐 вход через Cl@ve — ссылка и проверочный код;
+
 🏢 выбор офиса — кнопки с офисами, которые предложил сайт;
+
 📅 найденная сита — выберите время прямо здесь;
+
 🧩 CAPTCHA — ответьте кодом с картинки, остальное я заполню сам;
+
 ⚠️ остановка или ошибка — сразу сообщу.
 
 ☰ «Меню» или /menu — статус, пауза, остановка и перезапуск поиска.";
@@ -411,6 +416,13 @@ impl ControlChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_text_is_translated() {
+        for language in ["en", "es"] {
+            assert_ne!(tr(START_TEXT, language), START_TEXT, "{language}");
+        }
+    }
 
     #[test]
     fn panel_is_bound_to_its_message_and_expires_at_five_minutes() {
