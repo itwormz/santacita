@@ -7,6 +7,7 @@
 - Choose how the search continues when the “No appointments” notice clears on the applicant form. Refreshing the form uses a five-second delay by default. Choose separately what to do when a submitted request returns no appointments.
 - Use `/menu` in a linked private Telegram chat to check a profile’s status and start, pause, resume, stop, or restart its search. You can also receive a menu button when the search starts. Menu buttons expire after five minutes.
 - Open Cl@ve Móvil from the sign-in button in a linked private Telegram chat.
+- Set the scroll speed in the profile timings (“Scrolling”). Scrolling is about three times faster by default.
 
 ### Fixes
 
