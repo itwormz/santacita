@@ -991,7 +991,7 @@ fn run_owned(
                     Err(ceh_browser::BrowserError::NoObservation | ceh_browser::BrowserError::StaleDocument)
                         if browser.connection().available() =>
                     {
-                        office_selection.clear();
+                        // The office choice stays open: the next read of the same page keeps it, another page drops it.
                         // No action has been planned: a destroyed navigation realm can be read again.
                         stats
                             .set_phase(&mut db, "unobserved", wall()?, mono())
