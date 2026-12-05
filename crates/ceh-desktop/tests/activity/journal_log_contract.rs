@@ -53,8 +53,10 @@ fn a_profile_id_cannot_leave_the_journal_folder_and_old_searches_are_pruned() {
     for start in 1..=30 {
         JournalLog::open(root.path(), "p", start).unwrap().record(&[row(start, None)]);
     }
-    let files = std::fs::read_dir(root.path().join("data/journal/p")).unwrap().filter_map(Result::ok).filter(|entry| entry.path().extension().is_some_and(|ext| ext == "jsonl")).count();
-    assert_eq!(files, 20);
+    let count = |ext: &str| std::fs::read_dir(root.path().join("data/journal/p")).unwrap().filter_map(Result::ok).filter(|entry| entry.path().extension().is_some_and(|x| x == ext)).count();
+    assert_eq!(count("jsonl"), 20);
+    // The full journal of a pruned search goes with it.
+    assert_eq!(count("events"), 20);
     assert_eq!(load_history(root.path(), "p", 250).last().unwrap()["id"], 30);
 }
 

@@ -78,7 +78,13 @@ impl JournalLog {
             return;
         }
         if self.saved.is_empty() {
+            // An old search goes with its full journal: the `.events` file and its closed segments.
             for old in files_newest_first(&self.directory).into_iter().skip(KEPT_SEARCHES) {
+                let events = old.with_extension("events");
+                for segment in crate::log_segments::closed(&events) {
+                    let _ = fs::remove_file(segment);
+                }
+                let _ = fs::remove_file(events);
                 let _ = fs::remove_file(old);
             }
         }
