@@ -83,7 +83,7 @@ Un perfil nuevo usa el primer navegador basado en Chromium que se encuentre (pri
 
 - El bot abre la web, accede y llega al formulario del solicitante; después espera a que desaparezca el mensaje de que no hay citas y actualiza la página con las pausas que haya fijado.
 - Cuando aparece una cita, introduce sus datos y sigue hasta la selección. Si hay una sola oficina disponible, la selecciona automáticamente. Si hay varias, elija en el navegador o desde un chat privado de Telegram vinculado con avisos de oficinas activados. Se usa la primera respuesta válida de Telegram.
-- En Telegram, responder al CAPTCHA vigente autoriza reservar la hora elegida. SantaCita envía el justificante cuando ICP confirma la cita.
+- En Telegram, responder al CAPTCHA vigente autoriza reservar la hora elegida: SantaCita rellena la página de reserva, marca las casillas necesarias, pulsa «Confirmar» y envía el número de la cita («Nº de Justificante de cita») cuando ICP la confirma. Si el código no era correcto, vuelve a elegir la misma hora si sigue disponible y envía el nuevo CAPTCHA. El botón bajo el CAPTCHA rechaza la cita. Tras «Confirmar» la página queda abierta tal cual, para que usted la revise y la guarde.
 
 Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 
@@ -101,7 +101,7 @@ Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 
 ### 🛡️ Protección contra bloqueos
 
-- La escritura sigue un ritmo humano (la velocidad se fija en el perfil).
+- La escritura, los clics y el desplazamiento siguen un ritmo humano (las velocidades de escritura y desplazamiento se fijan en los tiempos del perfil).
 - Cada sesión abre la ventana del navegador con su propio tamaño y posición.
 - Si la web no abre o se rechaza la sesión, la aplicación reinicia el navegador con un perfil limpio y continúa la búsqueda.
 - Si el bloqueo se repite, la siguiente sesión usa otro navegador instalado; si tampoco sirve, la búsqueda espera el retraso por bloqueo (610 s por defecto).
@@ -120,7 +120,7 @@ El bot avisa cuando hace falta su acción o la búsqueda se ha detenido.
 
 - 🔊 **Sonido.** Una señal en el ordenador cuando hace falta su acción o la búsqueda se detuvo con un error.
 - ✈️ **Telegram.** Un mensaje en el chat: requiere token de bot y destinatarios.
-  En un chat privado vinculado, envíe `/menu` para consultar el estado del perfil seleccionado y controlar la búsqueda mientras la aplicación está abierta. En el chat privado, el calendario muestra hasta nueve botones de hora por fecha. Junto a la fecha se indica cuántas horas más hay disponibles. Abre la fecha para ver todos los horarios de ese día. Los botones de oficinas, calendario y control caducan cinco minutos después de enviar el mensaje.
+  En un chat privado vinculado, envíe `/menu` para consultar el estado del perfil seleccionado y controlar la búsqueda mientras la aplicación está abierta. En el chat privado, el calendario muestra hasta nueve botones de hora por fecha. Junto a la fecha se indica cuántas horas más hay disponibles. Abre la fecha para ver todos los horarios de ese día. Los botones de oficinas, calendario y control caducan cinco minutos después de enviar el mensaje. El primer mensaje del chat vinculado explica qué envía el bot y cuándo. El aviso de acceso con Cl@ve Móvil trae un botón que abre la aplicación; si se abre sin la solicitud de acceso, púlselo de nuevo.
 - 🔗 **Webhook.** Una petición a su dirección HTTPS; las cabeceras y la plantilla son opcionales.
 
 **De qué avisa** (en Telegram y webhook, los eventos se eligen en el perfil)

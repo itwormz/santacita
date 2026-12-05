@@ -83,7 +83,7 @@ A new profile uses the first Chromium-based browser found (Chrome first), and Fi
 
 - The bot opens the site, signs in and reaches the applicant form, then waits for the "no appointments" message to go away, refreshing the page at the pauses you set.
 - When a cita appears, it enters your details and goes on to the selection. It picks a single available office itself. If several are available, choose in the browser or from a linked private Telegram chat with office alerts enabled. The first valid Telegram reply is used.
-- In Telegram, your reply to the current CAPTCHA authorizes booking the selected slot. SantaCita sends the reference after ICP confirms it.
+- In Telegram, your reply to the current CAPTCHA authorizes booking the selected slot: SantaCita fills in the booking page, ticks the required boxes, presses “Confirmar” and sends the appointment number (“Nº de Justificante de cita”) once ICP confirms it. If the code was wrong, it picks the same time again when it is still offered and sends the new CAPTCHA. The button under the CAPTCHA declines the appointment. After “Confirmar” the page stays open as it is, so you can check and save it yourself.
 
 How the bot reacts to "no appointments" is set in the profile:
 
@@ -101,7 +101,7 @@ How the bot reacts to "no appointments" is set in the profile:
 
 ### 🛡️ Block protection
 
-- Typing has a human rhythm (the typing speed is set in the profile).
+- Typing, clicks and scrolling have a human rhythm (typing and scrolling speeds are set in the profile timings).
 - Every session opens the browser window in its own size and place.
 - If the site does not open or the session is rejected, the app restarts the browser with a clean profile and continues the search.
 - If the block comes back, the next session runs in another installed browser; if that does not help either, the search waits the block delay (610 s by default).
@@ -120,7 +120,7 @@ The bot reports when your action is needed or the search has stopped.
 
 - 🔊 **Sound.** A signal on the computer when your action is needed or the search stopped with an error.
 - ✈️ **Telegram.** A chat message: needs a bot token and recipients.
-  In a linked private chat, send `/menu` to see the selected profile's status and search controls while the app is open. In a private chat, calendars show up to nine time buttons per date. The date shows how many more times are available. Open it to see every time for that day. Office, calendar and control buttons expire five minutes after the message is sent.
+  In a linked private chat, send `/menu` to see the selected profile's status and search controls while the app is open. In a private chat, calendars show up to nine time buttons per date. The date shows how many more times are available. Open it to see every time for that day. Office, calendar and control buttons expire five minutes after the message is sent. The first message of a linked chat shows what the bot sends and when. The Cl@ve Móvil sign-in alert has a button that opens the app; if the app opens without the sign-in request, tap it again.
 - 🔗 **Webhook.** A request to your HTTPS address; headers and a template are optional.
 
 **What it reports** (for Telegram and webhook, events are chosen in the profile)
