@@ -108,6 +108,11 @@ pub(super) fn receive(
                             restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
                             return None;
                         }
+                        // After “Confirmar” the page is left as it is for the person: a restart is only offered.
+                        BookingRecoveryStatus::Unavailable if applied => {
+                            restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
+                            return None;
+                        }
                         BookingRecoveryStatus::Unavailable => {
                             let resumed = dispatch(handler, BookingAction::Restart, &page.document, expires, Duration::from_secs(15), current);
                             if resumed {
