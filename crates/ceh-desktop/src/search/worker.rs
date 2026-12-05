@@ -943,7 +943,9 @@ fn run_owned(
             if (manual || paused_now) && page_checked.elapsed() >= Duration::from_secs(2) {
                 page_checked = Instant::now();
                 if !browser.page_open() {
-                    return Ok(SessionEnd::BrowserLost);
+                    // A browser handed over for the cita is the person's: closing it after booking by hand is a
+                    // normal end, not an error to report. Closed while paused, it is still reported.
+                    return Ok(if manual { SessionEnd::Finished } else { SessionEnd::BrowserLost });
                 }
             }
             publish_budget(state, &mut budget, crate::current_time()?, appointment_policy, observer.hot_retry())?;
