@@ -1,6 +1,8 @@
-//! Read-only evidence for the diagnostics timeline: the page environment (is the window visible and
-//! focused, what does the page see of the browser) and the NAMES of the cookies the browser holds for the
-//! site. Page scripts only read; values of cookies, fields and storage are never returned.
+//! Read-only evidence for the diagnostics: the page environment (is the window visible and focused, what
+//! does the page see of the browser), the NAMES of the cookies the browser holds for the site, and the
+//! whole page for the diagnostics folder. Page scripts only read. Cookie and storage values are never
+//! returned; the saved page keeps what its fields hold (personal data included, passwords left out), as
+//! docs/PRIVACY.md says.
 use crate::bidi::BidiConnection;
 use serde_json::{Value, json};
 
