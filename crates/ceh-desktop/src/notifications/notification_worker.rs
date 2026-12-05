@@ -63,7 +63,7 @@ impl NotificationWorker {
             .spawn(move || {
                 loop {
                     if let Some(http) = &pending
-                        && let Err(error) = http.deliver_pending(&prepared)
+                        && let Err(error) = ceh_services::notifications::deliver_pending(http, &prepared)
                     {
                         delivered("outbox", Err(error));
                     }
@@ -79,7 +79,7 @@ impl NotificationWorker {
                         Err(mpsc::RecvTimeoutError::Timeout) => continue,
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
                             if let Some(http) = &pending
-                                && let Err(error) = http.deliver_pending(&prepared)
+                                && let Err(error) = ceh_services::notifications::deliver_pending(http, &prepared)
                             {
                                 delivered("outbox", Err(error));
                             }
