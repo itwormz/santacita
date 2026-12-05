@@ -81,7 +81,14 @@ pub(super) fn receive(
             while current() && Instant::now() < limit {
                 if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, current) {
                     let text = format!("{}\n{}: {number}", tr("✅ Сита подтверждена", language), tr("Номер записи", language));
-                    let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,"protect_content":true}), current);
+                    // The appointment is booked: the number must arrive even through a brief network failure, and
+                    // a stop of the search no longer matters for it. A repeated message is harmless; a lost one is not.
+                    for pause in [0, 2, 5, 15, 30] {
+                        std::thread::sleep(Duration::from_secs(pause));
+                        if telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,"protect_content":true}), || true).is_ok() {
+                            break;
+                        }
+                    }
                     return None;
                 }
                 if let Some(page) = read_browser(handler, BookingAction::ReadRecovery, document, limit, current) {
