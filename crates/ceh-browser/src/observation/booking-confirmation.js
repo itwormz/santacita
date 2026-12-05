@@ -1,11 +1,10 @@
 () => {
+ // The page after “Confirmar” shows “Nº de Justificante de cita: 9F4D78AF” in a grey box, then the person's and the
+ // appointment's data. It is read by its visible text, so its markup may change; the page is only read, never touched.
  if (location.origin !== "https://icp.administracionelectronica.gob.es" ||
-     !/^\/icpplus(?:tieb)?\/+acGrabarCita\/?$/.test(location.pathname)) return null;
- const visible = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible";
- const headings = [...document.querySelectorAll("h3")];
- const proof = document.querySelectorAll("#justificanteFinal");
- if (proof.length !== 1 || !visible(proof[0]) ||
-     !headings.some(el => visible(el) && el.innerText.trim() === "CITA CONFIRMADA")) return null;
- const value = proof[0].innerText.trim();
- return /^[A-Z0-9-]{5,64}$/i.test(value) ? value : null;
+     !/^\/icpplus(?:tieb)?\//.test(location.pathname)) return null;
+ const text = (document.body && document.body.innerText) || "";
+ const match = /N\s*[º°o]?\s*\.?\s*de\s+justificante\s+de\s+(?:la\s+)?cita\s*:?\s*([A-Z0-9-]{5,64})(?![A-Za-z0-9-])/i.exec(text);
+ // A number has a digit and no lower case: the next word on the page (“DATOS …”) is never taken for it.
+ return match && /\d/.test(match[1]) && match[1] === match[1].toUpperCase() ? match[1] : null;
 }
