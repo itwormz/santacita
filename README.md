@@ -28,7 +28,7 @@ If the app helped you, I would appreciate a donation to support its development 
 [![Support on GitHub](https://img.shields.io/badge/Support%20on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donate with crypto](https://img.shields.io/badge/Donate%20with%20crypto-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita is a desktop app that helps you get a cita for Toma de huellas / TIE and Autorización de regreso. It opens the booking site on its own, keeps watching it, enters your details when needed and takes you to the cita selection screen, staying within the site's limits. You do the date, time, CAPTCHA and booking confirmation yourself.
+SantaCita is a desktop app that helps you get a cita for Toma de huellas / TIE and Autorización de regreso. It opens the booking site on its own, keeps watching it, enters your details when needed and takes you to the cita selection screen, staying within the site's limits. You choose the time and read the CAPTCHA. In a linked Telegram chat, replying to the CAPTCHA authorizes booking that slot.
 
 The app works with a browser already installed on your computer.
 
@@ -37,6 +37,8 @@ The app works with a browser already installed on your computer.
 Right now it is practically impossible to get a cita without a digital certificate or [Cl@ve](https://clave.gob.es). If you have neither, get one first: a [personal certificate (FNMT)](https://www.sede.fnmt.gob.es/certificados/persona-fisica) or Cl@ve. The procedure is simple. The bot signs in to the site exactly this way.
 
 ## 🤖 How the bot works
+
+SantaCita’s default base budget is **10 checks per day**. This is the app’s planning target. The site enforces its own limits, and SantaCita uses the adaptive budget when an estimate is available.
 
 The service strictly limits attempts: currently **5 cita requests per day per NIE**. After that the NIE is blocked and no cita can be obtained that day. So the bot does not try the form blindly and spends an attempt only when it can succeed:
 
@@ -52,7 +54,7 @@ This way none of the five daily requests is wasted on empty checks.
 1. Download the latest release for your system from [Releases](https://github.com/itwormz/santacita/releases) and install it (see "Installation" below).
 2. Create a profile: province, service, sign-in method and applicant details.
 3. Start the search and sign in on the site in the browser that opens.
-4. When a cita appears, choose an office and finish the booking yourself. **Date, time, CAPTCHA and booking confirmation stay manual.**
+4. When a cita appears, choose an office and time. Finish in the browser or reply to the current CAPTCHA in a linked private Telegram chat.
 
 ## ✨ Features
 
@@ -80,8 +82,8 @@ A new profile uses the first Chromium-based browser found (Chrome first), and Fi
 ### 🔎 Search
 
 - The bot opens the site, signs in and reaches the applicant form, then waits for the "no appointments" message to go away, refreshing the page at the pauses you set.
-- When a cita appears, it enters your details and goes on to the selection. It picks a single available office itself; with several offices it asks you to choose.
-- Date, time, CAPTCHA and booking confirmation always stay with you.
+- When a cita appears, it enters your details and goes on to the selection. It picks a single available office itself. If several are available, choose in the browser or from a linked private Telegram chat with office alerts enabled. The first valid Telegram reply is used.
+- In Telegram, your reply to the current CAPTCHA authorizes booking the selected slot: SantaCita fills in the booking page, ticks the required boxes, presses “Confirmar” and sends the appointment number (“Nº de Justificante de cita”) once ICP confirms it. If the code was wrong, it picks the same time again when it is still offered and sends the new CAPTCHA. The button under the CAPTCHA declines the appointment. After “Confirmar” the page stays open as it is, so you can check and save it yourself.
 
 How the bot reacts to "no appointments" is set in the profile:
 
@@ -99,7 +101,7 @@ How the bot reacts to "no appointments" is set in the profile:
 
 ### 🛡️ Block protection
 
-- Typing has a human rhythm (the typing speed is set in the profile).
+- Typing, clicks and scrolling have a human rhythm (typing and scrolling speeds are set in the profile timings).
 - Every session opens the browser window in its own size and place.
 - If the site does not open or the session is rejected, the app restarts the browser with a clean profile and continues the search.
 - If the block comes back, the next session runs in another installed browser; if that does not help either, the search waits the block delay (610 s by default).
@@ -118,13 +120,14 @@ The bot reports when your action is needed or the search has stopped.
 
 - 🔊 **Sound.** A signal on the computer when your action is needed or the search stopped with an error.
 - ✈️ **Telegram.** A chat message: needs a bot token and recipients.
+  In a linked private chat, send `/menu` to see the selected profile's status and search controls while the app is open. In a private chat, calendars show up to nine time buttons per date. The date shows how many more times are available. Open it to see every time for that day. Office, calendar and control buttons expire five minutes after the message is sent. The first message of a linked chat shows what the bot sends and when. The Cl@ve Móvil sign-in alert has a button that opens the app; if the app opens without the sign-in request, tap it again.
 - 🔗 **Webhook.** A request to your HTTPS address; headers and a template are optional.
 
 **What it reports** (for Telegram and webhook, events are chosen in the profile)
 
 - **Sign-in:** you need to sign in on the site.
 - **Office choice:** several offices, you have to choose.
-- **Cita choice:** a cita is found, the rest is manual.
+- **Cita choice:** a cita is found and you can choose a time.
 - **Search stopped:** the search stopped because of an error.
 - **Unknown page:** the bot has stood on a page it does not recognize for a minute. Off by default; one message per page.
 

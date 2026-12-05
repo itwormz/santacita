@@ -45,7 +45,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     .enumerate()
     {
         let body = if index == 2 { EMPTY } else { APPLICANT };
-        fixture.routes = vec![
+        fixture.serve(vec![
             ("GET", path, body.into()),
             ("POST", path, body.into()),
             (
@@ -55,7 +55,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                     "<body><form method='post' action='{path}'><input type='hidden' name='synthetic' value='not-user-data'><button id='go'>Go</button></form></body>"
                 ),
             ),
-        ];
+        ]);
         if method == RequestMethod::Post {
             fixture.navigate(client, context, BOOT)?;
             client.call("script.evaluate",json!({"expression":"document.getElementById('go').click();true","target":{"context":context},"awaitPromise":false}))?;
@@ -66,11 +66,9 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         let mut observer = PageObserver::new(context).map_err(|_| "refresh observer invalid")?;
         let mut cursor = 0;
         seed_observer(client, &mut observer, &mut cursor)?;
-        if index == 2 {
-            observer.set_actions(Some(ActionKind::Request), None);
-        }
+        let last = (index == 2).then_some(ActionKind::Request);
         let page = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe_with_actions(client.bidi()?, "manual", last, None)
             .map_err(|_| "refresh observation failed")?;
         if page.observation.method != method
             || plan_refresh(&page.observation, &page.page.snapshot)
@@ -126,11 +124,11 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             }
             _ => return Err("core did not issue matching refresh effect".into()),
         };
-        fixture.routes = vec![("GET", path, READY.into()), ("POST", path, READY.into())];
+        fixture.serve(vec![("GET", path, READY.into()), ("POST", path, READY.into())]);
         let before_get = fixture.entry;
         let before_post = fixture.posts;
         let attempt = execute_refresh(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -152,12 +150,12 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             return Err("refresh not dispatched".into());
         }
         fixture.wait_load(client,context,path).map_err(|_|{
-   let prompts:Vec<&str>=client.events.iter().filter(|e|e["method"]=="browsingContext.userPromptOpened").filter_map(|e|e["params"]["type"].as_str()).collect();
+   let prompts:Vec<&str>=client.events_since(0).filter(|e|e["method"]=="browsingContext.userPromptOpened").filter_map(|e|e["params"]["type"].as_str()).collect();
    format!("refresh case {index} did not finish; prompt types={prompts:?}; new GET={}, new POST={}",fixture.entry-before_get,fixture.posts-before_post)
   })?;
         seed_observer(client, &mut observer, &mut cursor)?;
         let result = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe(client.bidi()?, "manual")
             .map_err(|_| "refreshed page observation failed")?;
         let expected = if index == 2 {
             RequestMethod::Post

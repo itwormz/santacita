@@ -51,7 +51,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let mut cursor = 0;
     seed_observer(client, &mut observer, &mut cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "contact observation failed")?;
     let effects = flow
         .observe(page.observation, 0)
@@ -64,7 +64,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         .map_err(|_| "pause apply failed")?;
     if !matches!(
         prepare_contact(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             guard,
@@ -84,7 +84,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let gate = DispatchGate::new(session.clone());
     let mut flow = FlowEngine::new(session, SearchOptions::default());
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "active contact observation failed")?;
     let effects = flow
         .observe(page.observation, 0)
@@ -93,7 +93,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("core did not prepare active contacts".into());
     };
     let prepared = prepare_contact(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         guard,
@@ -110,7 +110,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("contacts used paste, untrusted events or wrong fields".into());
     }
     let again = prepare_contact(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         guard,
@@ -129,7 +129,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     flow.complete_preparation(guard, *action, prepared)
         .map_err(|_| "contact core prepare ack failed")?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe_with_actions(client.bidi()?, "manual", None, Some(ActionKind::Contact))
         .map_err(|_| "prepared contact observation failed")?;
     let effects = flow
         .observe(page.observation, 1)
@@ -137,9 +137,8 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let Some(FlowEffect::Activate { guard, action }) = effects.first() else {
         return Err("core did not activate contacts".into());
     };
-    observer.set_actions(None, Some(ActionKind::Contact));
     let sent = activate_contact(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         guard,
@@ -154,13 +153,13 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     fixture.wait_load(client, context, RESULT)?;
     seed_observer(client, &mut observer, &mut cursor)?;
     let result = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "contact result read failed")?;
     if result.observation.kind != PageKind::PostContactNoSlots || fixture.posts != 1 {
         return Err("contact result not contextualized or repeated".into());
     }
     // Refuse a short field without truncating, typing elsewhere or submitting.
-    fixture.routes = vec![
+    fixture.serve(vec![
         (
             "GET",
             ENTRY,
@@ -174,12 +173,11 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             RESULT,
             "<body>No hay citas disponibles</body>".into(),
         ),
-    ];
+    ]);
     fixture.navigate(client, context, ENTRY)?;
-    observer.set_actions(None, None);
     seed_observer(client, &mut observer, &mut cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe_with_actions(client.bidi()?, "manual", None, None)
         .map_err(|_| "short contact observation failed")?;
     let session = SessionId::new("short-contact-fixture")?;
     let gate = DispatchGate::new(session.clone());
@@ -190,7 +188,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         expected_page: PageKind::Contact,
     };
     let prepared = prepare_contact(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,
@@ -207,7 +205,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("short contact value truncated or typed".into());
     }
     if activate_contact(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &mut observer,
         &gate,
         &guard,

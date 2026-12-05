@@ -49,7 +49,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         } else {
             "<input type='radio' name='rdbTipoDoc' id='rdbTipoDocNie' value='N.I.E.' checked>"
         };
-        fixture.routes=vec![
+        fixture.serve(vec![
    ("GET",ENTRY,format!("<body><form method='post' action='{PROCEDURE}'><select id='form'><option>Seleccionar</option><option>Barcelona</option></select><button id='btnAceptar' {}>Aceptar</button></form></body>",guarded())),
    ("POST",PROCEDURE,format!("<body><form method='post' action='{AUTH}'><select id='extra'><option>Ignore</option></select><select id='tramiteGrupo[0]'><option>Seleccionar</option><option>{option}</option></select><button id='btnAceptar' {}>Aceptar</button></form></body>",guarded())),
    ("POST",AUTH,format!("<body><button id='btnAccesoClave' onclick=\"if(event.isTrusted)location.href='{PROVIDER}'\">Acceder con Cl@ve</button></body>")),
@@ -59,7 +59,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
    ("POST",OFFICES,format!("<body><form method='post' action='{CONTACT}'><select id='idSede'><option value='-1'>Seleccionar</option><option value='synthetic-office'>CNP TEST, CALLE EJEMPLO 1</option></select><button id='btnSiguiente' {}>Siguiente</button></form></body>",guarded())),
    ("POST",CONTACT,format!("<body><form method='post' action='{BOOKING}'><input id='txtTelefonoCitado' type='tel'><input id='emailUNO' type='email'><input id='emailDOS' type='email'><button id='btnSiguiente' {}>Siguiente</button></form><script>for(const el of document.querySelectorAll('input'))el.oninput=e=>{{if(!e.isTrusted)el.value='';}};</script></body>",guarded())),
    ("POST",BOOKING,"<body style='min-height:1800px'><label for='offer'>Día: 12/11/2026 Hora: 09:30</label><input id='offer' name='rdbCita' type='radio' value='PRIVATE-SLOT'><input id='captcha' value='PRIVATE-CAPTCHA'><input id='manual' value='PRIVATE-MANUAL'><script>window.onload=()=>{document.getElementById('manual').focus({preventScroll:true});window.scrollTo(0,400);};</script></body>".into()),
-  ];
+  ]);
         fixture.navigate(client, context, ENTRY)?;
         let cases: Value = serde_json::from_str(include_str!(
             "../../../../contracts/fixtures/profile-validation.json"
@@ -113,18 +113,16 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
 
         for tick in 0..80 {
             fixture.pump(client)?;
-            for event in &client.events[cursor..] {
+            for event in client.events_since(cursor) {
                 driver.ingest(event).map_err(|_| "fixture event")?;
             }
-            cursor = client.events.len();
-            let step = match driver.plan(client.bidi.as_mut().ok_or("missing BiDi")?, tick * 500) {
+            cursor = client.event_count();
+            let step = match driver.plan(client.bidi()?, tick * 500) {
                 Ok(step) => step,
                 Err(BrowserError::NoObservation)
-                    if client.bidi.as_ref().is_some_and(|c| c.available()) =>
+                    if client.bidi_available() =>
                 {
-                    client
-                        .events
-                        .extend(client.bidi.as_mut().ok_or("missing BiDi")?.take_events());
+                    client.collect_bidi_events()?;
                     std::thread::sleep(Duration::from_millis(20));
                     continue;
                 }
@@ -132,7 +130,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             };
             if step.update().preparing{stats.preparation_page(&mut db,&step.update().observation,ceh_core::control::ControlMode::Automatic,wall+tick as i64*500,tick*500)}else{stats.page(&mut db,&step.update().observation,&step.update().offices,ceh_core::control::ControlMode::Automatic,wall+tick as i64*500,tick*500)}?;
             let update = driver
-                .execute(client.bidi.as_mut().ok_or("missing BiDi")?, step)
+                .execute(client.bidi()?, step)
                 .map_err(|e| format!("continuous {service} execute{tick}: {e:?}"))?;
             for (index, receipt) in update
                 .receipts
@@ -158,9 +156,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                     )?;
                 }
             }
-            client
-                .events
-                .extend(client.bidi.as_mut().ok_or("missing BiDi")?.take_events());
+            client.collect_bidi_events()?;
             if update.control.mode() == ceh_core::control::ControlMode::Manual {
                 if update.observation.kind != PageKind::Booking
                     || update.details.offers.len() != 1
@@ -173,7 +169,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                     return Err("handoff changed manual page".into());
                 }
                 if !matches!(
-                    driver.tick(client.bidi.as_mut().ok_or("missing BiDi")?, tick * 500 + 1),
+                    driver.tick(client.bidi()?, tick * 500 + 1),
                     Err(BrowserError::ManualOwnership)
                 ) {
                     return Err("driver resumed booking automation".into());

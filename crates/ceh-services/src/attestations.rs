@@ -1,5 +1,5 @@
 //! Offline Sigstore verification with the same release policy as Python 0.3.8.
-use crate::{release_versions::version_key, updates::{REPOSITORIES,UpdateError}};
+use crate::{release_versions::version_key, release_integrity::{REPOSITORIES, UpdateError}};
 use serde_json::{Value,json};
 use sigstore_verify::{Verifier,VerificationPolicy,types::{Bundle,SignatureContent,Sha256Hash},trust_root::{TrustedRoot,SIGSTORE_PRODUCTION_TRUSTED_ROOT},crypto::FulcioCiClaims};
 pub const MAX_BUNDLE:u64=2*1024*1024;
@@ -62,7 +62,7 @@ fn unique_json(raw:&[u8])->Result<Value,UpdateError>{
 pub fn verify_file(path:&std::path::Path,version:&str,repository:&str,commit:&str)->Result<(),UpdateError>{
     use std::io::Read;
     let name=path.file_name().and_then(|n|n.to_str()).ok_or(UpdateError::Invalid)?;
-    let digest=crate::updates::file_sha256(path)?;
+    let digest=crate::release_integrity::file_sha256(path)?;
     let mut proof=Vec::new();std::fs::File::open(path.with_file_name(format!("{name}.sigstore.json"))).map_err(|_|UpdateError::Invalid)?.take(MAX_BUNDLE+1).read_to_end(&mut proof).map_err(|_|UpdateError::Invalid)?;
     verify(&proof,name,&digest,version,repository,commit)
 }

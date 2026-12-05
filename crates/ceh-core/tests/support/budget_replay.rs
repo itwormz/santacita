@@ -23,6 +23,8 @@ fn time(value: &Value) -> DateTime<Utc> {
 
 fn policy(scenario: &Value, step: &Value) -> AppointmentPolicy {
     let mut merged = scenario["policy"].as_object().cloned().unwrap_or_default();
+    // These fixtures use the Python 0.3.6 default.
+    merged.entry("daily_target").or_insert(serde_json::json!(5));
     if let Some(extra) = step.get("policy").and_then(Value::as_object) {
         merged.extend(extra.clone());
     }
@@ -112,7 +114,7 @@ pub fn run_scenario(scenario: &Value) -> Result<(), String> {
                 None
             }
             "set_last_office_result" => {
-                budget.episode_offices.last_mut().unwrap().result = Some(step["result"].as_str().unwrap().to_owned());
+                budget.record_office_result(step["result"].as_str().unwrap().to_owned());
                 None
             }
             "next_submission" => {

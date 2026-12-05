@@ -129,7 +129,7 @@ mod merging {
     fn database(path: &Path, events: &[(&str, &str)], episodes: u32) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let db = Connection::open(path).unwrap();
-        db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+        db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
         for (profile, identity) in events {
             db.execute("INSERT INTO events(profile,identity,kind,time,session,stage,mode,counted,offices,evidence) VALUES (?1,?2,'check','2026-10-01T10:00:00+00:00','s','x','auto',1,'','')", [profile, identity]).unwrap();
         }
@@ -262,7 +262,7 @@ mod beta2_regressions {
         import(source.path(),target.path()).unwrap();
         let store=BudgetStore::open(&target.path().join("data"),&person).unwrap();let mut merged=store.load().unwrap();
         assert!(!merged.restricted(),"newer daily snapshot cannot revive an already recovered restriction");
-        assert!(merged.episode_offices.is_empty());assert_eq!(merged.episode_history.len(),1);
+        assert!(merged.summary(today,&policy,false).episode_offices.is_empty());assert_eq!(merged.episode_history.len(),1);
         assert_eq!(merged.summary(today,&policy,false).sent,1);drop(store);
         let store=BudgetStore::open(&source.path().join("data"),&person).unwrap();let mut updated=store.load().unwrap();
         updated.cod_oper(today,&policy);store.save(&updated).unwrap();drop(store);
@@ -270,7 +270,7 @@ mod beta2_regressions {
         let store=BudgetStore::open(&target.path().join("data"),&person).unwrap();let mut merged=store.load().unwrap();
         assert!(merged.restricted());assert_eq!(merged.summary(today,&policy,false).last_cod_oper,Some(today));
         assert_eq!(merged.summary(today,&policy,false).first_cod_oper,Some(today));
-        assert!(merged.episode_offices.is_empty(),"offices before local recovery belong to the closed episode");
+        assert!(merged.summary(today,&policy,false).episode_offices.is_empty(),"offices before local recovery belong to the closed episode");
     }
     #[test]
     fn recovery_from_an_older_daily_snapshot_closes_the_current_active_episode() {
@@ -286,7 +286,7 @@ mod beta2_regressions {
         }
         import(source.path(),target.path()).unwrap();
         let store=BudgetStore::open(&target.path().join("data"),&person).unwrap();let mut merged=store.load().unwrap();
-        assert!(!merged.restricted());assert!(merged.episode_offices.is_empty());
+        assert!(!merged.restricted());assert!(merged.summary(today,&policy,false).episode_offices.is_empty());
         assert_eq!(merged.episode_history.len(),1);assert_eq!(merged.summary(today,&policy,false).sent,1);
     }
     #[test]
@@ -390,7 +390,7 @@ mod beta2_regressions {
     fn db(root: &Path, rich: bool) -> Connection {
         fs::create_dir_all(root.join("data")).unwrap();
         let db = Connection::open(root.join("data/profile-statistics.sqlite3")).unwrap();
-        db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+        db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
         if rich { db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known'; ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]'; ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';").unwrap(); }
         db
     }

@@ -1,18 +1,42 @@
 //! Trusted desktop view models; no browser starts or native secrets read here.
+mod diagnostics;
+pub use diagnostics::crash_note;
+#[cfg(feature = "shell")]
+pub use diagnostics::developer;
+pub use diagnostics::diagnostic_capture;
+#[cfg(feature = "shell")]
+pub use diagnostics::learning_recorder;
+#[cfg(feature = "shell")]
+use diagnostics::search_diagnostics;
+pub use diagnostics::session_report;
+pub use diagnostics::session_timeline;
+pub use diagnostics::startup_report;
+
+mod notifications;
+#[cfg(feature = "shell")]
+pub use notifications::notification_actions;
+pub use notifications::notification_editor;
+pub use notifications::notification_pairing;
+pub use notifications::notification_worker;
+pub use notifications::sound;
+
+mod window;
+pub use window::presentation;
+pub use window::session_presentation;
+#[cfg(all(feature = "shell", not(target_os = "macos")))]
+use window::window_activation;
+pub use window::window_theme;
+
+mod runtime;
+use runtime::file_output;
+pub use runtime::instance_lock;
 pub mod achievement_exports;
 pub mod appointment;
 pub mod coalesce;
 pub mod history;
 pub mod journal_log;
-pub mod notification_worker;
-pub mod presentation;
-pub mod session_presentation;
-pub mod sound;
+mod log_segments;
 pub mod update_job;
-pub mod window_theme;
-pub mod diagnostic_capture;
-#[cfg(all(feature = "shell", not(target_os = "macos")))]
-mod window_activation;
 use ceh_core::profiles::ProfileCatalog;
 use ceh_store::profiles::{DesktopPreferences, read_profiles};
 use serde::Serialize;
@@ -58,12 +82,7 @@ static CATALOG: LazyLock<ProfileCatalog> = LazyLock::new(|| {
             .collect(),
     }
 });
-pub mod instance_lock;
 pub mod restart;
-pub mod session_report;
-pub mod session_timeline;
-pub mod crash_note;
-pub mod startup_report;
 /// Where the Python application kept its data folders on this system.
 pub fn legacy_support_dirs() -> Vec<std::path::PathBuf> {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -459,13 +478,6 @@ pub fn profile_editor(root: &Path, id: Option<&str>) -> Result<ProfileEditor, &'
     })
 }
 
-pub mod notification_editor;
-
-pub mod notification_pairing;
-
-#[cfg(feature = "shell")]
-pub mod notification_actions;
-
 /// Fixed preview-owned directory; never takes a caller-provided path or follows its symlink.
 pub fn diagnostics_directory(root: &Path) -> Result<std::path::PathBuf, &'static str> {
     // Where the search writes its session folders (`sessions/<id>/timeline.jsonl`, snapshots, screenshots).
@@ -679,10 +691,4 @@ pub fn preview_runtime_root(
 }
 
 #[cfg(feature = "shell")]
-pub mod learning_recorder;
-#[cfg(feature = "shell")]
-pub mod developer;
-#[cfg(feature = "shell")]
 pub mod search;
-#[cfg(feature = "shell")]
-mod search_diagnostics;

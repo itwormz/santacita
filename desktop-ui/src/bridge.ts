@@ -13,7 +13,7 @@ export async function bootstrap():Promise<{data:Bootstrap;native:boolean}>{
  return {native:false,data:{version,profiles:[],preferences:{dark:true,diagnostics:false,sound:true,language:'ru',automatic_updates:false,beta_updates:false},selected_profile:null,browser_connected:false}};
 }
 export interface ProfileDraft {id:string;label:string;enabled:boolean;procedure:string;province:string;office:string;document_type:string;document_number:string;full_name:string;nationality:string;phone:string;email:string;access_mode:string;clave_method:string;fill_mode:string;no_slots_mode:string;applicant_no_slots_mode:string;subprocedure:string|null;timezone:string;browser_session:string;browser?:string}
-export interface AppointmentProtection {confirm_new_round:boolean;daily_target:number;adaptive_target:boolean;distribute_attempts:boolean;retry_after_office:boolean}
+export type AppointmentProtection = import('./validation').Protection;
 export interface ProfileEditorData {draft:ProfileDraft;revision:string;timings:Timings;protection:AppointmentProtection;provinces:string[];nationalities:string[]}
 export async function loadEditor(id:string|null):Promise<ProfileEditorData>{if(!isTauri())throw new Error('native_required');return invoke('profile_editor',{id});}
 export async function saveProfile(id:string|null,draft:ProfileDraft,revision:string,timings:Timings|null=null,notifications:NotificationDraft|null=null,protection:AppointmentProtection|null=null):Promise<{id:string;revision:string}>{if(!isTauri())throw new Error('native_required');return invoke('save_profile',{id,draft,revision,timings,notifications,protection});}
@@ -73,7 +73,7 @@ export async function checkUpdates():Promise<UpdateStatus>{if(!isTauri())throw n
 export async function openPublicLink(target:'github'|'readme'|'issues'|'releases'|'firefox'|'chrome'|'brave'|'edge'|'chromium'|'sponsor'|'crypto',language:string):Promise<void>{if(!isTauri())throw new Error('native_required');await invoke('open_public_link',{target,language});}
 
 export interface SearchRow {id:number;time:number;stage:string|null;status:string;event:string;destination:string|null;offices:string[];selected_office:string;submitted:boolean;checked:boolean;applicant_continue:boolean;booking_details:{office?:string|null;offers?:{date?:string;time?:string}[]};deadline:number|null}
-export interface SearchSnapshot {profile:string|null;active:boolean;paused:boolean;manual:boolean;browser_pid:number|null;page:string|null;deadline:number|null;attention:boolean;error:string|null;warning:string|null;report_id:string|null;rows:SearchRow[];counters:{checks:number};appointment_budget:BudgetSummary|null;revision:number}
+export interface SearchSnapshot {worker_idle_ms?:number|null;profile:string|null;active:boolean;paused:boolean;manual:boolean;browser_pid:number|null;page:string|null;deadline:number|null;attention:boolean;error:string|null;warning:string|null;report_id:string|null;rows:SearchRow[];counters:{checks:number};appointment_budget:BudgetSummary|null;revision:number}
 export async function searchSnapshot():Promise<SearchSnapshot>{return invoke('search_snapshot');}
 export async function startSearch(id:string):Promise<void>{return invoke('search_start',{id});}
 export async function controlSearch(command:'pause'|'resume'|'stop'):Promise<void>{return invoke('search_control',{command});}

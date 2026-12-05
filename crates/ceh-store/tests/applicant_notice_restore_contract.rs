@@ -9,7 +9,7 @@ fn digest(value: &str) -> String {
 }
 fn database() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db
 }
 fn session(db: &Connection, name: &str, start: &str, end: Option<&str>) {
@@ -154,7 +154,7 @@ fn file_restore_needs_an_existing_migrated_database_and_never_creates_one() {
 
 fn database_at(path: &Path) -> Connection {
     let db = Connection::open(path).unwrap();
-    db.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
     db
 }
 

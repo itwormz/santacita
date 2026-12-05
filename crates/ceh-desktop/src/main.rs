@@ -4,6 +4,8 @@ use ceh_core::profiles::{ProfileDraft, ValidationReport, validate_desktop_profil
 use ceh_desktop::{Bootstrap, bootstrap, trusted_origin};
 use std::path::PathBuf;
 use tauri::{Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[path = "runtime/telegram_control.rs"]
+mod telegram_control;
 struct DesktopRuntime {
     search: ceh_desktop::search::SearchController,
     root: PathBuf,
@@ -502,12 +504,16 @@ async fn select_profile(
     .map_err(|_| "profile_selection_failed")
 }
 #[tauri::command]
-fn search_snapshot(
+async fn search_snapshot(
     window: WebviewWindow,
-    runtime: State<'_, DesktopRuntime>,
 ) -> Result<ceh_desktop::search::SearchSnapshot, &'static str> {
     authorize(&window)?;
-    runtime.search.snapshot()
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<DesktopRuntime>().search.snapshot()
+    })
+    .await
+    .map_err(|_| "search_unavailable")?
 }
 /// The preparation of a start (profile, secrets, notification channels) is not done on the thread that draws the
 /// window: a slow keychain or disk must not hold the button after the click.
@@ -559,13 +565,15 @@ fn installed_browsers(window: WebviewWindow) -> Result<serde_json::Value, &'stat
 }
 /// The profile's earlier work log (rows of its previous searches), oldest first.
 #[tauri::command]
-fn journal_history(
+async fn journal_history(
     window: WebviewWindow,
-    runtime: State<'_, DesktopRuntime>,
     id: String,
 ) -> Result<Vec<serde_json::Value>, &'static str> {
     authorize(&window)?;
-    Ok(ceh_desktop::journal_log::load_history(&runtime.root, &id, 250))
+    let root = window.state::<DesktopRuntime>().root.clone();
+    tauri::async_runtime::spawn_blocking(move || ceh_desktop::journal_log::load_history(&root, &id, 250))
+        .await
+        .map_err(|_| "search_unavailable")
 }
 #[tauri::command]
 fn appointment_budget(
@@ -687,7 +695,7 @@ fn reset_session_blocking(runtime: &DesktopRuntime, id: &str) -> Result<&'static
         if snapshot.manual {
             return Err("search_manual");
         }
-        runtime.search.restart()?;
+        runtime.search.restart_for_profile(id)?;
         return Ok("restarted");
     }
     // The profile may have been used with any of the browsers it could choose; reset each one's own copy.
@@ -1063,6 +1071,7 @@ fn main() {
                 &window,
                 ceh_desktop::presentation::IconStatus::Idle,
             );
+            telegram_control::start(window);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

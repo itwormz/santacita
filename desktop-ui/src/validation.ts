@@ -4,9 +4,10 @@ export function profileErrors(errors:string[],t:(key:string)=>string):string[]{
  return [...new Set(errors.map(error=>t(error==='Invalid profile timings'?'Проверить значения интервалов':error==='Invalid notification settings'?'Проверить настройки уведомлений':rules.find(([prefix])=>error.startsWith(`${prefix} `)||error.startsWith(`${prefix}:`))?.[1]??'Проверить данные профиля')))];
 }
 
-export interface Protection {confirm_new_round:boolean;daily_target:number;adaptive_target:boolean;distribute_attempts:boolean;retry_after_office:boolean}
+export type ApplicantAfterBanner = "restart" | "reload" | "fill";
+export interface Protection {applicant_after_banner?:ApplicantAfterBanner|null;applicant_banner_delay_seconds?:number;confirm_new_round:boolean;daily_target:number;adaptive_target:boolean;distribute_attempts:boolean;retry_after_office:boolean}
 /** Python `AppointmentProtection()` defaults. */
-export const defaultProtection:Protection={confirm_new_round:true,daily_target:5,adaptive_target:true,distribute_attempts:false,retry_after_office:true};
+export const defaultProtection:Protection={confirm_new_round:true,daily_target:10,adaptive_target:true,distribute_attempts:false,retry_after_office:true};
 const integerKeys=['daily_target'] as const;
 const flagKeys=['confirm_new_round','adaptive_target','distribute_attempts','retry_after_office'] as const;
 /** Keys with an invalid value: integers must be 1…2147483647, flags must be booleans. */
@@ -14,5 +15,9 @@ export function validateProtection(value:Record<string,unknown>):string[]{
  const bad:string[]=[];
  for(const key of integerKeys){const v=value[key];if(typeof v!=='number'||!Number.isInteger(v)||v<1||v>2147483647)bad.push(key);}
  for(const key of flagKeys)if(typeof value[key]!=='boolean')bad.push(key);
+ const mode=value.applicant_after_banner;
+ if(mode!=null&&mode!=='restart'&&mode!=='reload'&&mode!=='fill')bad.push('applicant_after_banner');
+ const delay=value.applicant_banner_delay_seconds;
+ if(delay!==undefined&&(typeof delay!=='number'||!Number.isInteger(delay)||delay<1||delay>3600))bad.push('applicant_banner_delay_seconds');
  return bad;
 }

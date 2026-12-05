@@ -34,6 +34,7 @@ pub enum NotificationError {
     TooLarge,
     Http(u16),
     ExistingWebhook,
+    Busy,
     SecretStorage,
     Expired,
 }
@@ -261,12 +262,34 @@ impl Cancellation {
         self.0.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
+pub type BookingHandler = std::sync::Arc<dyn Fn(BookingRequest) -> bool + Send + Sync>;
+
+pub enum BookingAction {
+    Select(ceh_core::booking::Offer),
+    ReadCaptcha { offer: ceh_core::booking::Offer, response: std::sync::mpsc::SyncSender<Option<String>> },
+    ReadConfirmation(std::sync::mpsc::SyncSender<Option<String>>),
+    ReadRecovery(std::sync::mpsc::SyncSender<Option<ceh_core::booking::BookingRecovery>>),
+    Restart,
+    FillCaptcha { offer: ceh_core::booking::Offer, image: String, code: zeroize::Zeroizing<String> },
+    Decline,
+}
+
+pub struct BookingRequest {
+    pub action: BookingAction,
+    pub document: String,
+    pub expires: std::time::Instant,
+    pub result: std::sync::mpsc::SyncSender<bool>,
+}
+
 pub struct DeliveryIntent {
     channel: &'static str,
     config: Value,
     event: Value,
     message: String,
     cancellation: Cancellation,
+    calendar: Option<Value>,
+    booking_document: Option<String>,
+    language: String,
 }
 impl DeliveryIntent {
     pub fn channel(&self) -> &'static str {
@@ -402,6 +425,10 @@ impl NotificationPlanner {
                 event: payload.clone(),
                 message,
                 cancellation: self.cancellation.clone(),
+                calendar: (channel == "telegram" && event == "booking")
+                    .then(|| state["booking_details"].clone()),
+                booking_document: state["document"].as_str().map(str::to_owned),
+                language: language.to_owned(),
             });
         }
         Ok(result)
@@ -599,9 +626,13 @@ pub struct Pairing {
     code: String,
     created: u64,
     offset: Option<i64>,
+    updates: Option<telegram_updates::Subscription>,
 }
 impl Pairing {
     pub fn new(username: &str, now: u64) -> Result<Self, NotificationError> {
+        Self::generate(username, now)
+    }
+    fn generate(username: &str, now: u64) -> Result<Self, NotificationError> {
         Self::with_code(
             username,
             &format!(
@@ -630,7 +661,49 @@ impl Pairing {
             code: code.into(),
             created: now,
             offset: None,
+            updates: None,
         })
+    }
+    pub fn begin(
+        telegram: &Telegram,
+        delivery: &HttpDelivery,
+        now: u64,
+    ) -> Result<Self, NotificationError> {
+        let info = telegram.call(delivery, "getWebhookInfo", json!({}), || true)?;
+        if !text(&info, "url", "").is_empty() {
+            return Err(NotificationError::ExistingWebhook);
+        }
+        let mut pairing = Self::generate(text(&telegram.check(delivery)?, "username", ""), now)?;
+        pairing.subscribe(telegram)?;
+        Ok(pairing)
+    }
+
+    pub fn poll(
+        &mut self,
+        telegram: &Telegram,
+        delivery: &HttpDelivery,
+        group: bool,
+        now: impl Fn() -> u64,
+    ) -> Result<Option<Value>, NotificationError> {
+        if self.expired(now()) {
+            return Err(NotificationError::Expired);
+        }
+        self.subscribe(telegram)?;
+        let updates = self.updates.as_ref().expect("subscribed pairing")
+            .updates(telegram, delivery, || !self.expired(now()))?;
+        Ok(self.match_updates(&Value::Array(updates), group, now()))
+    }
+
+    fn subscribe(&mut self, telegram: &Telegram) -> Result<(), NotificationError> {
+        if self.updates.is_none() {
+            let plain = format!("/start {}", self.code);
+            let addressed = format!("/start@{} {}", self.username, self.code);
+            self.updates = Some(telegram_updates::Subscription::new(telegram, move |update| {
+                let message = text(&update["message"], "text", "");
+                message == plain || message == addressed
+            })?);
+        }
+        Ok(())
     }
     pub fn link(&self, group: bool) -> String {
         format!(
@@ -733,7 +806,7 @@ pub fn make_event_with_metadata(
         _ => return Err(NotificationError::InvalidConfig),
     };
     Ok(
-        json!({"schema_version":1,"event_id":event_id,"event":kind,"timestamp":timestamp,"profile":profile,"province":province,"action_required":kind!="test","message":format!("{}\n\n{}: {profile}\n{}: {province}\n\n{}\n\nCita Extranjeria Helper",tr(title,language),tr("Профиль",language),tr("Провинция",language),tr(action,language))}),
+        json!({"schema_version":1,"event_id":event_id,"event":kind,"timestamp":timestamp,"profile":profile,"province":province,"action_required":kind!="test","message":format!("{}\n\n{}: {profile}\n{}: {province}\n\n{}\n\nSantaCita",tr(title,language),tr("Профиль",language),tr("Провинция",language),tr(action,language))}),
     )
 }
 /// The browser name shown in user-facing texts; anything unusual is ignored (the text keeps "Camoufox").
@@ -782,7 +855,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
             rows.push(tr("Ещё офисов: {count}", language).replace("{count}", &(names.len() - MAX_OFFICE_ROWS).to_string()));
         }
         return format!(
-            "🏢 {}\n\n{}: {}\n{}: {}\n\n{}:\n{}\n\n{}\n\nCita Extranjeria Helper",
+            "🏢 {}\n\n{}: {}\n{}: {}\n\n{}:\n{}\n\n{}\n\nSantaCita",
             tr("Требуется выбрать офис", language),
             tr("Профиль", language),
             text(event, "profile", ""),
@@ -790,7 +863,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
             text(event, "province", ""),
             tr("Доступные офисы", language),
             rows.join("\n"),
-            tr("Выбрать офис в Camoufox.", language)
+            tr("Ожидается выбор офиса.", language)
         );
     }
     if event["event"] != "booking" || !details.is_object() {
@@ -802,29 +875,38 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
     {
         rows.push(format!("📍 {office}"));
     }
-    for offer in details["offers"].as_array().into_iter().flatten().take(8) {
-        let normalized = ceh_core::booking::normalize_booking_details(&json!({"offers":[offer]}));
-        if let Some(offer) = normalized.offers.first()
-            && let Ok(day) = chrono::NaiveDate::parse_from_str(&offer.date, "%Y-%m-%d")
-        {
-            rows.push(format!("• {} — {}", day.format("%d.%m.%Y"), offer.time));
+    let days = calendar_choice::calendar_days(details);
+    let offers = details["offers"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if offers.len() > 8 || days.iter().any(|(_, times)| times.len() > 3) {
+        for (day, mut times) in days {
+            let Ok(day) = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d") else { continue };
+            if times.len() > 3 {
+                times = vec![times[0].clone(), times[(times.len() - 1) / 2].clone(), times[times.len() - 1].clone()];
+            }
+            rows.push(format!("• {} — {}", day.format("%d.%m.%Y"), times.join(" · ")));
+        }
+    } else {
+        for offer in offers {
+            let normalized = ceh_core::booking::normalize_booking_details(&json!({"offers":[offer]}));
+            if let Some(offer) = normalized.offers.first()
+                && let Ok(day) = chrono::NaiveDate::parse_from_str(&offer.date, "%Y-%m-%d")
+            {
+                rows.push(format!("• {} — {}", day.format("%d.%m.%Y"), offer.time));
+            }
         }
     }
     if rows.is_empty() {
         return text(event, "message", "").into();
     }
     format!(
-        "🗓 {}\n\n{}: {}\n{}: {}\n\n{}\n\n{}\n\nCita Extranjeria Helper",
+        "🗓 {}\n\n{}: {}\n{}: {}\n\n{}\n\n{}\n\nSantaCita",
         tr("Открыт выбор ситы", language),
         tr("Профиль", language),
         text(event, "profile", ""),
         tr("Провинция", language),
         text(event, "province", ""),
         rows.join("\n"),
-        tr(
-            "Выбрать дату и время, заполнить CAPTCHA и подтвердить запись в Camoufox.",
-            language
-        )
+        tr("Запись оформляется вручную.", language)
     )
 }
 /// A short name from the app (a reason code, a page name): lower-case letters, digits and underscores only.
@@ -864,6 +946,7 @@ fn page_title(name: &str) -> Option<&'static str> {
 /// Why a search stopped, in words (the app's own stop codes); `Camoufox` stands for the browser's name.
 fn reason_phrase(code: &str) -> Option<&'static str> {
     Some(match code {
+        "search_browser_lost" => "браузер или вкладка недоступны",
         "browser_action_failed" => "действие не подтверждено, окно Camoufox оставлено открытым",
         "browser_observation_failed" => "не удалось прочитать страницу, окно Camoufox оставлено открытым",
         "browser_connection_lost" => "связь с Camoufox потеряна, открытое окно сохранено",
@@ -1008,9 +1091,18 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
         }
         blocks.push(tr("Что сделать: откройте SantaCita и нажмите «Запустить».", language));
     }
-    blocks.push("Cita Extranjeria Helper".to_owned());
+    blocks.push("SantaCita".to_owned());
     Some(blocks.join("\n\n"))
 }
+pub mod office_choice;
+mod telegram_updates;
+mod calendar_choice;
+pub mod clave_prompt;
+mod outbox;
+mod captcha_prompt;
+pub mod bot_control;
+
+#[derive(Clone)]
 pub struct Telegram {
     token: zeroize::Zeroizing<String>,
     api_base: String,
@@ -1034,6 +1126,9 @@ impl Telegram {
             "getUpdates",
             "getChat",
             "sendMessage",
+            "answerCallbackQuery",
+            "editMessageReplyMarkup",
+            "editMessageText",
         ]
         .contains(&method)
         {
@@ -1064,6 +1159,43 @@ impl Telegram {
             .cloned()
             .ok_or(NotificationError::InvalidResponse)
     }
+    /// `sendPhoto` with a PNG and the given text fields (caption, reply_markup, …); returns the sent message.
+    fn send_photo(
+        &self,
+        delivery: &HttpDelivery,
+        fields: &[(&str, String)],
+        png: &[u8],
+        current: impl Fn() -> bool,
+    ) -> Result<Value, NotificationError> {
+        if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(NotificationError::InvalidResponse);
+        }
+        let boundary = uuid::Uuid::new_v4().simple().to_string();
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
+        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"image.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes());
+        body.extend_from_slice(png);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let request = NotificationRequest {
+            url: format!("{}/bot{}/sendPhoto", self.api_base, *self.token),
+            method: "POST",
+            headers: vec![("Content-Type".into(), format!("multipart/form-data; boundary={boundary}"))],
+            body: Some(body),
+        };
+        let result: Value = serde_json::from_slice(delivery.send(&request, 1, current)?.body())
+            .map_err(|_| NotificationError::InvalidResponse)?;
+        if result["ok"] != true {
+            return Err(NotificationError::InvalidResponse);
+        }
+        result.get("result").cloned().ok_or(NotificationError::InvalidResponse)
+    }
+    fn bot_id(&self) -> Result<u64, NotificationError> {
+        self.token.split_once(':').and_then(|(id, _)| id.parse().ok())
+            .ok_or(NotificationError::InvalidConfig)
+    }
+
     pub fn check(&self, delivery: &HttpDelivery) -> Result<Value, NotificationError> {
         let response = self.call(delivery, "getMe", json!({}), || true)?;
         static USER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_]{5,}$").unwrap());
@@ -1071,34 +1203,6 @@ impl Telegram {
             return Err(NotificationError::InvalidResponse);
         }
         Ok(response)
-    }
-    pub fn begin_pairing(
-        &self,
-        delivery: &HttpDelivery,
-        now: u64,
-    ) -> Result<Pairing, NotificationError> {
-        let info = self.call(delivery, "getWebhookInfo", json!({}), || true)?;
-        if !text(&info, "url", "").is_empty() {
-            return Err(NotificationError::ExistingWebhook);
-        }
-        Pairing::new(text(&self.check(delivery)?, "username", ""), now)
-    }
-    pub fn poll(
-        &self,
-        delivery: &HttpDelivery,
-        pair: &mut Pairing,
-        group: bool,
-        now: impl Fn() -> u64,
-    ) -> Result<Option<Value>, NotificationError> {
-        if pair.expired(now()) {
-            return Err(NotificationError::Expired);
-        }
-        let mut data = json!({"timeout":0,"limit":100});
-        if let Some(offset) = pair.offset() {
-            data["offset"] = json!(offset);
-        }
-        let updates = self.call(delivery, "getUpdates", data, || true)?;
-        Ok(pair.match_updates(&updates, group, now()))
     }
     pub fn chat(&self, delivery: &HttpDelivery, chat_id: &str) -> Result<Value, NotificationError> {
         static ID: LazyLock<Regex> =
@@ -1152,7 +1256,7 @@ pub fn deliver_intent<B: crate::secrets::Backend>(
     if !intent.cancellation.current() {
         return Err(NotificationError::Stale);
     }
-    deliver_with(intent, &secret, http)
+    deliver_with(intent, &secret, http, None)
 }
 /// Secrets read before the search started (Python 0.3.3): sending never touches the native vault.
 pub struct PreparedNotifications {
@@ -1209,6 +1313,15 @@ pub fn deliver_intent_prepared(
     prepared: &PreparedNotifications,
     http: &HttpDelivery,
 ) -> Result<DeliveryOutcome, NotificationError> {
+    deliver_intent_with_booking_handler(intent, prepared, http, None)
+}
+
+pub fn deliver_intent_with_booking_handler(
+    intent: &DeliveryIntent,
+    prepared: &PreparedNotifications,
+    http: &HttpDelivery,
+    booking: Option<BookingHandler>,
+) -> Result<DeliveryOutcome, NotificationError> {
     if !intent.cancellation.current() {
         return Err(NotificationError::Stale);
     }
@@ -1216,15 +1329,23 @@ pub fn deliver_intent_prepared(
         .secrets
         .get(text(&intent.config, "secret_ref", ""))
         .ok_or(NotificationError::SecretStorage)?;
-    deliver_with(intent, secret, http)
+    deliver_with(intent, secret, http, booking)
 }
 fn deliver_with(
     intent: &DeliveryIntent,
     secret: &crate::secrets::SecretData,
     http: &HttpDelivery,
+    booking: Option<BookingHandler>,
 ) -> Result<DeliveryOutcome, NotificationError> {
     if intent.channel == "telegram" {
         let client = Telegram::new(text(secret.value(), "token", ""))?;
+        let calendar = intent.calendar.as_ref()
+            .and_then(|details| calendar_choice::Calendar::from_details(details, &intent.language));
+        let interactive = calendar.as_ref().and_then(|calendar| calendar.subscribe(&client).ok());
+        let calendar_message = calendar.as_ref().map_or_else(String::new, |calendar| {
+            calendar.summary(text(&intent.event, "profile", ""))
+        });
+        let mut messages = std::collections::BTreeMap::new();
         let mut accepted = 0;
         let mut failures = 0;
         for recipient in intent.config["recipients"].as_array().into_iter().flatten() {
@@ -1232,14 +1353,34 @@ fn deliver_with(
                 return Err(NotificationError::Stale);
             }
             let id = text(recipient, "id", "");
-            if client
-                .send(http, id, &intent.message, || intent.cancellation.current())
-                .is_ok()
-            {
+            let current = || intent.cancellation.current();
+            let private = (recipient["type"] == "private").then(|| id.parse::<i64>().ok()).flatten().filter(|chat| *chat > 0);
+            let delivered = if let (Some(chat), Some(calendar), Some(_)) = (private, &calendar, &interactive) {
+                client.call(http, "sendMessage", json!({
+                    "chat_id":chat, "text":calendar_message, "reply_markup":calendar.keyboard()
+                }), current).map(|sent| {
+                    if let Some(message) = sent["message_id"].as_i64() {
+                        messages.insert(chat, (message, telegram_updates::button_deadline()));
+                    }
+                }).is_ok()
+            } else {
+                client.send(http, id, &intent.message, current).is_ok()
+            };
+            if delivered {
                 accepted += 1;
             } else {
                 failures += 1;
             }
+        }
+        if let (Some(calendar), Some(subscription)) = (calendar, interactive)
+            && !messages.is_empty()
+        {
+            let http = http.clone();
+            let cancellation = intent.cancellation();
+            let booking = booking.zip(intent.booking_document.clone());
+            let _ = std::thread::Builder::new().name("ceh-telegram-calendar".into()).spawn(move || {
+                calendar.listen(client, http, calendar_message, messages, cancellation, subscription, booking);
+            });
         }
         if !intent.cancellation.current() {
             return Err(NotificationError::Stale);
@@ -1253,12 +1394,29 @@ fn deliver_with(
         })
     } else {
         let request = webhook_request(secret.value(), &intent.event)?;
-        let response = http.send(&request, 3, || intent.cancellation.current())?;
+        let attempts = if intent.event["event"] == "error" { 1 } else { 3 };
+        let response = http.send(&request, attempts, || intent.cancellation.current())?;
         Ok(DeliveryOutcome::Webhook {
             status: response.status,
             elapsed_ms: response.elapsed_ms,
         })
     }
+}
+
+/// Sends the oldest saved notification of `http`'s outbox that is still due (one per call). A function, not a
+/// method of the transport: delivering a notice reaches the Telegram calendar, which itself sends through `HttpDelivery`.
+pub fn deliver_pending(http: &HttpDelivery, prepared: &PreparedNotifications) -> Result<(), NotificationError> {
+    let Some((id, due)) = http.next_due()? else { return Ok(()) };
+    let result = match due {
+        outbox::Due::Stop(intent) => deliver_intent_prepared(&intent, prepared, http),
+        outbox::Due::Confirmation { bot, secret, chat, message } => prepared.secrets.get(&secret)
+            .and_then(|value| Telegram::new(text(value.value(), "token", "")).ok())
+            .filter(|client| client.bot_id() == Ok(bot))
+            .ok_or(NotificationError::SecretStorage)
+            .and_then(|client| client.call(http, "sendMessage", json!({"chat_id":chat,"text":message,"protect_content":true}), || true)
+                .map(|_| DeliveryOutcome::TelegramAccepted)),
+    };
+    http.settle_due(id, result)
 }
 
 pub struct DeliveryReceipt {
@@ -1276,8 +1434,10 @@ impl Drop for DeliveryReceipt {
         self.body.zeroize();
     }
 }
+#[derive(Clone)]
 pub struct HttpDelivery {
     client: reqwest::blocking::Client,
+    outbox: Option<outbox::Outbox>,
 }
 pub fn retry_seconds(value: Option<&str>, attempt: u32, now: SystemTime) -> f64 {
     let value = value
@@ -1298,6 +1458,21 @@ impl HttpDelivery {
     pub fn new() -> Result<Self, NotificationError> {
         Self::configured(true)
     }
+    pub fn with_outbox(mut self, root: &std::path::Path, profile: &str, config: &Value) -> Result<Self, NotificationError> {
+        self.outbox = Some(outbox::Outbox::open(root, profile, config)?);
+        Ok(self)
+    }
+    /// The oldest saved notification that is still due, with its outbox id.
+    fn next_due(&self) -> Result<Option<(i64, outbox::Due)>, NotificationError> {
+        self.outbox.as_ref().map_or(Ok(None), outbox::Outbox::next)
+    }
+    /// Record how the delivery of a saved notification ended.
+    fn settle_due(&self, id: i64, result: Result<DeliveryOutcome, NotificationError>) -> Result<(), NotificationError> {
+        self.outbox.as_ref().map_or(Ok(()), |outbox| outbox.settle(id, result))
+    }
+    pub fn persist_terminal(&self, intent: &DeliveryIntent) -> Result<bool, NotificationError> {
+        self.outbox.as_ref().map_or(Ok(false), |outbox| outbox.stop(intent))
+    }
     fn configured(https_only: bool) -> Result<Self, NotificationError> {
         let client = reqwest::blocking::Client::builder()
             .https_only(https_only)
@@ -1306,7 +1481,7 @@ impl HttpDelivery {
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|_| NotificationError::Network)?;
-        Ok(Self { client })
+        Ok(Self { client, outbox: None })
     }
     pub fn send(
         &self,
@@ -1505,8 +1680,7 @@ mod http_tests {
         let mut telegram = Telegram::new("123456:FICTITIOUS").unwrap();
         telegram.api_base = url;
         assert_eq!(
-            telegram
-                .begin_pairing(&HttpDelivery::configured(false).unwrap(), 0)
+            Pairing::begin(&telegram, &HttpDelivery::configured(false).unwrap(), 0)
                 .err(),
             Some(NotificationError::ExistingWebhook)
         );

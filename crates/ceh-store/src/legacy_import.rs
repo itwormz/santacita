@@ -235,8 +235,8 @@ fn merge_episodes(db: &rusqlite::Connection) -> rusqlite::Result<()> {
 fn later_episode_time(current:Option<&str>,incoming:Option<&str>)->rusqlite::Result<Option<String>> {
     let chosen=match (current,incoming) {
         (Some(old),Some(new)) if old!=new=>{
-            let old_time=crate::migrate::parse_time(old).map_err(|_|rusqlite::Error::InvalidQuery)?;
-            let new_time=crate::migrate::parse_time(new).map_err(|_|rusqlite::Error::InvalidQuery)?;
+            let old_time=crate::statistics_format::parse_time(old).map_err(|_|rusqlite::Error::InvalidQuery)?;
+            let new_time=crate::statistics_format::parse_time(new).map_err(|_|rusqlite::Error::InvalidQuery)?;
             if new_time>old_time {Some(new)}else{Some(old)}
         }
         (Some(old),_)=>Some(old),

@@ -5,7 +5,8 @@ use ceh_services::notifications::{
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../../contracts/fixtures/notifications-0.3.6.json")).unwrap()
+    serde_json::from_str(&include_str!("../../../contracts/fixtures/notifications-0.3.6.json")
+        .replace("Cita Extranjeria Helper", "SantaCita")).unwrap()
 }
 
 fn expected(value: &Value) -> Option<&str> {
@@ -36,14 +37,29 @@ fn routers_match_python() {
 }
 
 #[test]
-fn telegram_messages_match_python() {
+fn telegram_messages_match_python_except_updated_office_and_booking_copy() {
     for case in fixture()["telegram"].as_array().unwrap() {
         let language = case["language"].as_str().unwrap();
         let event = make_event_with_metadata(case["event"].as_str().unwrap(), "Demo", "Madrid", language, "id", "ts").unwrap();
         assert_eq!(event["message"], case["plain"], "{} plain message ({language})", case["name"]);
         let details = if case["details"].is_null() { json!(null) } else { case["details"].clone() };
         let text = telegram_message(&event, language, &details, &case["offices"]);
-        assert_eq!(text, case["expect"].as_str().unwrap(), "{} ({language})", case["name"]);
+        let expected = case["expect"].as_str().unwrap();
+        let expected = if expected == case["plain"].as_str().unwrap() {
+            expected.to_owned()
+        } else {
+            // SantaCita uses a status line in the detailed Telegram summaries.
+            match language {
+                "ru" => expected.replace("Выбрать офис в Camoufox.", "Ожидается выбор офиса.")
+                    .replace("Выбрать дату и время, заполнить CAPTCHA и подтвердить запись в Camoufox.", "Запись оформляется вручную."),
+                "en" => expected.replace("Choose an office in Camoufox.", "Waiting for office selection.")
+                    .replace("Choose the date and time, complete the CAPTCHA and confirm the appointment in Camoufox.", "Booking is completed manually."),
+                "es" => expected.replace("Elegir una oficina en Camoufox.", "Pendiente de elegir oficina.")
+                    .replace("Elegir fecha y hora, completar el CAPTCHA y confirmar la cita en Camoufox.", "La cita se formaliza manualmente."),
+                _ => expected.to_owned(),
+            }
+        };
+        assert_eq!(text, expected, "{} ({language})", case["name"]);
     }
 }
 

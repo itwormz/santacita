@@ -20,21 +20,21 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let mut cursor = 0;
     seed_observer(client, &mut observer, &mut cursor)?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "office observation failed")?;
-    let offices = read_offices(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+    let offices = read_offices(client.bidi()?, &page)
         .map_err(|e| format!("public offices failed: {e:?}"))?;
     if offices.offices != ["Office A, Calle Uno, 1", "Office B, Calle Dos, 2"]
         || offices.selected.as_deref() != Some("Office B, Calle Dos, 2")
     {
         return Err("public office labels mismatch".into());
     }
-    fixture.routes=vec![("GET",PATH,"<body style='min-height:2000px'><label for='offer'>Día: 02/11/2026 Hora: 09:30</label><input type='radio' name='rdbCita' id='offer' value='PRIVATE-SLOT-ID'><label for='hidden' style='display:none'>Día: 03/11/2026 Hora: 10:30</label><input type='radio' name='rdbCita' id='hidden' style='display:none'><fieldset disabled><label for='disabled'>Día: 04/11/2026 Hora: 11:30</label><input type='radio' name='rdbCita' id='disabled'></fieldset><select name='horaFiltro'><option>12:00</option></select><input id='captcha' value='PRIVATE-CAPTCHA'><input id='manual' value='PRIVATE-MANUAL'><input type='hidden' value='PRIVATE-TOKEN'><p>Confirmation PRIVATE-CONFIRMATION</p></body>".into())];
+    fixture.serve(vec![("GET",PATH,"<body style='min-height:2000px'><label for='offer'>Día: 02/11/2026 Hora: 09:30</label><input type='radio' name='rdbCita' id='offer' value='PRIVATE-SLOT-ID'><label for='hidden' style='display:none'>Día: 03/11/2026 Hora: 10:30</label><input type='radio' name='rdbCita' id='hidden' style='display:none'><fieldset disabled><label for='disabled'>Día: 04/11/2026 Hora: 11:30</label><input type='radio' name='rdbCita' id='disabled'></fieldset><select name='horaFiltro'><option>12:00</option></select><input id='captcha' value='PRIVATE-CAPTCHA'><input id='manual' value='PRIVATE-MANUAL'><input type='hidden' value='PRIVATE-TOKEN'><p>Confirmation PRIVATE-CONFIRMATION</p></body>".into())]);
     fixture.navigate(client, context, PATH)?;
     seed_observer(client, &mut observer, &mut cursor)?;
     client.call("script.evaluate",json!({"expression":"document.getElementById('manual').focus({preventScroll:true});window.scrollTo(0,400);true","target":{"context":context},"awaitPromise":false}))?;
     let page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "booking observation failed")?;
     let mut core = FlowEngine::new(SessionId::new("public-details")?, SearchOptions::default());
     if core
@@ -45,7 +45,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("booking not handed off first".into());
     }
     let details = read_booking(
-        client.bidi.as_mut().ok_or("missing BiDi")?,
+        client.bidi()?,
         &page,
         offices.selected.as_deref(),
     )
@@ -64,17 +64,17 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         return Err("public detail read submitted a form".into());
     }
     // Calendar table (Python 0.3.4+): only free LIBRE cells with a visible date column and a valid time are offers.
-    fixture.routes=vec![("GET",PATH,"<table id=\"VistaMapa_Datatable\"><thead><tr><td></td><th class=\"colFecha0\">12/01/2027</th><th class=\"colFecha1\">13/01/2027</th><th class=\"colFecha2\" hidden>14/01/2027</th></tr></thead><tbody><tr><th role=\"button\">09:14</th><td class=\"colFecha0\"><span>OCUPADO</span></td><td class=\"colFecha1\"><a role=\"button\" onclick=\"document.documentElement.dataset.clicks='1'\" data-id=\"PRIVATE-ID\">LIBRE</a></td><td class=\"colFecha2\"><a role=\"button\">LIBRE</a></td></tr><tr><th>10:00</th><td class=\"colFecha0\"><a role=\"button\">LIBRE</a></td><td class=\"colFecha1\"><a role=\"button\" aria-disabled=\"true\">LIBRE</a></td></tr><tr hidden><th>10:30</th><td class=\"colFecha0\"><a role=\"button\">LIBRE</a></td></tr><tr><th>11:00</th><td class=\"colFecha0\" aria-hidden=\"true\"><a role=\"button\">LIBRE</a></td><td class=\"colFecha1\"><a role=\"button\" disabled>LIBRE</a></td></tr><tr><th>11:30</th><td class=\"colFecha0\"><a role=\"button\">OCUPADO</a></td><td class=\"unknown\"><a role=\"button\">LIBRE</a></td></tr><tr><th>bad time</th><td class=\"colFecha0\"><a role=\"button\">LIBRE</a></td></tr></tbody></table><select id=\"txtHora\" name=\"txtHora\"><option>08:00</option></select><input id=\"captcha\" value=\"PRIVATE-CAPTCHA\"><input type=\"hidden\" value=\"PRIVATE-TOKEN\"><div style=\"height:2000px\"></div>".to_string())];
+    fixture.serve(vec![("GET",PATH,"<table id=\"VistaMapa_Datatable\"><thead><tr><td></td><th class=\"colFecha0\">12/01/2027</th><th class=\"colFecha1\">13/01/2027</th><th class=\"colFecha2\" hidden>14/01/2027</th></tr></thead><tbody><tr><th role=\"button\">09:14</th><td class=\"colFecha0\"><span>OCUPADO</span></td><td class=\"colFecha1\"><a role=\"button\" onclick=\"document.documentElement.dataset.clicks='1'\" data-id=\"PRIVATE-ID\">LIBRE</a></td><td class=\"colFecha2\"><a role=\"button\">LIBRE</a></td></tr><tr><th>10:00</th><td class=\"colFecha0\"><a role=\"button\">LIBRE</a></td><td class=\"colFecha1\"><a role=\"button\" aria-disabled=\"true\">LIBRE</a></td></tr><tr hidden><th>10:30</th><td class=\"colFecha0\"><a role=\"button\">LIBRE</a></td></tr><tr><th>11:00</th><td class=\"colFecha0\" aria-hidden=\"true\"><a role=\"button\">LIBRE</a></td><td class=\"colFecha1\"><a role=\"button\" disabled>LIBRE</a></td></tr><tr><th>11:30</th><td class=\"colFecha0\"><a role=\"button\">OCUPADO</a></td><td class=\"unknown\"><a role=\"button\">LIBRE</a></td></tr><tr><th>bad time</th><td class=\"colFecha0\"><a role=\"button\">LIBRE</a></td></tr></tbody></table><select id=\"txtHora\" name=\"txtHora\"><option>08:00</option></select><input id=\"captcha\" value=\"PRIVATE-CAPTCHA\"><input type=\"hidden\" value=\"PRIVATE-TOKEN\"><div style=\"height:2000px\"></div>".to_string())]);
     fixture.navigate(client, context, PATH)?;
     seed_observer(client, &mut observer, &mut cursor)?;
     client.call("script.evaluate",json!({"expression":"document.documentElement.dataset.clicks='0';document.addEventListener('click',()=>document.documentElement.dataset.clicks='1',true);document.getElementById('captcha').focus({preventScroll:true});window.scrollTo(0,120);true","target":{"context":context},"awaitPromise":false}))?;
     let mut page = observer
-        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+        .observe(client.bidi()?, "manual")
         .map_err(|_| "table observation failed")?;
     // Page-kind recognition is unchanged from Python (shared selectors); this fixture's markup is synthetic,
     // so only the passive offer read is under test here.
     page.observation.kind = PageKind::Booking;
-    let table = read_booking(client.bidi.as_mut().ok_or("missing BiDi")?, &page, None)
+    let table = read_booking(client.bidi()?, &page, None)
         .map_err(|e| format!("public table read failed: {e:?}"))?;
     if serde_json::to_value(&table)? != json!({"offers":[{"date":"2027-01-13","time":"09:14"},{"date":"2027-01-12","time":"10:00"}]}) {
         return Err(format!("table offers mismatch: {}", serde_json::to_value(&table)?).into());

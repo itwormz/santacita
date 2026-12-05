@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## 0.4.12
+
+### New
+
+- Book an appointment from Telegram. When the search finds free times, a linked private chat shows them as buttons: up to nine times per date, plus how many more there are; tap the date to see all its times. After you pick a time, SantaCita sends the CAPTCHA picture. Reply with its code, and SantaCita fills in the booking page, ticks the required boxes, presses “Confirmar” and sends you the appointment number (“Nº de Justificante de cita”) from the confirmation page. Clicks, scrolling and typing on these pages move like a person's. The page stays open in the browser, so you can check and save it yourself.
+- If the CAPTCHA code was wrong, SantaCita answers the site's notice, picks the same time again if it is still offered and sends the new CAPTCHA. If that time is gone, it sends the times that are left.
+- Decline the appointment with the button under the CAPTCHA picture. After an expired or unavailable booking page, a button restarts the search.
+- Choose an office from Telegram when several are available. SantaCita accepts the first valid reply from a linked private chat and updates the message with the chosen office.
+- Use `/menu` in a linked private Telegram chat to check a profile’s status and start, pause, resume, stop or restart its search. You can also receive a menu button when the search starts. Menu buttons expire after five minutes.
+- The Telegram chat starts with the SantaCita picture and a short list of what the bot sends and when.
+- Open Cl@ve Móvil from the sign-in button in a linked private Telegram chat. If the app opens without the sign-in request, tap the button again.
+- Choose how the search continues when the “No appointments” notice clears on the applicant form. Refreshing the form uses a five-second delay by default. Choose separately what to do when a submitted request returns no appointments.
+- Set the scroll speed in the profile timings (“Scrolling”). Scrolling is about three times faster by default.
+- With diagnostics on, each saved moment includes the whole page, with what its fields hold, and a screenshot; booking pages are included. Passwords are never saved. Pages are only read when the app acts, so typing on the page is never held up.
+
+### Fixes
+
+- Chrome, Brave and Edge click much faster: a click no longer waits for the browser to answer each cursor move, which took 4–6 seconds on busy pages.
+- “Aceptar” on the applicant form is clicked after a scroll even if a clock on the page ticked or the page header changed.
+- A form click that the browser refused before making it is tried again at once, instead of the search waiting on the page.
+- “Repeat the request” works in every browser: after a confirmed “No appointments” answer the app resends the same request, as F5 does. Each repeat uses an attempt.
+- Large calendars can contribute up to 256 visible free times to Telegram alerts. Previously, the browser collected at most 32 labels and the parser kept at most eight times.
+- The default base budget is now 10 appointment checks per day. Existing profile budgets stay as saved.
+- Work history: the Work tab stays responsive with long journals and shows the latest 250 entries. Nothing is lost: older entries are kept in compressed segments, and the last-session export includes the full journal and the diagnostic segments of long runs.
+- Work history: grouped “No appointments” rows are labelled as journal entries, and the Today and All totals count only real appointment checks.
+- The Work tab shows why a search stopped when its browser or tab disappears. It also distinguishes a lost connection to the app from a background search that has stopped responding.
+- After browser events are missed during pause or manual control, the app explains why the search cannot safely resume.
+- Notifications about a stopped search are saved before delivery. Pending messages survive an app restart, and an uncertain delivery is recorded without sending a duplicate.
+- Chromium browsers keep JavaScript confirmation dialogs open during manual control or pause.
+
+### Refactoring
+
+- Split browser integration into modules for installed browsers and their profiles, page observation, browser actions, and the BiDi and CDP transports.
+- Grouped search flow, attempt budgets and activity tracking in the core. Split desktop search, notifications, diagnostics and window handling into separate modules, and reorganized profile and statistics storage.
+- Separated storing saved notifications from sending them: the outbox keeps and hands out pending messages, and delivery sends them outside the HTTP transport.
+
 ## 0.4.11
 
 ### New

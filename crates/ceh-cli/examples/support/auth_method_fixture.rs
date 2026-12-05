@@ -33,7 +33,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             AuthenticationChoice::Movil,
             AuthenticationChoice::Permanente,
         ] {
-            fixture.routes = vec![
+            fixture.serve(vec![
                 ("GET", provider, choices()),
                 (
                     "POST",
@@ -51,15 +51,15 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                     LOGIN,
                     "<body><input id='nie'><input type='password' id='pin'></body>".into(),
                 ),
-            ];
+            ]);
             fixture.navigate(client, context, provider)?;
             let mut observer = PageObserver::new(context).map_err(|_| "method observer invalid")?;
             let mut cursor = 0;
             seed_observer(client, &mut observer, &mut cursor)?;
             let page = observer
-                .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+                .observe(client.bidi()?, "manual")
                 .map_err(|_| "method observation failed")?;
-            let metadata = read_auth_facts(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+            let metadata = read_auth_facts(client.bidi()?, &page)
                 .map_err(|_| "method facts failed")?;
             let session = SessionId::new(format!("method-fixture-{cases}"))?;
             let gate = DispatchGate::new(session.clone());
@@ -101,7 +101,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             };
             let mut publication_count = 0;
             let sent = select_method(
-                client.bidi.as_mut().ok_or("missing BiDi")?,
+                client.bidi()?,
                 &mut observer,
                 &gate,
                 guard,
@@ -128,7 +128,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             fixture.wait_load(client, context, target)?;
             seed_observer(client, &mut observer, &mut cursor)?;
             let page = observer
-                .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+                .observe(client.bidi()?, "manual")
                 .map_err(|_| "method result read failed")?;
             if choice == AuthenticationChoice::Certificate {
                 if page.observation.kind != PageKind::Applicant {
@@ -143,7 +143,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                     return Err("fast certificate return raised alarm".into());
                 }
             } else {
-                let metadata = read_auth_facts(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+                let metadata = read_auth_facts(client.bidi()?, &page)
                     .map_err(|_| "interactive facts failed")?;
                 let mut f = facts;
                 f.clave_method_available = false;
@@ -160,9 +160,9 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                 if choice == AuthenticationChoice::Permanente {
                     client.call("script.evaluate",json!({"expression":"document.getElementById('nie').value='SYNTHETIC-STARTED';true","target":{"context":context},"awaitPromise":false}))?;
                     let page = observer
-                        .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+                        .observe(client.bidi()?, "manual")
                         .map_err(|_| "input acknowledgement read failed")?;
-                    let m = read_auth_facts(client.bidi.as_mut().ok_or("missing BiDi")?, &page)
+                    let m = read_auth_facts(client.bidi()?, &page)
                         .map_err(|_| "input acknowledgement facts failed")?;
                     f.clave_input_started = m.input_started;
                     if !core
@@ -181,13 +181,13 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     // Even a valid-looking button on another origin must not receive a click.
     {
         let (url, body, expected) = (FOREIGN, choices(), BrowserError::Unsupported);
-        fixture.routes = vec![("GET", url, body)];
+        fixture.serve(vec![("GET", url, body)]);
         fixture.navigate(client, context, url)?;
         let mut observer = PageObserver::new(context).map_err(|_| "foreign observer invalid")?;
         let mut cursor = 0;
         seed_observer(client, &mut observer, &mut cursor)?;
         let page = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe(client.bidi()?, "manual")
             .map_err(|_| "foreign page read failed")?;
         let session = SessionId::new("foreign-method")?;
         let gate = DispatchGate::new(session.clone());
@@ -198,7 +198,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
             expected_page: PageKind::AuthWait,
         };
         let result = select_method(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             &guard,
@@ -216,13 +216,13 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         } else {
             format!("{}<button>Certificado electrónico</button>", choices())
         };
-        fixture.routes = vec![("GET", PROVIDER, body)];
+        fixture.serve(vec![("GET", PROVIDER, body)]);
         fixture.navigate(client, context, PROVIDER)?;
         let mut observer = PageObserver::new(context).map_err(|_| "refusal observer invalid")?;
         let mut cursor = 0;
         seed_observer(client, &mut observer, &mut cursor)?;
         let page = observer
-            .observe(client.bidi.as_mut().ok_or("missing BiDi")?, "manual")
+            .observe(client.bidi()?, "manual")
             .map_err(|_| "refusal observation failed")?;
         let session = SessionId::new("refused-method")?;
         let gate = DispatchGate::new(session.clone());
@@ -238,7 +238,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
                 .map_err(|_| "pause refused")?;
         }
         let result = select_method(
-            client.bidi.as_mut().ok_or("missing BiDi")?,
+            client.bidi()?,
             &mut observer,
             &gate,
             &guard,

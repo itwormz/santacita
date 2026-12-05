@@ -9,6 +9,8 @@ struct Values {
     bootstrap_seconds: [f64; 2],
     typing_ms: [f64; 2],
     contact_typing_ms: [f64; 2],
+    /// The pause between two notches of the mouse wheel when a page is scrolled to a field or button.
+    scroll_ms: [f64; 2],
     reload_seconds: [f64; 2],
     navigation_seconds: f64,
     clave_error_seconds: f64,
@@ -91,6 +93,12 @@ const FIELDS: &[Spec] = &[
         key: "contact_typing_ms",
         lower: 0.0,
         upper: 1000.0,
+        sequence: false,
+    },
+    Spec {
+        key: "scroll_ms",
+        lower: 0.0,
+        upper: 500.0,
         sequence: false,
     },
     Spec {
@@ -185,7 +193,7 @@ const FIELDS: &[Spec] = &[
     },
 ];
 fn defaults_json() -> Value {
-    serde_json::json!({"action_delay_seconds": [0.3, 0.8], "bootstrap_seconds": [5, 8], "typing_ms": [70, 140], "contact_typing_ms": [35, 70], "reload_seconds": [30, 60], "navigation_seconds": 45, "clave_error_seconds": 180, "rate_limit_seconds": 180, "unreachable_seconds": 300, "no_slots_restart_seconds": 180, "alert_seconds": 3, "recovery_jitter_seconds": [0, 0], "expired_seconds": [0, 30, 60, 120, 300], "server_button_seconds": [0, 30, 60, 120, 300], "server_retry_seconds": [30, 60, 120, 300], "blocked_seconds": 610, "timeout_retry_seconds": [2, 5], "post_timeout_seconds": 5, "restart_seconds": 5})
+    serde_json::json!({"action_delay_seconds": [0.3, 0.8], "bootstrap_seconds": [5, 8], "typing_ms": [70, 140], "contact_typing_ms": [35, 70], "scroll_ms": [15, 40], "reload_seconds": [30, 60], "navigation_seconds": 45, "clave_error_seconds": 180, "rate_limit_seconds": 180, "unreachable_seconds": 300, "no_slots_restart_seconds": 180, "alert_seconds": 3, "recovery_jitter_seconds": [0, 0], "expired_seconds": [0, 30, 60, 120, 300], "server_button_seconds": [0, 30, 60, 120, 300], "server_retry_seconds": [30, 60, 120, 300], "blocked_seconds": 610, "timeout_retry_seconds": [2, 5], "post_timeout_seconds": 5, "restart_seconds": 5})
 }
 
 fn number(value: &Value) -> Option<f64> {
@@ -324,6 +332,11 @@ impl AssistTimings {
     }
     pub fn contact_typing_ms(&self) -> [f64; 2] {
         self.0.contact_typing_ms
+    }
+    /// The pause between wheel notches, in whole milliseconds (shortest, longest).
+    pub fn scroll_ms(&self) -> (u64, u64) {
+        let [low, high] = self.0.scroll_ms;
+        (low.round() as u64, high.round() as u64)
     }
     pub fn recovery_jitter_seconds(&self) -> [f64; 2] {
         self.0.recovery_jitter_seconds

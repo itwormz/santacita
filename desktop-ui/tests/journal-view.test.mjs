@@ -24,7 +24,7 @@ test('repeated no-slots cycles are one line with a count',()=>{
  assert.equal(entries.length,1);
  assert.deepEqual([entries[0].kind,entries[0].count],['wait',3]);
  const shown=displayRows(entries,ctx());
- assert.equal(shown[0].cells[1],'Сит нет · проверок: 3');
+ assert.equal(shown[0].cells[1],'Сит нет · записей в журнале: 3');
  assert.equal(shown[0].icon,'clock');
 });
 test('one no-slots cycle reads simply "no slots"',()=>{
@@ -69,4 +69,16 @@ test('a long text (a list of offices) wraps over several lines instead of becomi
  const [short]=displayRows(buildEntries([row('office','passed','contact',{selected_office:'CNP'})]),ctx());
  assert.equal(short.wrap,false);
  assert.equal(displayRows(buildEntries([row('applicant_no_slots','passed','applicant_no_slots')]),ctx())[0].wrap,false,'a wait row never wraps');
+});
+
+test('a rolling journal window never labels waiting rows as booking checks',()=>{
+ next=1;
+ const waiting=()=>Array.from({length:250},()=>row('applicant_no_slots','waiting'));
+ const history=[...waiting(),row('applicant_no_slots','processing'),...waiting()];
+ const windows=[history.slice(0,250),history.slice(1,251),history.slice(-250)];
+ assert.deepEqual(windows.map(rows=>displayRows(buildEntries(rows),ctx())[0].cells[1]),[
+  'Сит нет · записей в журнале: 250',
+  'Сит нет · записей в журнале: 249',
+  'Сит нет · записей в журнале: 250',
+ ]);
 });

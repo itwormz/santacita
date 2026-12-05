@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub const MAX_SCRIPT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_SCRIPT_REFERENCES: usize = 256;
 pub const MAX_RESPONSE_TASKS: usize = 8;
 const HOST: &str = "icp.administracionelectronica.gob.es";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -294,6 +295,17 @@ impl ScriptArchive {
         let objects = self.root.join("resources");
         directory(&objects)?;
         let digest = hex::encode(Sha256::digest(body));
+        let mut records = manifest(session)?;
+        let reference = script_reference(url);
+        let index = match records.iter().position(|row| row["reference"] == reference && row["sha256"] == digest) {
+            Some(index) => index,
+            None if records.len() >= MAX_SCRIPT_REFERENCES => return Ok(None),
+            None => {
+                let index = records.len();
+                records.push(json!({"url":safe,"reference":reference,"sha256":digest,"first_seen":now,"load_count":0}));
+                index
+            }
+        };
         let target = objects.join(format!("{digest}.js.gz"));
         if !target.exists() {
             let mut gzip = flate2::GzBuilder::new()
@@ -302,9 +314,6 @@ impl ScriptArchive {
             gzip.write_all(body)?;
             atomic_write(&target, &gzip.finish()?)?;
         }
-        let mut records = manifest(session)?;
-        let reference = script_reference(url);
-        let index=records.iter().position(|r|r["reference"]==reference&&r["sha256"]==digest).unwrap_or_else(||{records.push(json!({"url":safe,"reference":reference,"sha256":digest,"first_seen":now,"load_count":0}));records.len()-1});
         let record = &mut records[index];
         let count = record["load_count"]
             .as_u64()

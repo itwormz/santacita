@@ -464,3 +464,26 @@ fn a_script_on_any_path_of_the_site_host_is_archived_and_another_host_is_not() {
         assert!(script_url(other).is_none(), "{other}");
     }
 }
+
+#[test]
+fn long_sessions_bound_script_references_and_still_count_known_resources() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = ScriptArchive::new(root.path());
+    let session = archive.prepare_session("long-fixture", 3, 1000.0, false).unwrap();
+    let save = |index| {
+        let url = format!("https://icp.administracionelectronica.gob.es/icpplus/js/app.js?v={index}");
+        let body = format!("/* version {index} */");
+        archive.save_script(&session, &url, body.as_bytes(), 200, "text/javascript", 1000.0).unwrap()
+    };
+    for index in 0..256 {
+        assert!(save(index).is_some());
+    }
+    for index in 256..512 {
+        assert!(save(index).is_none());
+    }
+    assert!(save(0).is_some());
+    let manifest: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(session.join("resources.json")).unwrap()).unwrap();
+    assert_eq!(manifest.len(), 256);
+    assert_eq!(manifest[0]["load_count"], 2);
+    assert_eq!(std::fs::read_dir(root.path().join("resources")).unwrap().count(), 256);
+}

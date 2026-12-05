@@ -250,9 +250,10 @@ pub struct WheelNotch {
     pub delta: i32,
     pub pause_ms: u64,
 }
-/// A scroll of `distance` px (negative: up) as wheel notches of 80-120 px with 40-120 ms between them; the last
-/// notch is cut so the sum is exactly the distance. A person turns a wheel, a script jumps.
-pub fn wheel_plan(seed: u64, distance: i32) -> Vec<WheelNotch> {
+/// A scroll of `distance` px (negative: up) as wheel notches of 80-120 px with a pause from `pause_ms` (the profile's
+/// scroll timing) between them; the last notch is cut so the sum is exactly the distance. A person turns a wheel, a
+/// script jumps.
+pub fn wheel_plan(seed: u64, distance: i32, pause_ms: (u64, u64)) -> Vec<WheelNotch> {
     let mut rng = Rng::new(seed ^ 0x0077_6865_656C);
     let sign = distance.signum();
     let mut left = distance.abs();
@@ -260,7 +261,7 @@ pub fn wheel_plan(seed: u64, distance: i32) -> Vec<WheelNotch> {
     while left > 0 {
         let delta = (rng.ms((80, 120)) as i32).min(left);
         left -= delta;
-        notches.push(WheelNotch { delta: delta * sign, pause_ms: rng.ms((40, 120)) });
+        notches.push(WheelNotch { delta: delta * sign, pause_ms: rng.ms(pause_ms) });
     }
     notches
 }

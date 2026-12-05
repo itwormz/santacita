@@ -26,7 +26,15 @@ fn main() -> Result<(), String> {
 fn run(browser: &mut OwnedFirefox) -> Result<(), String> {
     let context = browser.context().to_owned();
     let mut observer = PageObserver::new(&context).map_err(|e| format!("{e:?}"))?;
-    let connection = browser.connection();
+    browser.with_automation(|connection| run_transition(connection, &context, &mut observer))
+        .map_err(|e| format!("{e:?}"))?
+}
+
+fn run_transition(
+    connection: &mut ceh_browser::bidi::BidiConnection,
+    context: &str,
+    observer: &mut PageObserver,
+) -> Result<(), String> {
     connection.call("browsingContext.navigate", json!({
         "context": context,
         "url": "https://icp.administracionelectronica.gob.es/icpplus/index.html",
@@ -53,7 +61,7 @@ fn run(browser: &mut OwnedFirefox) -> Result<(), String> {
     let session = SessionId::new("one-province-probe").map_err(|e| format!("{e:?}"))?;
     let gate = DispatchGate::new(session.clone());
     let guard = DocumentGuard { session, epoch: 0, document, expected_page: PageKind::Province };
-    let result = activate_selection(connection, &mut observer, &gate, &guard, &selection)
+    let result = activate_selection(connection, observer, &gate, &guard, &selection)
         .map_err(|e| format!("{e:?}"))?;
     gate.interrupt().map_err(|e| format!("{e:?}"))?;
     println!("Click receipt: {result:?}");

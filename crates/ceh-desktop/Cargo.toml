@@ -39,7 +39,7 @@ rfd = { version = "=0.18.0", optional = true }
 arboard = { version = "=3.7.0", optional = true }
 png = "=0.18.1"
 tempfile = "=3.27.0"
-zip = { version = "=9.8.1", default-features = false, features = ["deflate"] }
+zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
 
 
 [build-dependencies]

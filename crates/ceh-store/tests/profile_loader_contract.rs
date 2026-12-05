@@ -99,6 +99,13 @@ fn existing_profile_without_distribute_attempts_defaults_to_false() {
 }
 
 #[test]
+fn the_base_budget_defaults_to_ten_and_keeps_saved_values() {
+    assert_eq!(loaded_with_protection("").appointment_policy.unwrap().daily_target, 10);
+    let loaded = loaded_with_protection("    appointment_protection:\n      daily_target: 5\n");
+    assert_eq!(loaded.appointment_policy.unwrap().daily_target, 5);
+}
+
+#[test]
 fn distribute_attempts_true_is_read() {
     let loaded = loaded_with_protection("    appointment_protection:\n      distribute_attempts: true\n");
     assert!(loaded.appointment_policy.unwrap().distribute_attempts);
@@ -130,4 +137,18 @@ fn the_minimum_pause_between_attempts_no_longer_exists_whatever_the_profile_says
         let policy = loaded_with_protection(block).appointment_policy.expect(block);
         assert_eq!(policy.minimum_pause_minutes, 0, "{block:?}");
     }
+}
+
+#[test]
+fn banner_modes_read_new_settings_and_use_five_seconds_when_no_delay_is_saved() {
+    use ceh_core::appointment_budget::ApplicantAfterBanner;
+    let defaults = loaded_with_protection("");
+    assert_eq!(defaults.validation.normalized.no_slots_mode, "salir");
+    let policy = defaults.appointment_policy.unwrap();
+    assert_eq!(policy.applicant_after_banner, None);
+    assert_eq!(policy.applicant_banner_delay_seconds, 5);
+    let custom = loaded_with_protection("    appointment_protection:\n      applicant_after_banner: reload\n      applicant_banner_delay_seconds: 18\n");
+    let policy = custom.appointment_policy.unwrap();
+    assert_eq!(policy.applicant_after_banner, Some(ApplicantAfterBanner::Reload));
+    assert_eq!(policy.applicant_banner_delay_seconds, 18);
 }

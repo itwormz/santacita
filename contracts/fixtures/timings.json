@@ -27,6 +27,12 @@
       "upper": 1000
     },
     {
+      "key": "scroll_ms",
+      "title": "Между щелчками колеса при прокрутке, мс",
+      "lower": 0,
+      "upper": 500
+    },
+    {
       "key": "reload_seconds",
       "title": "Проверка сит: интервал, с",
       "lower": 5,
@@ -134,6 +140,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             30.0,
             60.0
@@ -201,6 +211,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             30.0,
@@ -274,6 +288,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             40.0,
@@ -349,6 +367,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             30.0,
             60.0
@@ -422,6 +444,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             30.0,
@@ -497,6 +523,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             30.0,
             60.0
@@ -569,6 +599,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             30.0,
@@ -722,6 +756,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             30.0,
             60.0
@@ -791,6 +829,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             30.0,
@@ -865,6 +907,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             40.0,
             50.0
@@ -934,6 +980,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             30.0,
@@ -1014,6 +1064,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             30.0,
             60.0
@@ -1087,6 +1141,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             40.0,
             50.0
@@ -1159,6 +1217,10 @@
           "contact_typing_ms": [
             35.0,
             70.0
+          ],
+          "scroll_ms": [
+            15.0,
+            40.0
           ],
           "reload_seconds": [
             40.0,
@@ -1254,6 +1316,10 @@
             35.0,
             70.0
           ],
+          "scroll_ms": [
+            15.0,
+            40.0
+          ],
           "reload_seconds": [
             30.0,
             60.0
@@ -1304,6 +1370,18 @@
       "id": "switch_browser_not_bool",
       "input": {
         "switch_browser_on_block": "yes"
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "id": "scroll_ms_out_of_range",
+      "input": {
+        "scroll_ms": [
+          10,
+          600
+        ]
       },
       "expected": {
         "valid": false

@@ -120,6 +120,23 @@ fn the_webhook_gets_the_same_facts_as_extra_fields_and_office_events_stay_as_the
     assert!(!event.contains_key("reason_code"), "a reason that is not a plain code is left out: {event:?}");
 }
 
+#[test]
+fn large_calendar_spreads_three_times_across_each_day() {
+    let event = json!({"event":"booking","profile":"Demo","province":"Madrid"});
+    let offers: Vec<_> = (25..=27)
+        .flat_map(|day| (0..38).rev().filter(move |step| (day, *step) != (25, 26)).map(move |step| {
+            let minutes = 15 * 60 + step * 5;
+            json!({"date": format!("2027-01-{day}"),
+                   "time": format!("{:02}:{:02}", minutes / 60, minutes % 60)})
+        }))
+        .collect();
+    let message = telegram_message(&event, "ru", &json!({"offers":offers}), &Value::Null);
+    assert!(message.contains("25.01.2027 — 15:00 · 16:30 · 18:05"));
+    assert!(message.contains("26.01.2027 — 15:00 · 16:30 · 18:05"));
+    assert!(message.contains("27.01.2027 — 15:00 · 16:30 · 18:05"));
+    assert_eq!(message.lines().filter(|line| line.starts_with("• ")).count(), 3);
+}
+
 fn stuck_state(document: &str, seconds: u64, reason: &str) -> Value {
     json!({"run_id":"r","document":document,"mode":"manual","screen":"","browser":"Chrome","service":"Toma de huellas / TIE","stuck_seconds":seconds,"hold_reason":reason})
 }

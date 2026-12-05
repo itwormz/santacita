@@ -1,20 +1,21 @@
 //! Read-only legacy data adapters. No native vault or browser access.
-pub mod legacy_yaml;
-pub mod migrate;
-pub mod notices;
-pub mod periods;
-pub mod profiles;
-pub mod statistics;
-pub mod timeline;
-pub mod writer;
+mod profile_data;
+pub use profile_data::legacy_yaml;
+pub use profile_data::profiles;
+use profile_data::profile_error;
+pub use profile_data::profile_write;
+pub use profile_data::notification_metadata;
 
-pub mod profile_write;
-
-pub mod notification_metadata;
-
-pub mod selection;
-
-pub mod live;
+mod statistics_data;
+pub use statistics_data::live;
+pub use statistics_data::migrate;
+pub use statistics_data::notices;
+pub use statistics_data::periods;
+pub use statistics_data::selection;
+pub use statistics_data::statistics;
+use statistics_data::statistics_format;
+pub use statistics_data::timeline;
+pub use statistics_data::writer;
 
 pub mod appointment_budget;
 

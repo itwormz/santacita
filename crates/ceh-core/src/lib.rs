@@ -1,24 +1,28 @@
-//! Browser-independent Cita Extranjeria Helper domain contracts.
-pub mod booking;
+//! Browser-independent SantaCita domain contracts.
+mod budget;
+pub use budget::appointment_budget;
+pub use budget::appointment_schedule;
+pub use budget::budget_commands;
+pub use budget::budget_observer;
+
+mod search;
+pub use search::flow;
+pub use search::preparation;
+pub use search::recognition;
+pub use search::recovery;
+
+mod activity;
+pub use activity::booking;
+pub use activity::journal;
+pub use activity::statistics;
+
 pub mod control;
 pub mod file_replace;
-pub mod flow;
-pub mod journal;
 pub mod model;
 pub mod ports;
 pub mod profiles;
 mod python_unicode;
-pub mod recognition;
-pub mod recovery;
-pub mod statistics;
 pub mod timings;
 pub mod window_plan;
 
-pub mod preparation;
-
 pub mod input;
-
-pub mod appointment_budget;
-pub mod appointment_schedule;
-pub mod budget_commands;
-pub mod budget_observer;

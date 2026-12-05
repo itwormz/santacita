@@ -24,7 +24,7 @@ import {timingGroups,timingTitles} from '../src/timings.ts';
 import {searchRisk,protectionFields} from '../src/protection.ts';
 test('timing groups and their order are those of Python 0.3.6',()=>{
  assert.deepEqual(timingGroups.map(group=>group.title),['Ввод данных','Интервалы проверки','Восстановление','Уведомления']);
- assert.deepEqual(timingGroups[0].fields.map(([key])=>key),['action_delay_seconds','typing_ms','contact_typing_ms']);
+ assert.deepEqual(timingGroups[0].fields.map(([key])=>key),['action_delay_seconds','typing_ms','contact_typing_ms','scroll_ms']);
  assert.deepEqual(timingGroups[1].fields.map(([key])=>key),['bootstrap_seconds','reload_seconds','navigation_seconds']);
  assert.equal(timingGroups[2].fields.length,11,'the 11 of Python 0.3.6 with the pause between tries when the site does not open; the block delay sits under the ban protection');
  assert.ok(!timingGroups[2].fields.some(([key])=>key==='blocked_seconds'));

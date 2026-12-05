@@ -6,7 +6,7 @@ Read README.md, CHANGELOG.md and relevant modules before changing behavior.
 
 ## Behavior boundaries
 
-- Date/time, CAPTCHA and final booking confirmation remain manual. Preserve the user's scroll, input and current page during handoff and pause; do not capture screenshots then.
+- The person selects the slot and reads the CAPTCHA. In Telegram, their reply to the current CAPTCHA prompt authorizes booking that slot. Preserve the user's scroll, input and current page during handoff and pause; do not capture screenshots then, except the read-only booking-page captures right after an action the person asked for from Telegram. After “Confirmar” never navigate away: the person reviews the confirmation page.
 - Exactly one valid office can be selected automatically; multiple offices require user choice. Fill applicant data before requesting an appointment.
 - Recognize the actual document before acting. Embedded session-expiry messages take precedence over surrounding forms.
 - A dispatched action is not proof of navigation. Never replay an ambiguous POST or discard protective timings in favor of tight retries.

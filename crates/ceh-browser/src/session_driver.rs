@@ -51,27 +51,15 @@ impl NativeStep {
     pub fn visible_words(&self) -> usize {
         self.page.page.snapshot.frames.first().map_or(0, |f| f.text.split_whitespace().count())
     }
-    pub fn diagnostic_snapshot(&self, connection: &mut BidiConnection) -> Option<String> {
-        if self.update.control.mode() != ControlMode::Automatic
-            || !self.page.page.snapshot.official
-            || !matches!(self.update.observation.kind, PageKind::Province | PageKind::Procedure | PageKind::Auth | PageKind::Applicant | PageKind::ApplicantNoSlots | PageKind::RequestMenu | PageKind::RequestNoSlots | PageKind::RequestNoSlotsRestart | PageKind::ServerError | PageKind::Blocked | PageKind::RateLimited | PageKind::Expired)
-        {
+    /// The whole page this automatic step read (HTML with field values, and a screenshot when asked).
+    pub fn diagnostic_page(&self, connection: &mut BidiConnection, screenshot: bool) -> Option<crate::evidence::PageEvidence> {
+        if self.update.control.mode() != ControlMode::Automatic || !self.page.page.snapshot.official {
             return None;
         }
-        let script = include_str!("diagnostic_snapshot.js");
-        let value = connection.call_before("script.callFunction", serde_json::json!({
-            "target": {"realm": self.update.observation.document.as_str()},
-            "functionDeclaration": script,
-            "awaitPromise": false
-        }), Instant::now() + Duration::from_millis(750)).ok()?;
-        value["result"]["value"].as_str().filter(|html| html.len() <= 256 * 1024).map(str::to_owned)
-    }
-
-    pub fn diagnostic_image(&self, connection: &mut BidiConnection) -> Option<Vec<u8>> {
-        if !matches!(self.update.observation.kind, PageKind::Province | PageKind::Procedure | PageKind::Auth) {
-            return None;
-        }
-        self.capture(connection)
+        let page = crate::evidence::read_page(connection, self.context()?, screenshot)?;
+        // The read must still be the observed document: a page that moved on is not this step's page.
+        let current = crate::dom::read_document(connection, self.context()?, "manual").ok()?;
+        (current.realm == self.update.observation.document && current.snapshot.official).then_some(page)
     }
     /// The block / rate-limit page itself (the ordinary screenshots only cover the entry forms).
     pub fn block_image(&self, connection: &mut BidiConnection) -> Option<Vec<u8>> {
@@ -108,16 +96,84 @@ impl NativeStep {
     pub fn block_marker(&self) -> Option<&'static str> {
         self.page.page.snapshot.frames.first().and_then(|frame| ceh_core::recognition::block_marker(&frame.text))
     }
+    pub fn clave_prompt(&self, connection: &mut BidiConnection) -> Option<(String, String, Instant)> {
+        if self.update.observation.kind != PageKind::AuthWait {
+            return None;
+        }
+        let reply = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"realm":self.update.observation.document.as_str()},
+            "functionDeclaration":include_str!("interaction/clave-prompt.js"),
+            "awaitPromise":false
+        }), Instant::now() + Duration::from_millis(750)).ok()?;
+        let raw = reply["result"]["value"].as_str().filter(|raw| raw.len() <= 132 * 1024)?;
+        let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+        let seconds = value["seconds"].as_u64().filter(|seconds| (8..=300).contains(seconds))?;
+        Some((value["image"].as_str()?.to_owned(), value["code"].as_str()?.to_owned(),
+            Instant::now() + Duration::from_secs(seconds - 2)))
+    }
+
     pub fn update(&self) -> &DriverUpdate {
         &self.update
     }
 }
+/// The shared id of the element a booking script returned, when it returned one.
+fn returned_node(reply: &serde_json::Value) -> Option<&str> {
+    (reply["result"]["type"] == "node").then(|| reply["result"]["sharedId"].as_str()).flatten()
+        .filter(|shared| !shared.is_empty() && shared.len() <= 1024)
+}
+
+fn booking_slot_script(script: &str) -> String {
+    format!("raw => ({script})(raw, ({}))", include_str!("observation/booking-calendar-slot.js"))
+}
+
 /// A requested fresh pass only runs where the app may navigate: the official site, never a captcha or
 /// booking screen (the person owns those) nor a provider page such as Cl@ve. Elsewhere it is dropped
 /// instead of failing the whole search.
 fn fresh_pass_applicable(official: bool, kind: PageKind) -> bool {
     official && !matches!(kind, PageKind::Captcha | PageKind::Booking)
 }
+/// A short-lived choice bound to one recognized document and all its public office labels.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OfficeOffer {
+    document: DocumentId,
+    session: SessionId,
+    epoch: u64,
+    offices: Vec<String>,
+}
+impl OfficeOffer {
+    pub fn from_update(update: &DriverUpdate) -> Option<Self> {
+        (update.control.mode() == ControlMode::Automatic
+            && update.observation.kind == PageKind::Office
+            && update.offices.len() > 1
+            && update.offices.iter().collect::<std::collections::BTreeSet<_>>().len() == update.offices.len())
+            .then(|| Self {
+                document: update.observation.document.clone(),
+                session: update.control.session().clone(),
+                epoch: update.control.epoch(),
+                offices: update.offices.clone(),
+            })
+    }
+
+    pub fn labels(&self) -> &[String] {
+        &self.offices
+    }
+
+    fn choose(self, index: usize) -> Option<OfficeChoice> {
+        let label = self.offices.get(index)?.clone();
+        Some(OfficeChoice { offer: self, label })
+    }
+
+    fn applies(&self, control: &ControlSnapshot, document: &DocumentId, offices: &[String]) -> bool {
+        control.mode() == ControlMode::Automatic && self.session == *control.session()
+            && self.epoch == control.epoch() && self.document == *document && self.offices == offices
+    }
+}
+
+struct OfficeChoice {
+    offer: OfficeOffer,
+    label: String,
+}
+
 pub struct SessionDriver {
     flow: FlowEngine,
     observer: PageObserver,
@@ -127,12 +183,15 @@ pub struct SessionDriver {
     last: Option<ActionKind>,
     pending: Option<(DocumentId, ActionKind)>,
     office: Option<String>,
+    office_choice: Option<OfficeChoice>,
+    stale_office_choice: Option<DocumentId>,
     cancelled_preactions: Vec<(DocumentGuard, ActionKind)>,
     preparation:SessionPreparation,
     contact_typing_ms:f64,
     typing_ms:f64,
     appointment_ready_at: Option<u64>,
     confirm_appointment_round: bool,
+    applicant_banner_reload_seconds: Option<u32>,
     fresh_pass_requested: bool,
 }
 /// What the driver remembers of the previous action after a navigation recovery (Python `recover`): a
@@ -169,6 +228,7 @@ impl SessionDriver {
             no_slots_mode: match profile.no_slots_mode.as_str() {
                 "salir" => NoSlotsMode::Salir,
                 "reload" => NoSlotsMode::Reload,
+                "repeat" => NoSlotsMode::Repeat,
                 _ => return Err(BrowserError::Unsupported),
             },
             applicant_no_slots_mode: match profile.applicant_no_slots_mode.as_str() {
@@ -194,12 +254,15 @@ impl SessionDriver {
             last: None,
             pending: None,
             office: None,
+            office_choice: None,
+            stale_office_choice: None,
             cancelled_preactions: Vec::new(),
             preparation,
             contact_typing_ms,
             typing_ms,
             appointment_ready_at: None,
             confirm_appointment_round: false,
+            applicant_banner_reload_seconds: None,
             fresh_pass_requested: false,
         })
     }
@@ -251,6 +314,12 @@ impl SessionDriver {
         self.preparation=preparation;
         Ok(snapshot)
     }
+    pub fn request_office_choice(&mut self, offer: OfficeOffer, index: usize) {
+        if self.office_choice.is_none() {
+            self.office_choice = offer.choose(index);
+        }
+    }
+
     /// Only native observations / trusted fixtures call this; never expose it to IPC.
     pub fn accept_observation(
         &mut self,
@@ -303,36 +372,8 @@ impl SessionDriver {
     pub fn apply_recovery_carry(&mut self, carry: ceh_core::flow::RecoveryCarry) {
         self.flow.apply_carry(carry);
     }
-    /// A few small cursor movements while the page is only being waited on. Does nothing (and sends nothing)
-    /// unless the app drives the page and the pointer position is known. Returns the wait until the next ones.
     pub fn idle_motion(&mut self, connection: &mut BidiConnection, context: &str, seed: u64) -> Option<u64> {
-        let position = connection.cursor();
-        if !ceh_core::input::idle_motion_allowed(self.flow.control().mode(), position.is_some()) {
-            return None;
-        }
-        let motion = ceh_core::input::idle_motion(seed);
-        let position = position?;
-        // The page's size is read first: a move outside it is rejected, and a rejected batch would leave the
-        // tracked position behind the real pointer.
-        let viewport = connection
-            .call("script.evaluate", serde_json::json!({"expression":"[innerWidth,innerHeight].join(',')","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}))
-            .ok()
-            .and_then(|result| result["result"]["value"].as_str().and_then(|text| text.split_once(',').map(|(w, h)| (w.parse::<f64>().ok(), h.parse::<f64>().ok()))))
-            .and_then(|(w, h)| w.zip(h));
-        let Some(viewport) = viewport else { return Some(motion.next_in_ms) };
-        let (moves, end) = ceh_core::input::clamp_idle_moves(position, &motion.moves, viewport);
-        if moves.is_empty() {
-            return Some(motion.next_in_ms);
-        }
-        let actions: Vec<serde_json::Value> = moves
-            .iter()
-            .map(|step| serde_json::json!({"type":"pointerMove","duration":step.ms,"x":step.x,"y":step.y,"origin":"pointer"}))
-            .collect();
-        let params = serde_json::json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":actions}]});
-        // A failed batch may have moved the pointer part of the way: forget where it is rather than guess.
-        let sent = connection.call("input.performActions", params).is_ok();
-        connection.set_cursor(sent.then_some(end));
-        Some(motion.next_in_ms)
+        connection.idle_motion(self.flow.control().mode(), context, seed)
     }
     pub fn request_fresh_pass(&mut self) {
         self.fresh_pass_requested = true;
@@ -341,6 +382,340 @@ impl SessionDriver {
         self.appointment_ready_at = Some(deadline);
         self.confirm_appointment_round = confirm_round;
     }
+    pub fn set_banner_reload_delay(&mut self, delay: Option<u32>) {
+        self.applicant_banner_reload_seconds = delay;
+    }
+    pub fn booking_search_resumed(&mut self, connection: &mut BidiConnection) -> bool {
+        self.observer.observe(connection, &self.profile.fill_mode).is_ok_and(|page| {
+            page.page.snapshot.official && matches!(page.observation.kind, PageKind::Province | PageKind::Procedure)
+        })
+    }
+
+    pub fn booking_document_is_current(&mut self, connection: &mut BidiConnection, document: &str) -> bool {
+        self.observer.observe(connection, &self.profile.fill_mode).is_ok_and(|page| {
+            page.page.snapshot.official && page.observation.kind == ceh_core::model::PageKind::Booking
+                && page.observation.document.as_str() == document
+        })
+    }
+
+    /// Calendar links reserve the slot, so a selection only resolves the live cell until a CAPTCHA reply.
+    pub fn select_booking_slot(
+        &mut self, connection: &mut BidiConnection, context: &str, document: &str,
+        offer: &ceh_core::booking::Offer, expires: Instant, current: impl Fn() -> bool,
+    ) -> bool {
+        self.select_booking_radio(connection, context, document, offer, expires, &current)
+            || (current() && self.booking_captcha(connection, document, offer, expires).is_some())
+    }
+
+    /// Apply an explicit Telegram choice to the recognized radio form without submitting it.
+    fn select_booking_radio(
+        &mut self,
+        connection: &mut BidiConnection,
+        context: &str,
+        document: &str,
+        offer: &ceh_core::booking::Offer,
+        expires: Instant,
+        current: impl Fn() -> bool,
+    ) -> bool {
+        if Instant::now() >= expires || !current() {
+            return false;
+        }
+        let Ok(page) = self.observer.observe(connection, &self.profile.fill_mode) else {
+            return false;
+        };
+        if !page.page.snapshot.official || page.observation.kind != PageKind::Booking
+            || page.observation.document.as_str() != document || !current()
+        {
+            return false;
+        }
+        let Some(source) = page.page.sources.get(page.recognition.source_frame) else {
+            return false;
+        };
+        // Each read gets its own short window: the check after the click comes after the reading pause and
+        // the cursor's path, so a window taken before them would already be over.
+        let probe = |connection: &mut BidiConnection, verify| {
+            let remaining = expires.checked_duration_since(Instant::now())?.min(Duration::from_millis(750));
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+            let deadline = Instant::now() + remaining;
+            let payload = serde_json::json!({
+                "date":offer.date,"time":offer.time,"expires":(now + remaining).as_millis(),"verify":verify
+            });
+            connection.call_before("script.callFunction", serde_json::json!({
+                "target":{"realm":source.realm.as_str()},
+                "functionDeclaration":include_str!("observation/select-booking-radio.js"),
+                "arguments":[{"type":"string","value":payload.to_string()}],
+                "awaitPromise":false
+            }), deadline).ok().filter(|reply| reply["type"] == "success")
+        };
+        let Some(target) = probe(connection, false) else {
+            return false;
+        };
+        if target["result"]["value"] == true {
+            return true;
+        }
+        let Some(radio) = returned_node(&target).map(str::to_owned) else {
+            return false;
+        };
+        if source.context != context || !current() {
+            return false;
+        }
+        self.think();
+        crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio)
+            && probe(connection, true).is_some_and(|reply| reply["result"]["value"] == true)
+    }
+
+    pub fn booking_recovery(
+        &mut self, connection: &mut BidiConnection, deadline: Instant,
+    ) -> Option<ceh_core::booking::BookingRecovery> {
+        use ceh_core::booking::{BookingRecovery, BookingRecoveryStatus};
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let page = self.observer.observe(connection, &self.profile.fill_mode).ok()?;
+        if !page.page.snapshot.official {
+            return None;
+        }
+        let status = match page.observation.kind {
+            PageKind::Expired => BookingRecoveryStatus::Expired,
+            PageKind::Blocked | PageKind::RateLimited => BookingRecoveryStatus::Blocked,
+            PageKind::RequestNoSlots | PageKind::RequestNoSlotsRestart | PageKind::PostContactNoSlots => BookingRecoveryStatus::Unavailable,
+            PageKind::Booking => {
+                let source = page.page.sources.get(page.recognition.source_frame)?;
+                let response = connection.call_before("script.callFunction", serde_json::json!({
+                    "target":{"realm":source.realm.as_str()},
+                    "functionDeclaration":include_str!("observation/booking-captcha-rejection.js"),
+                    "awaitPromise":false
+                }), deadline).ok()?;
+                let raw = response["result"]["value"].as_str().filter(|value| value.len() <= 132 * 1024)?;
+                let checked: serde_json::Value = serde_json::from_str(raw).ok()?;
+                let image = checked["image"].as_str().filter(|value| value.starts_with("data:image/png;base64,"))?.to_owned();
+                let rejected = checked["rejected"].as_bool()?;
+                let details = crate::public_details::read_booking(connection, &page, self.office.as_deref()).ok()?;
+                BookingRecoveryStatus::CaptchaRefreshed { details, image, rejected }
+            }
+            _ => return None,
+        };
+        Some(BookingRecovery { document: page.observation.document.as_str().to_owned(), status })
+    }
+
+    pub fn booking_confirmation(
+        connection: &mut BidiConnection, context: &str, deadline: Instant,
+    ) -> Option<String> {
+        let reply = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"context":context,"sandbox":"ceh"},
+            "functionDeclaration":include_str!("observation/booking-confirmation.js"),
+            "awaitPromise":false
+        }), deadline).ok()?;
+        reply["result"]["value"].as_str().filter(|value| {
+            (5..=64).contains(&value.len()) && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        }).map(str::to_owned)
+    }
+
+    pub fn booking_captcha(
+        &mut self, connection: &mut BidiConnection, document: &str, offer: &ceh_core::booking::Offer, deadline: Instant,
+    ) -> Option<String> {
+        self.captcha_facts(connection, document, offer, deadline)?
+            .get("image")?.as_str().map(str::to_owned)
+    }
+
+    fn captcha_facts(
+        &mut self, connection: &mut BidiConnection, document: &str, offer: &ceh_core::booking::Offer, deadline: Instant,
+    ) -> Option<serde_json::Value> {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let page = self.observer.observe(connection, &self.profile.fill_mode).ok()?;
+        if !page.page.snapshot.official || page.observation.kind != PageKind::Booking
+            || page.observation.document.as_str() != document
+        {
+            return None;
+        }
+        let source = page.page.sources.get(page.recognition.source_frame)?;
+        if source.context != page.page.sources.first()?.context {
+            return None;
+        }
+        let result = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"realm":source.realm.as_str()},
+            "functionDeclaration":booking_slot_script(include_str!("observation/booking-captcha.js")),
+            "arguments":[{"type":"string","value":serde_json::to_string(offer).ok()?}],
+            "awaitPromise":false
+        }), deadline).ok()?;
+        let value: serde_json::Value = serde_json::from_str(result["result"]["value"].as_str().filter(|s| s.len() <= 132 * 1024)?).ok()?;
+        (value["date"] == offer.date && value["time"] == offer.time).then_some(value)
+    }
+
+    /// The pause of a person who reads the page before the next click: the profile's delay between actions.
+    fn think(&self) {
+        let [low, high] = self.timings.action_delay_seconds();
+        let unit = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.5, |time| f64::from(time.subsec_nanos() % 1_000_000) / 1_000_000.0);
+        std::thread::sleep(Duration::from_secs_f64((low + (high - low) * unit).max(0.0)));
+    }
+
+    /// Apply the explicitly authorized Telegram reply to its exact slot and challenge.
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_booking_captcha(
+        &mut self, connection: &mut BidiConnection, context: &str, document: &str,
+        offer: &ceh_core::booking::Offer, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
+        mut progress: impl FnMut(&'static str),
+    ) -> bool {
+        use serde_json::json;
+        if !(1..=16).contains(&code.len()) || !code.bytes().all(|c| c.is_ascii_alphanumeric()) || !current() {
+            return false;
+        }
+        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        if facts["image"] != image {
+            return false;
+        }
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
+        if facts["focused"] != true {
+            // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
+            let field = connection.call_before("script.callFunction", json!({
+                "target":{"realm":document},"awaitPromise":false,
+                "functionDeclaration":"() => document.querySelector('#comp19_captcha input#captcha')"
+            }), deadline).ok();
+            let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return false };
+            self.think();
+            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field) {
+                return false;
+            }
+        }
+        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        if facts["empty"] != true && facts["focused"] == true && current() {
+            // After a wrong code the site shows the page again with that code still in the field: a person
+            // selects it and deletes it before typing the new one.
+            if !crate::trusted_input::person_clear(connection, context) {
+                return false;
+            }
+            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+            facts = cleared;
+        }
+        if facts["image"] != image || facts["empty"] != true || facts["focused"] != true || !current() {
+            return false;
+        }
+        progress("challenge_verified");
+        // Typed in the profile's rhythm: a person copies a CAPTCHA no faster than a name.
+        if !crate::trusted_input::person_type(connection, context, code, self.typing_ms.round() as u64) {
+            return false;
+        }
+        progress("code_input_dispatched");
+        // The element a phase names on the current page (or "checked" for a ticked review), while it is current.
+        let target = |connection: &mut BidiConnection, phase: &str, realm: Option<&str>| {
+            if !current() || Instant::now() >= deadline {
+                return None;
+            }
+            let target = realm.map_or_else(|| json!({"context":context,"sandbox":"ceh"}), |realm| json!({"realm":realm}));
+            let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,
+                "code":if realm == Some(document) { code } else { "" },
+                "image":if realm == Some(document) { image } else { "" }});
+            let reply = connection.call_before("script.callFunction", json!({
+                "target":target,"awaitPromise":false,
+                "functionDeclaration":booking_slot_script(include_str!("observation/booking-submit.js")),
+                "arguments":[{"type":"string","value":payload.to_string()}]
+            }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
+            let seen = reply["realm"].as_str()?.to_owned();
+            let found = returned_node(&reply).map(str::to_owned)
+                .or_else(|| reply["result"]["value"].as_str().filter(|value| *value == "checked").map(str::to_owned))?;
+            Some((seen, found))
+        };
+        let wait_target = |connection: &mut BidiConnection, phase, realm| {
+            while current() && Instant::now() < deadline {
+                if let Some(found) = target(connection, phase, realm) {
+                    return Some(found);
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            None
+        };
+        // A person reads what the page shows before every click.
+        let click = |connection: &mut BidiConnection, realm: &str, shared: &str| {
+            let Ok(realm) = ceh_core::model::DocumentId::new(realm) else { return false };
+            if !current() || Instant::now() >= deadline {
+                return false;
+            }
+            self.think();
+            crate::trusted_input::person_click(connection, context, &realm, shared)
+        };
+        let Some((_, next)) = wait_target(connection, "next", Some(document)) else { return false };
+        progress("filled_field_verified");
+        if !click(connection, document, &next) {
+            return false;
+        }
+        progress("next_click_dispatched");
+        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else { return false };
+        progress("reserve_dialog_verified");
+        if !click(connection, document, &reserve) {
+            return false;
+        }
+        progress("reservation_click_dispatched");
+        // A wrong code: the site opens the CAPTCHA page again, a new document, with a notice over it. The notice is
+        // answered ("OK", then "Sí" of the confirmation after it); the new slot list and image go to Telegram.
+        let dialog = |connection: &mut BidiConnection| {
+            let reply = connection.call_before("script.callFunction", json!({
+                "target":{"context":context},"awaitPromise":false,
+                "functionDeclaration":include_str!("observation/booking-dialog.js")
+            }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
+            let seen = reply["realm"].as_str().filter(|seen| *seen != document)?.to_owned();
+            let step = returned_node(&reply).map(str::to_owned)
+                .or_else(|| reply["result"]["value"].as_str().filter(|value| *value == "ready").map(str::to_owned))?;
+            Some((seen, step))
+        };
+        // The review: every box is ticked, one click at a time, until the page reports them all ticked.
+        let mut review = None;
+        let (mut answered, mut ready) = (0, false);
+        for _ in 0..4 {
+            let (seen, found) = loop {
+                if !current() || Instant::now() >= deadline {
+                    return false;
+                }
+                if let Some(found) = target(connection, "review", None) {
+                    break found;
+                }
+                if let Some((seen, step)) = dialog(connection) {
+                    // The notice may open a moment after the page: "ready" counts when read twice in a row.
+                    if step == "ready" {
+                        if std::mem::replace(&mut ready, true) {
+                            progress("captcha_page_reloaded");
+                            return false;
+                        }
+                        std::thread::sleep(Duration::from_millis(300));
+                        continue;
+                    }
+                    ready = false;
+                    if answered >= 3 || !click(connection, &seen, &step) {
+                        return false;
+                    }
+                    answered += 1;
+                    progress("reload_notice_answered");
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            };
+            if seen == document {
+                return false;
+            }
+            if found == "checked" {
+                review = Some(seen);
+                break;
+            }
+            if !click(connection, &seen, &found) {
+                return false;
+            }
+        }
+        let Some(review) = review else { return false };
+        progress("review_slot_verified");
+        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else { return false };
+        if ceh_core::booking::FINAL_CLICK_WITHHELD {
+            // A test build: everything is filled and ticked, the final click is left to the person.
+            progress("final_click_withheld");
+            return true;
+        }
+        let sent = click(connection, &review, &confirm);
+        if sent {
+            progress("final_click_dispatched");
+        }
+        sent
+    }
+
     pub fn plan(
         &mut self,
         connection: &mut BidiConnection,
@@ -352,11 +727,14 @@ impl SessionDriver {
             ControlMode::Manual => return Err(BrowserError::ManualOwnership),
             ControlMode::Automatic => {}
         }
-        self.observer
-            .set_actions(self.last, self.pending.as_ref().map(|p| p.1));
         let page = self
             .observer
-            .observe(connection, &self.profile.fill_mode)
+            .observe_with_actions(
+                connection,
+                &self.profile.fill_mode,
+                self.last,
+                self.pending.as_ref().map(|p| p.1),
+            )
             .map_err(|_| BrowserError::NoObservation)?;
         if self
             .pending
@@ -380,6 +758,7 @@ impl SessionDriver {
         let mut facts = PageFacts {
             appointment_ready_at: self.appointment_ready_at,
             confirm_appointment_round: self.confirm_appointment_round,
+            applicant_banner_reload_seconds: self.applicant_banner_reload_seconds,
             authentication: if self.profile.access_mode == "certificate" {
                 AuthenticationMode::Certificate
             } else {
@@ -420,6 +799,20 @@ impl SessionDriver {
         let offices = if page.observation.kind == PageKind::Office {
             let read = crate::public_details::read_offices(connection, &page)?;
             facts.office_count = read.offices.len();
+            facts.office_choice_ready = self.office_choice.as_ref().is_some_and(|choice| {
+                choice.offer.applies(&self.flow.control(), &page.observation.document, &read.offices)
+                    && read.selected.as_ref().is_none_or(|selected| selected == &choice.label)
+            });
+            if !facts.office_choice_ready {
+                if let Some(OfficeChoice { offer, .. }) = self.office_choice.take()
+                    && offer.document == page.observation.document
+                {
+                    self.stale_office_choice = Some(offer.document);
+                }
+            } else {
+                self.stale_office_choice = None;
+            }
+            facts.office_choice_stale = self.stale_office_choice.as_ref() == Some(&page.observation.document);
             update_office_cache(
                 &mut self.office,
                 page.observation.kind,
@@ -431,6 +824,11 @@ impl SessionDriver {
             Vec::new()
         };
         if page.observation.kind != PageKind::Office {
+            if let Some(OfficeChoice { offer, .. }) = self.office_choice.take()
+                && offer.document == page.observation.document
+            {
+                self.stale_office_choice = Some(offer.document);
+            }
             update_office_cache(&mut self.office, page.observation.kind, None, &[]);
         }
         if matches!(page.observation.kind, PageKind::Auth | PageKind::AuthWait) {
@@ -492,6 +890,7 @@ impl SessionDriver {
         connection: &mut BidiConnection,
         step: NativeStep,
     ) -> Result<DriverUpdate, BrowserError> {
+        connection.set_scroll_pause(self.timings.scroll_ms());
         let candidates: Vec<_> = step
             .update
             .effects
@@ -514,6 +913,15 @@ impl SessionDriver {
                 _ => None,
             })
             .collect();
+        let activations: Vec<_> = step
+            .update
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                FlowEffect::Activate { guard, action } => Some((guard.clone(), *action)),
+                _ => None,
+            })
+            .collect();
         let (now, planned_at) = (step.now, step.planned_at);
         let result = self.execute_inner(connection, step);
         if matches!(result, Err(BrowserError::Paused)) {
@@ -524,6 +932,14 @@ impl SessionDriver {
                 if *action == ActionKind::Cookie {
                     self.flow.cookie_click_not_sent(guard);
                 }
+            }
+            // The same holds for a form's own button: the page text changed between the two reads, the pointer was
+            // never pressed. Without a receipt the flow takes the click as sent and holds on the unchanged page; as
+            // unsent it waits the unsent-click delay and tries again against a fresh read.
+            let at = now.saturating_add(planned_at.elapsed().as_millis() as u64);
+            let mut ignored = Vec::new();
+            for (guard, action) in &activations {
+                let _ = self.receipt(guard, *action, DispatchOutcome::NotDispatched, &mut ignored, at);
             }
         }
         if matches!(result, Err(BrowserError::StaleDocument | BrowserError::NoObservation)) {
@@ -719,6 +1135,11 @@ impl SessionDriver {
                 FlowEffect::Reload { guard } | FlowEffect::FetchApplicant { guard } => {
                     let requested =
                         crate::refresh::plan_refresh(&page.observation, &page.page.snapshot)?;
+                    if requested == crate::refresh::RefreshAction::RepeatAvailabilityPost
+                        && self.profile.no_slots_mode != "repeat"
+                    {
+                        return Err(BrowserError::Unsupported);
+                    }
                     let outcome = crate::refresh::execute_refresh(
                         connection,
                         &mut self.observer,
@@ -726,7 +1147,7 @@ impl SessionDriver {
                         guard,
                         requested,
                     )?;
-                    let action = if guard.expected_page == PageKind::ApplicantNoSlots {
+                    let action = if matches!(guard.expected_page, PageKind::Applicant | PageKind::ApplicantNoSlots) {
                         ActionKind::ApplicantReload
                     } else {
                         ActionKind::RequestReload
@@ -813,7 +1234,10 @@ impl SessionDriver {
             ActionKind::Procedure => {
                 crate::selection::Selection::procedure(&self.profile.procedure)
             }
-            ActionKind::Office => Ok(crate::selection::Selection::single_office()),
+            ActionKind::Office => Ok(match &self.office_choice {
+                Some(choice) => crate::selection::Selection::chosen_office(&choice.label, &choice.offer.offices),
+                None => crate::selection::Selection::single_office(),
+            }),
             _ => Err(BrowserError::Unsupported),
         }
     }
