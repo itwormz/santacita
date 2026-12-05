@@ -431,15 +431,12 @@ impl SessionDriver {
         let Some(source) = page.page.sources.get(page.recognition.source_frame) else {
             return false;
         };
-        let Some(remaining) = expires.checked_duration_since(Instant::now()) else {
-            return false;
-        };
-        let remaining = remaining.min(Duration::from_millis(750));
-        let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-            return false;
-        };
-        let deadline = Instant::now() + remaining;
+        // Each read gets its own short window: the check after the click comes after the reading pause and
+        // the cursor's path, so a window taken before them would already be over.
         let probe = |connection: &mut BidiConnection, verify| {
+            let remaining = expires.checked_duration_since(Instant::now())?.min(Duration::from_millis(750));
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+            let deadline = Instant::now() + remaining;
             let payload = serde_json::json!({
                 "date":offer.date,"time":offer.time,"expires":(now + remaining).as_millis(),"verify":verify
             });

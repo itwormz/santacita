@@ -98,7 +98,7 @@ pub(super) fn receive(
                             let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
                                 "text":tr(status, language)}), current);
                             if details.offers.contains(&offer)
-                                && dispatch(handler, BookingAction::Select(offer.clone()), &page.document, expires, Duration::from_secs(3), current)
+                                && dispatch(handler, BookingAction::Select(offer.clone()), &page.document, expires, SELECT_BUDGET, current)
                             {
                                 return receive(telegram, http, chat, &page.document, handler, offer, language, expires, cancellation);
                             }
@@ -141,6 +141,8 @@ pub(super) fn receive(
     None
 }
 
+/// How long a time chosen in Telegram may take on the page: the profile's reading pause, the cursor's path and the check.
+pub(super) const SELECT_BUDGET: Duration = Duration::from_secs(12);
 fn dispatch(
     handler: &BookingHandler, action: BookingAction, document: &str, expires: Instant,
     timeout: Duration, current: impl Fn() -> bool,

@@ -272,9 +272,9 @@ impl Calendar {
                                 sender(BookingRequest {
                                     action: BookingAction::Select(offer.clone()),
                                     document: document.clone(),
-                                    expires: (*end).min(Instant::now() + Duration::from_secs(3)),
+                                    expires: (*end).min(Instant::now() + super::captcha_prompt::SELECT_BUDGET),
                                     result,
-                                }) && response.recv_timeout(Duration::from_secs(3)) == Ok(true)
+                                }) && response.recv_timeout(super::captcha_prompt::SELECT_BUDGET) == Ok(true)
                             });
                             let status = if applied {
                                 selected = Some(offer);
