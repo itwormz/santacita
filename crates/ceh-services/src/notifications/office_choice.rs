@@ -244,17 +244,18 @@ mod tests {
 
     #[test]
     fn first_valid_update_wins_even_with_invalid_and_unsorted_callbacks() {
+        let choice = uuid::Uuid::new_v4().simple().to_string();
         let labels = ["Uno".into(), "Dos".into()];
-        let mut ballot = OfficeBallot::new("demo", &labels).unwrap();
+        let mut ballot = OfficeBallot::new(&choice, &labels).unwrap();
         ballot.register(10, 100);
         ballot.register(20, 200);
         let mut updates = [
-            callback(8, 10, 10, 100, "office:demo:0"),
-            callback(3, 10, 20, 100, "office:demo:0"),
-            callback(4, 20, 20, 999, "office:demo:0"),
+            callback(8, 10, 10, 100, &format!("office:{choice}:0")),
+            callback(3, 10, 20, 100, &format!("office:{choice}:0")),
+            callback(4, 20, 20, 999, &format!("office:{choice}:0")),
             callback(5, 10, 10, 100, "office:old:0"),
-            callback(6, 20, 20, 200, "office:demo:9"),
-            callback(7, 20, 20, 200, "office:demo:1"),
+            callback(6, 20, 20, 200, &format!("office:{choice}:9")),
+            callback(7, 20, 20, 200, &format!("office:{choice}:1")),
         ];
         updates.sort_by_key(|update| update["update_id"].as_i64());
         let decisions: Vec<_> = updates
@@ -398,6 +399,6 @@ mod tests {
 
     #[test]
     fn ambiguous_labels_cannot_be_offered() {
-        assert!(OfficeBallot::new("demo", &["Uno".into(), "Uno".into()]).is_none());
+        assert!(OfficeBallot::new(&uuid::Uuid::new_v4().simple().to_string(), &["Uno".into(), "Uno".into()]).is_none());
     }
 }
