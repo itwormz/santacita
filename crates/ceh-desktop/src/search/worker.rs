@@ -598,7 +598,8 @@ fn run_owned(
         let mut retry_at = Instant::now();
         let mut preferences_at = Instant::now() - Duration::from_secs(3);
         let mut sound_enabled = false;
-        // Held while the search runs (the setting is read with the others below); released when the search ends.
+        // Held while the search runs (the setting is read with the others at the top of each pass); released when the
+        // search ends.
         let mut keep_awake: Option<crate::keep_awake::KeepAwake> = None;
         let mut page_checked = Instant::now();
         // The page the person has already been given time to read: the first action on a new one waits to read it.
@@ -700,6 +701,15 @@ fn run_owned(
             if wanted != learning_root {
                 learning = wanted.as_deref().and_then(|root| crate::learning_recorder::LearningRecorder::start(root, profile));
                 learning_root = wanted;
+            }
+            // The settings, at most every 3 s: at the top of every pass, so a page that never answers still gets them.
+            if preferences_at.elapsed() >= Duration::from_secs(3) {
+                if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru") {
+                    sound_enabled = bundle.preferences.sound;
+                    crate::keep_awake::KeepAwake::follow(&mut keep_awake, bundle.preferences.prevent_sleep);
+                    diagnostics.set_enabled(bundle.preferences.diagnostics, browser.connection(), &mut driver, &context);
+                }
+                preferences_at = Instant::now();
             }
             browser.connection().set_drop_events_on_overflow(driver.control().mode() != ControlMode::Automatic);
             while let Ok(message) = receiver.try_recv() {
@@ -1507,14 +1517,6 @@ fn run_owned(
                 s.counters = stats.counters();
             })?;
             sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
-            if preferences_at.elapsed() >= Duration::from_secs(3) {
-                if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru") {
-                    sound_enabled = bundle.preferences.sound;
-                    crate::keep_awake::KeepAwake::follow(&mut keep_awake, bundle.preferences.prevent_sleep);
-                    diagnostics.set_enabled(bundle.preferences.diagnostics, browser.connection(), &mut driver, &context);
-                }
-                preferences_at = Instant::now();
-            }
             diagnostics.window_state(browser.connection(), &context);
             // Learning mode (developer): the page as it is now, in any control mode, at most every 1.5 s.
             if let Some(recorder) = learning.as_mut()
