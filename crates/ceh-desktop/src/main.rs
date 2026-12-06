@@ -800,7 +800,7 @@ fn developer_state(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) ->
 }
 /// The developer window's state with whether a search runs now (from the search controller, also while a browser starts).
 fn developer_state_of(runtime: &DesktopRuntime) -> serde_json::Value {
-    let mut state = ceh_desktop::developer::state(&runtime.root);
+    let mut state = ceh_desktop::developer::state();
     state["search_active"] = serde_json::json!(!runtime.search.site_check_allowed());
     state
 }
@@ -822,7 +822,7 @@ fn developer_learning(
     ceh_desktop::developer::set_learning(&runtime.root, on)?;
     Ok(developer_state_of(&runtime))
 }
-/// Open one of the app's own folders (`data`, `diagnostics`, `reports`, `learning`) in the file manager.
+/// Open the newest session's diagnostics (`session`) or the newest track recording (`learning`) in the file manager.
 #[tauri::command]
 async fn developer_open(
     window: WebviewWindow,
@@ -837,18 +837,6 @@ async fn developer_open(
     })
     .await
     .map_err(|_| "developer_folder_unavailable")?
-}
-/// Copy the environment (versions, system, browsers, launch arguments) as text.
-#[tauri::command]
-async fn developer_copy_environment(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) -> Result<(), &'static str> {
-    authorize(&window)?;
-    let root = runtime.root.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let text = ceh_desktop::developer::environment_text(&root);
-        arboard::Clipboard::new().and_then(|mut c| c.set_text(text)).map_err(|_| "clipboard_unavailable")
-    })
-    .await
-    .map_err(|_| "clipboard_unavailable")?
 }
 /// Zip the last session (timeline, report, environment) into Downloads and show it there. Returns the file name.
 #[tauri::command]
@@ -1093,7 +1081,6 @@ fn main() {
             developer_environment,
             developer_learning,
             developer_open,
-            developer_copy_environment,
             developer_export,
             developer_site_check,
             reset_session,

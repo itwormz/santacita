@@ -1,5 +1,5 @@
 //! The developer window (three clicks on the small icon in About): the track recording, the live state of the search,
-//! the app's folders, an export of the last session and the environment. Nothing here shows or exports what the person
+//! the newest session's folder, an export of the last session and the environment. Nothing here shows or exports what the person
 //! typed or keeps in a profile: the live state holds names, counts and codes only, the export takes the timeline and the
 //! report that diagnostics already wrote without values, and the environment holds versions and paths.
 use serde_json::{Value, json};
@@ -26,30 +26,39 @@ pub fn set_learning(root: &Path, on: bool) -> Result<Option<PathBuf>, &'static s
     Ok(Some(folder))
 }
 
-/// The app folders the window can open.
+/// The newest folder in `parent` that holds `marker` (by the marker's change time).
+fn newest(parent: &Path, marker: &str) -> Option<PathBuf> {
+    std::fs::read_dir(parent)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.join(marker).is_file())
+        .max_by_key(|path| path.join(marker).metadata().and_then(|m| m.modified()).ok())
+}
+
+/// The two folders the window opens: the newest search session's diagnostics (`session`: its pages, timeline and
+/// network log) and the newest track recording (`learning`). While there is none yet, the folder they will go to.
 pub fn folder(root: &Path, name: &str) -> Result<PathBuf, &'static str> {
     let path = match name {
-        "data" => root.join("data"),
-        "diagnostics" => crate::diagnostics_directory(root)?,
-        "reports" => root.join("data").join("startup-errors"),
-        "learning" => crate::learning_recorder::requested().unwrap_or_else(|| learning_root(root)),
+        "session" => {
+            let sessions = root.join("data").join("diagnostics").join("sessions");
+            newest(&sessions, "timeline.jsonl").unwrap_or(sessions)
+        }
+        "learning" => {
+            let recordings = crate::learning_recorder::requested().unwrap_or_else(|| learning_root(root));
+            newest(&recordings, "path.jsonl").unwrap_or(recordings)
+        }
         _ => return Err("developer_folder_unknown"),
     };
     private_folder(&path)?;
     Ok(path)
 }
 
-/// What the window polls: the recording, the folders and the live state (the environment is read once, it is slower).
-pub fn state(root: &Path) -> Value {
+/// What the window polls: the recording and the live state (the environment is read once, it is slower).
+pub fn state() -> Value {
     let learning = crate::learning_recorder::requested();
     json!({
         "learning": {"on": learning.is_some(), "folder": learning.map(|p| p.display().to_string())},
-        "folders": {
-            "data": root.join("data").display().to_string(),
-            "diagnostics": root.join("data").join("diagnostics").display().to_string(),
-            "reports": root.join("data").join("startup-errors").display().to_string(),
-            "learning": learning_root(root).display().to_string(),
-        },
         "live": crate::session_report::live(),
     })
 }
@@ -106,14 +115,7 @@ pub fn environment_text(root: &Path) -> String {
 /// A zip of the newest search session (its timeline), the newest saved report (scrubbed as for the clipboard) and the
 /// environment, written to `into` (the person's Downloads). Returns the file.
 pub fn export_last_session(root: &Path, home: &str, into: &Path, stamp: &str) -> Result<PathBuf, &'static str> {
-    let sessions = root.join("data").join("diagnostics").join("sessions");
-    let newest = std::fs::read_dir(&sessions)
-        .ok()
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("timeline.jsonl").is_file())
-        .max_by_key(|entry| entry.path().join("timeline.jsonl").metadata().and_then(|m| m.modified()).ok());
+    let newest = newest(&root.join("data").join("diagnostics").join("sessions"), "timeline.jsonl");
     let report = crate::startup_report::latest_id(root, home).and_then(|id| crate::startup_report::clipboard_text(root, home, &id).ok());
     let journal = crate::journal_log::latest_archive(root);
     if newest.is_none() && report.is_none() && journal.is_empty() {
@@ -125,12 +127,11 @@ pub fn export_last_session(root: &Path, home: &str, into: &Path, stamp: &str) ->
     let mut zip = zip::ZipWriter::new(out);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut files = Vec::new();
-    if let Some(entry) = newest {
-        let directory = entry.path();
+    if let Some(directory) = newest {
         for name in ["timeline.jsonl", "icp-network.jsonl"] {
             let path = directory.join(name);
             for part in crate::log_segments::closed(&path).into_iter().chain(path.is_file().then_some(path)) {
-                let entry_name = format!("session-{}/{}", entry.file_name().to_string_lossy(), part.file_name().unwrap_or_default().to_string_lossy());
+                let entry_name = format!("session-{}/{}", directory.file_name().unwrap_or_default().to_string_lossy(), part.file_name().unwrap_or_default().to_string_lossy());
                 files.push((entry_name, part));
             }
         }
@@ -246,7 +247,7 @@ mod tests {
         assert_eq!(crate::learning_recorder::requested(), Some(on));
         assert_eq!(set_learning(root.path(), false).unwrap(), None);
         assert_eq!(crate::learning_recorder::requested(), None);
-        assert_eq!(state(root.path())["learning"]["on"], false);
+        assert_eq!(state()["learning"]["on"], false);
     }
     #[test]
     fn the_site_check_tells_a_certificate_error_from_a_site_that_does_not_open() {
@@ -258,13 +259,22 @@ mod tests {
         assert_eq!(site_check_result(PageKind::Province, ""), "opened");
     }
     #[test]
-    fn only_the_known_folders_are_opened() {
+    fn only_the_known_folders_are_opened_and_the_session_folder_is_the_newest_session() {
         let _learning = learning_lock();
         let root = tempfile::tempdir().unwrap();
-        for name in ["data", "diagnostics", "reports", "learning"] {
+        for name in ["session", "learning"] {
             assert!(folder(root.path(), name).unwrap().starts_with(root.path()), "{name}");
         }
-        assert_eq!(folder(root.path(), "../etc"), Err("developer_folder_unknown"));
+        for name in ["../etc", "data", "reports"] {
+            assert_eq!(folder(root.path(), name), Err("developer_folder_unknown"));
+        }
+        let sessions = root.path().join("data/diagnostics/sessions");
+        for id in ["old", "new"] {
+            std::fs::create_dir_all(sessions.join(id)).unwrap();
+            std::fs::write(sessions.join(id).join("timeline.jsonl"), "{}\n").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(folder(root.path(), "session").unwrap(), sessions.join("new"));
     }
     #[test]
     fn the_export_holds_the_newest_timeline_and_the_environment() {
