@@ -26,14 +26,18 @@ pub fn set_learning(root: &Path, on: bool) -> Result<Option<PathBuf>, &'static s
     Ok(Some(folder))
 }
 
-/// The newest folder in `parent` that holds `marker` (by the marker's change time).
-fn newest(parent: &Path, marker: &str) -> Option<PathBuf> {
+/// The newest folder in `parent` that holds one of `markers` (by the latest change time among them).
+fn newest(parent: &Path, markers: &[&str]) -> Option<PathBuf> {
+    let changed = |path: &Path| {
+        markers.iter().filter_map(|marker| path.join(marker).metadata().and_then(|m| m.modified()).ok()).max()
+    };
     std::fs::read_dir(parent)
         .ok()?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.join(marker).is_file())
-        .max_by_key(|path| path.join(marker).metadata().and_then(|m| m.modified()).ok())
+        .filter_map(|path| changed(&path).map(|at| (at, path)))
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, path)| path)
 }
 
 /// The two folders the window opens: the newest search session's diagnostics (`session`: its pages, timeline and
@@ -42,11 +46,12 @@ pub fn folder(root: &Path, name: &str) -> Result<PathBuf, &'static str> {
     let path = match name {
         "session" => {
             let sessions = root.join("data").join("diagnostics").join("sessions");
-            newest(&sessions, "timeline.jsonl").unwrap_or(sessions)
+            newest(&sessions, &["timeline.jsonl"]).unwrap_or(sessions)
         }
         "learning" => {
             let recordings = crate::learning_recorder::requested().unwrap_or_else(|| learning_root(root));
-            newest(&recordings, "path.jsonl").unwrap_or(recordings)
+            // A recording that failed before its first page has only its events.
+            newest(&recordings, &["path.jsonl", "events.jsonl"]).unwrap_or(recordings)
         }
         _ => return Err("developer_folder_unknown"),
     };
@@ -115,7 +120,7 @@ pub fn environment_text(root: &Path) -> String {
 /// A zip of the newest search session (its timeline), the newest saved report (scrubbed as for the clipboard) and the
 /// environment, written to `into` (the person's Downloads). Returns the file.
 pub fn export_last_session(root: &Path, home: &str, into: &Path, stamp: &str) -> Result<PathBuf, &'static str> {
-    let newest = newest(&root.join("data").join("diagnostics").join("sessions"), "timeline.jsonl");
+    let newest = newest(&root.join("data").join("diagnostics").join("sessions"), &["timeline.jsonl"]);
     let report = crate::startup_report::latest_id(root, home).and_then(|id| crate::startup_report::clipboard_text(root, home, &id).ok());
     let journal = crate::journal_log::latest_archive(root);
     if newest.is_none() && report.is_none() && journal.is_empty() {
