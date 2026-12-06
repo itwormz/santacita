@@ -1518,10 +1518,12 @@ fn run_owned(
                 browser.connection().set_drop_events_on_overflow(person_drives);
                 match ceh_browser::learning::read_page(browser.connection(), &serde_json::json!({"context": &context, "sandbox": "ceh"})) {
                     Ok(page) => {
+                        // A screenshot needs a confirmed unlocked screen before and after it, as for the diagnostics.
+                        let unlocked = || crate::search_diagnostics::console_capture_state() == crate::diagnostic_capture::CaptureState::Unlocked;
                         if let Some(index) = recorder.record(page)
-                            && let Some(copy) = ceh_browser::evidence::read_page(browser.connection(), &context, true)
+                            && let Some(copy) = ceh_browser::evidence::read_page(browser.connection(), &context, unlocked())
                         {
-                            recorder.attach(index, &copy.html, copy.image.as_deref());
+                            recorder.attach(index, &copy.html, copy.image.as_deref().filter(|_| unlocked()));
                         }
                     }
                     Err(ceh_browser::learning::ReadFailure::Call(error)) => recorder.note(&format!("read_failed_call:{error:?}")),

@@ -336,8 +336,9 @@ impl SearchDiagnostics {
 
 pub(crate) use crate::session_timeline::madrid_text;
 
+/// Whether this screen may be captured now: only a confirmed unlocked console session (macOS); unknown elsewhere.
 #[cfg(target_os = "macos")]
-fn console_capture_state() -> CaptureState {
+pub(crate) fn console_capture_state() -> CaptureState {
     use core_foundation::{
         base::{CFType, TCFType},
         boolean::CFBoolean,
@@ -362,7 +363,7 @@ fn console_capture_state() -> CaptureState {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn console_capture_state() -> CaptureState {
+pub(crate) fn console_capture_state() -> CaptureState {
     CaptureState::Unavailable
 }
 
