@@ -1332,7 +1332,8 @@ fn run_owned(
                             observer = prior_observer;
                             budget_store.save(&budget).map_err(|_| "appointment_budget_unavailable")?;
                         }
-                        update(state, |s| s.attention = true)?;
+                        // Not a call for the person: the next read replans by itself. Marking it would stick, since
+                        // nothing silences it while the page kind stays the same.
                         std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
