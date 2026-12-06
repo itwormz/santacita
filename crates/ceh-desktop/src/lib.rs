@@ -30,6 +30,7 @@ pub use window::window_theme;
 mod runtime;
 use runtime::file_output;
 pub use runtime::instance_lock;
+pub use runtime::keep_awake;
 pub mod achievement_exports;
 pub mod appointment;
 pub mod coalesce;

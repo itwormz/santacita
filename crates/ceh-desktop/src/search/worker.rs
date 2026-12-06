@@ -595,6 +595,8 @@ fn run_owned(
         let mut retry_at = Instant::now();
         let mut preferences_at = Instant::now() - Duration::from_secs(3);
         let mut sound_enabled = false;
+        // Held while the search runs (the setting is read with the others below); released when the search ends.
+        let mut keep_awake: Option<crate::keep_awake::KeepAwake> = None;
         let mut page_checked = Instant::now();
         // The page the person has already been given time to read: the first action on a new one waits to read it.
         let mut read_document: Option<String> = None;
@@ -1465,6 +1467,7 @@ fn run_owned(
             if preferences_at.elapsed() >= Duration::from_secs(3) {
                 if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru") {
                     sound_enabled = bundle.preferences.sound;
+                    crate::keep_awake::KeepAwake::follow(&mut keep_awake, bundle.preferences.prevent_sleep);
                     diagnostics.set_enabled(bundle.preferences.diagnostics, browser.connection(), &mut driver, &context);
                 }
                 preferences_at = Instant::now();

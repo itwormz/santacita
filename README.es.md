@@ -151,6 +151,8 @@ Se comprueban en Acerca de, al iniciar y una vez al día. La descarga y la insta
 
 El ajuste *Ofrecer versiones beta* añade a las estables las betas de versiones posteriores (0.5.0 y superiores). Está desactivado por defecto y se importa desde Python 0.3.8.
 
+El ajuste *No dejar que el ordenador se suspenda* (activado por defecto) evita que el ordenador se suspenda solo mientras la búsqueda está en marcha: suspendido, el navegador y la búsqueda se detienen. La pantalla se apaga y se bloquea como siempre, y cerrar la tapa del portátil o elegir Suspender lo suspende igualmente. macOS y Windows lo hacen por sí mismos; en Linux se usa `systemd-inhibit`.
+
 <p align="center"><img src="docs/images/settings-dark.png" width="720" alt="Ajustes de la aplicación"></p>
 
 ## 📥 Instalación

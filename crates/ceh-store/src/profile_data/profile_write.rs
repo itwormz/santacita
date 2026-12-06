@@ -499,6 +499,7 @@ pub fn save_preferences(
         ("sound", preferences.sound),
         ("automatic_updates", preferences.automatic_updates),
         ("beta_updates", preferences.beta_updates),
+        ("prevent_sleep", preferences.prevent_sleep),
     ] {
         set(&mut root, &["desktop", key], RawValue::Bool(value))?;
     }

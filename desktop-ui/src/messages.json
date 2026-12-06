@@ -448,7 +448,10 @@
     "Диагностика поиска, если она включена в настройках: страницы, которые прошёл поиск, в том числе на паузе (NNNN.html и NNNN.png), его шаги (timeline.jsonl) и запросы к сайту (icp-network.jsonl).": "The search diagnostics, when turned on in Settings: the pages the search went through, also while paused (NNNN.html and NNNN.png), its steps (timeline.jsonl) and its requests to the site (icp-network.jsonl).",
     "Открыть папку сессии": "Open the session folder",
     "Выгрузить в архив": "Export as a zip",
-    "Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.": "A zip in Downloads: the last session's steps and requests, the work log, the latest crash report and the environment. It holds no pages: it is meant to be sent to the developer."
+    "Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.": "A zip in Downloads: the last session's steps and requests, the work log, the latest crash report and the environment. It holds no pages: it is meant to be sent to the developer.",
+    "Во время поиска": "During a search",
+    "Не давать компьютеру засыпать": "Keep the computer awake",
+    "Пока идёт поиск, компьютер не уходит в сон сам: иначе браузер и поиск останавливаются. Экран гаснет и блокируется как обычно. Закрытая крышка ноутбука или команда «Сон» всё равно его усыпят.": "While a search runs, the computer does not go to sleep on its own: otherwise the browser and the search stop. The screen still turns off and locks as usual. Closing a laptop's lid or choosing Sleep still puts it to sleep."
   },
   "es": {
     "Доп. пауза восстановления": "Pausa adicional de recuperación",
@@ -899,6 +902,9 @@
     "Диагностика поиска, если она включена в настройках: страницы, которые прошёл поиск, в том числе на паузе (NNNN.html и NNNN.png), его шаги (timeline.jsonl) и запросы к сайту (icp-network.jsonl).": "El diagnóstico de la búsqueda, si está activado en Ajustes: las páginas que recorrió la búsqueda, también en pausa (NNNN.html y NNNN.png), sus pasos (timeline.jsonl) y sus peticiones al sitio (icp-network.jsonl).",
     "Открыть папку сессии": "Abrir la carpeta de la sesión",
     "Выгрузить в архив": "Exportar en un zip",
-    "Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.": "Un zip en Descargas: los pasos y peticiones de la última sesión, el registro de trabajo, el último informe de error y el entorno. No contiene páginas: sirve para enviarlo al desarrollador."
+    "Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.": "Un zip en Descargas: los pasos y peticiones de la última sesión, el registro de trabajo, el último informe de error y el entorno. No contiene páginas: sirve para enviarlo al desarrollador.",
+    "Во время поиска": "Durante la búsqueda",
+    "Не давать компьютеру засыпать": "No dejar que el ordenador se suspenda",
+    "Пока идёт поиск, компьютер не уходит в сон сам: иначе браузер и поиск останавливаются. Экран гаснет и блокируется как обычно. Закрытая крышка ноутбука или команда «Сон» всё равно его усыпят.": "Mientras la búsqueda está en marcha, el ordenador no se suspende solo: si lo hiciera, el navegador y la búsqueda se detendrían. La pantalla se apaga y se bloquea como siempre. Cerrar la tapa del portátil o elegir Suspender lo suspende igualmente."
   }
 }

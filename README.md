@@ -151,6 +151,8 @@ Checked in About, at startup and once a day. Download and installation start wit
 
 The *Offer beta versions* setting adds the betas of later versions (0.5.0 and above) to the stable ones. It is off by default and imported from Python 0.3.8.
 
+The *Keep the computer awake* setting (on by default) stops the computer from going to sleep on its own while a search runs: asleep, the browser and the search stop. The screen still turns off and locks as usual, and closing a laptop's lid or choosing Sleep still puts it to sleep. macOS and Windows do this themselves; on Linux it uses `systemd-inhibit`.
+
 <p align="center"><img src="docs/images/settings-dark.png" width="720" alt="App settings"></p>
 
 ## 📥 Installation

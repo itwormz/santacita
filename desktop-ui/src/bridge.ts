@@ -6,11 +6,11 @@ import {invoke,isTauri} from '@tauri-apps/api/core';
 import {sharedRequest} from './shared-request';
 import {version} from '../package.json';
 export interface ProfileSummary {id:string;label:string;procedure:string;province:string;valid:boolean}
-export interface Preferences {dark:boolean;diagnostics:boolean;sound:boolean;language:string;automatic_updates:boolean;beta_updates:boolean}
+export interface Preferences {dark:boolean;diagnostics:boolean;sound:boolean;language:string;automatic_updates:boolean;beta_updates:boolean;prevent_sleep:boolean}
 export interface Bootstrap {preview_source?:string;version:string;profiles:ProfileSummary[];preferences:Preferences;selected_profile:string|null;browser_connected:boolean;import_incomplete?:boolean}
 export async function bootstrap():Promise<{data:Bootstrap;native:boolean}>{
  if(isTauri())return {data:await invoke<Bootstrap>('desktop_bootstrap'),native:true};
- return {native:false,data:{version,profiles:[],preferences:{dark:true,diagnostics:false,sound:true,language:'ru',automatic_updates:false,beta_updates:false},selected_profile:null,browser_connected:false}};
+ return {native:false,data:{version,profiles:[],preferences:{dark:true,diagnostics:false,sound:true,language:'ru',automatic_updates:false,beta_updates:false,prevent_sleep:true},selected_profile:null,browser_connected:false}};
 }
 export interface ProfileDraft {id:string;label:string;enabled:boolean;procedure:string;province:string;office:string;document_type:string;document_number:string;full_name:string;nationality:string;phone:string;email:string;access_mode:string;clave_method:string;fill_mode:string;no_slots_mode:string;applicant_no_slots_mode:string;subprocedure:string|null;timezone:string;browser_session:string;browser?:string}
 export type AppointmentProtection = import('./validation').Protection;
