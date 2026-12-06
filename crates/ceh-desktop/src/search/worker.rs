@@ -1203,12 +1203,14 @@ fn run_owned(
                     wait = false;
                 }
                 let previous = state.lock().map_err(|_| "search_unavailable")?.clone();
+                // A stalled step's mark outlives a change of page kind (a Loading read in between): only a step
+                // that reaches the page clears it.
                 let attention = attention_state(
                     previous.attention,
                     previous.page != Some(before.observation.kind),
                     manual,
                     &effects,
-                );
+                ) || stale_attention;
                 if effects.contains(&FlowEffect::Silence) {
                     update(state, |s| s.attention = false)?;
                 }
