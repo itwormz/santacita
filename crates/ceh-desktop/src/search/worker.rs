@@ -591,6 +591,8 @@ fn run_owned(
         let mut clave_document = None;
         let mut hold_watch = crate::notification_worker::HoldWatch::default();
         let mut unresponsive = crate::notification_worker::UnresponsiveWatch::default();
+        // A call about a silent page that a pause ended: it is silenced at the next read of the page.
+        let mut unresponsive_ended = false;
         let mut operation = 0u64;
         let mut read_failures = 0u32;
         let mut retry_at = Instant::now();
@@ -959,6 +961,8 @@ fn run_owned(
             if paused {
                 // A pause ends the hold being timed: after it the one-minute count starts again.
                 hold_watch = crate::notification_worker::HoldWatch::default();
+                // So does it end a silence of the page: time spent paused is not the page's silence.
+                unresponsive_ended |= unresponsive.answered();
             }
             if !paused && !manual && (wait || Instant::now() < retry_at) && Instant::now() >= idle_at {
                 let seed = u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().map_err(|_| "search_unavailable")?);
@@ -988,7 +992,7 @@ fn run_owned(
                     Ok(step) => {
                         read_failures = 0;
                         // The page answers again: the call about a silent page ends here.
-                        if unresponsive.answered() {
+                        if unresponsive.answered() | std::mem::take(&mut unresponsive_ended) {
                             update(state, |s| s.attention = false)?;
                             sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
                             if let Ok(change) = presenter.update(
