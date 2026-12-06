@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.14
+
+### Fixes
+
+- After the page changed while the search was preparing an action, every later “no appointments” check showed “Participation needed” with no alert or notification. The search now just reads the page again.
+- In a hidden browser window, the search no longer tries to close the cookie banner once cookies have been accepted. The site could leave the closed banner on the page, and each reload tried a click the hidden window refused.
+
 ## 0.4.13
 
 ### New
