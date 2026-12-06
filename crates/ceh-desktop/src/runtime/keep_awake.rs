@@ -1,6 +1,7 @@
 //! While a search runs, the computer does not go to sleep on its own (a setting, on by default). The screen still
 //! turns off and locks as usual: only the idle sleep that would stop the browser and the search is held off. Closing
-//! a laptop's lid, or choosing Sleep, still puts it to sleep. Holding the sleep off never fails the search: where the
+//! a laptop's lid still puts it to sleep, and so does choosing Sleep on macOS and Windows; Linux's block
+//! inhibitor holds a chosen Sleep off until the hold ends. Holding the sleep off never fails the search: where the
 //! system refuses it, the search simply runs as before.
 
 /// Holds the computer awake until dropped. Dropped on the thread that made it (Windows ties it to that thread).
