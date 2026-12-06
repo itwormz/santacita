@@ -53,7 +53,7 @@ fn main() {
                         window
                             .set_title(&format!("CEH — проверка: {label} (без поиска)"))
                             .map_err(|_| "probe title")?;
-                        apply_native(&window, root.path(), &mut playback, change)
+                        apply_native(&window, root.path(), &mut playback, change, None)
                             .map_err(str::to_owned)?;
                         println!("{label}: {:?} {:?}", change.icon, change.sound);
                         std::thread::sleep(Duration::from_secs(4));
