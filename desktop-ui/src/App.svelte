@@ -1,7 +1,7 @@
 <script lang="ts">
 import {version as appVersion} from '../package.json';
 import {onMount} from 'svelte';
-import {searchHealth,type SearchHealth} from './search-health';
+import {replyBaseline,searchHealth,type SearchHealth} from './search-health';
 import {journalText,nextSelection} from './journal-copy';import {buildEntries,displayRows,type DisplayRow} from './journal-view';import {selectionScope,defaultWidths,resizeWidths,loadWidths,saveWidths,type JournalKind} from './journal-columns';import {journalMessage} from './journal-text';
 import {developerState,legacyCandidates,checkUpdates,type UpdateStatus,searchSnapshot,startSearch,controlSearch,showSearchBrowser,copyText,resetSession,loadStatistics,loadBudget,loadJournalHistory,setDailyTarget,tryAppointmentNow,resumeSearch,type SearchSnapshot,type SearchRow} from './bridge';
 import {budgetLine,sourceKey,waitReasonKey,attemptWindowLabel,showTryNowButton,canResume,type BudgetSummary} from './budget';
@@ -35,7 +35,7 @@ $effect(()=>{const id=selected;const active=search?.active;let current=true;if(n
 let health=$state<SearchHealth|null>(null);
 let healthLog=$state<{profile:string;time:number;reason:SearchHealth}[]>([]);
 onMount(()=>{
- let disposed=false, pending=false, statsAt=0, lastReply=performance.now();
+ let disposed=false, pending=false, statsAt=0, lastReply=performance.now(), lastTick=lastReply;
  async function poll(){
   if(pending)return;
   pending=true;
@@ -52,6 +52,7 @@ onMount(()=>{
  }
  function checkHealth(){
   now=Date.now();
+  const tick=performance.now();lastReply=replyBaseline(lastReply,lastTick,tick);lastTick=tick;
   const reason=search?.active?searchHealth(performance.now()-lastReply,search.worker_idle_ms??null):null;
   if(reason&&reason!==health&&search?.profile){
    healthLog=[...healthLog.slice(-249),{profile:search.profile,time:now,reason}];
