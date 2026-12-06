@@ -49,8 +49,8 @@ impl PausedPages {
     fn is_new(&self, realm: &str) -> bool {
         !self.saved.contains(realm)
     }
-    fn saved(&mut self, realm: String) -> bool {
-        self.saved.insert(realm)
+    fn saved(&mut self, realm: String) {
+        self.saved.insert(realm);
     }
 }
 
@@ -154,11 +154,13 @@ impl SearchDiagnostics {
         let Some(directory) = self.directory.clone().filter(|_| self.enabled && self.index < 512) else { return };
         let screenshot = console_capture_state() == CaptureState::Unlocked;
         let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
-        if !self.booking_pages.insert((page.realm.clone(), moment)) {
+        let key = (page.realm.clone(), moment);
+        if self.booking_pages.contains(&key) {
             return;
         }
         let Ok(now) = crate::current_time() else { return };
-        let stem = self.save_page(&directory, page, json!({"at": now, "page": "booking", "moment": moment}));
+        let Ok(stem) = self.save_page(&directory, page, json!({"at": now, "page": "booking", "moment": moment})) else { return };
+        self.booking_pages.insert(key);
         self.timeline.append("booking_page", json!({"file": stem, "moment": moment}));
     }
 
@@ -175,24 +177,26 @@ impl SearchDiagnostics {
         }
         let screenshot = console_capture_state() == CaptureState::Unlocked;
         let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
-        if !self.paused_pages.saved(page.realm.clone()) {
-            return;
-        }
         let Ok(now) = crate::current_time() else { return };
-        let stem = self.save_page(&directory, page, json!({"at": now, "page": "paused"}));
+        // Marked saved only once its files are written, so a failed write is tried again.
+        let Ok(stem) = self.save_page(&directory, page, json!({"at": now, "page": "paused"})) else { return };
+        self.paused_pages.saved(realm);
         self.timeline.append("paused_page", json!({"file": stem}));
     }
 
-    /// Write `NNNN.html`, the picture when the screen is unlocked, and `NNNN.json`; returns `NNNN`.
-    fn save_page(&mut self, directory: &Path, page: ceh_browser::evidence::PageEvidence, metadata: serde_json::Value) -> String {
-        self.index += 1;
-        let stem = format!("{:04}", self.index);
-        let _ = std::fs::write(directory.join(format!("{stem}.html")), page.html);
+    /// Write `NNNN.html`, the picture when the screen is unlocked, and `NNNN.json`; returns `NNNN`. The number is
+    /// taken only when the page and its metadata are written (a missing picture is not a failure).
+    fn save_page(
+        &mut self, directory: &Path, page: ceh_browser::evidence::PageEvidence, metadata: serde_json::Value,
+    ) -> std::io::Result<String> {
+        let stem = format!("{:04}", self.index + 1);
+        std::fs::write(directory.join(format!("{stem}.html")), page.html)?;
         if let Some(image) = page.image.filter(|_| console_capture_state() == CaptureState::Unlocked) {
             let _ = std::fs::write(directory.join(format!("{stem}.png")), image);
         }
-        let _ = std::fs::write(directory.join(format!("{stem}.json")), metadata.to_string());
-        stem
+        std::fs::write(directory.join(format!("{stem}.json")), metadata.to_string())?;
+        self.index += 1;
+        Ok(stem)
     }
 
     /// Persist events already received during handoff. No browser command or page capture is needed.
@@ -408,8 +412,9 @@ mod tests {
         assert!(pages.due(start));
         assert!(!pages.due(start + std::time::Duration::from_millis(1499)));
         assert!(pages.due(start + std::time::Duration::from_millis(1500)));
-        assert!(pages.is_new("realm-a") && pages.saved("realm-a".into()));
-        assert!(!pages.is_new("realm-a") && !pages.saved("realm-a".into()), "the same document is not saved again");
+        assert!(pages.is_new("realm-a"));
+        pages.saved("realm-a".into());
+        assert!(!pages.is_new("realm-a"), "the same document is not saved again");
         assert!(pages.is_new("realm-b"), "a new document is");
     }
     #[test]
