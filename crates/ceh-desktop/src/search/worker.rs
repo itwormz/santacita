@@ -991,8 +991,11 @@ fn run_owned(
                 let step = match driver.plan(browser.connection(), mono()) {
                     Ok(step) => {
                         read_failures = 0;
-                        // The page answers again: the call about a silent page ends here.
-                        if unresponsive.answered() | std::mem::take(&mut unresponsive_ended) {
+                        // The page answers again: the call about a silent page ends here, unless the certificate
+                        // reminder still calls for the certificate window on the same sign-in page.
+                        let answered = unresponsive.answered() | std::mem::take(&mut unresponsive_ended);
+                        let certificate_waits = certificate_rung && step.update().observation.kind == PageKind::AuthWait;
+                        if answered && !certificate_waits {
                             update(state, |s| s.attention = false)?;
                             sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
                             if let Ok(change) = presenter.update(
