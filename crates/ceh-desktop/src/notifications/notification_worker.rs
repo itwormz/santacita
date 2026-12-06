@@ -248,6 +248,31 @@ pub fn access_label(access_mode: &str, clave_method: &str) -> String {
 
 /// How long the search has waited on one page for a person: counted from the first look at that page, started
 /// again on another page and after any break (times are the search's own clock, in milliseconds).
+/// The page stopped answering the search (every read fails: often a browser window that waits for a person, such as
+/// a certificate choice). After a minute the person is called once; the next answer ends the call.
+#[derive(Default)]
+pub struct UnresponsiveWatch {
+    since: Option<u64>,
+    alerted: bool,
+}
+impl UnresponsiveWatch {
+    pub const ALERT_AFTER_MS: u64 = 60_000;
+    /// A failed read at `now_ms`: the seconds of silence when the alert is due now, once per silence.
+    pub fn failed(&mut self, now_ms: u64) -> Option<u64> {
+        let since = *self.since.get_or_insert(now_ms);
+        let silent = now_ms.saturating_sub(since);
+        if self.alerted || silent < Self::ALERT_AFTER_MS {
+            return None;
+        }
+        self.alerted = true;
+        Some(silent / 1000)
+    }
+    /// The page answered: whether an alert was raised for this silence (and must now be ended).
+    pub fn answered(&mut self) -> bool {
+        self.since = None;
+        std::mem::take(&mut self.alerted)
+    }
+}
 #[derive(Default)]
 pub struct HoldWatch {
     since: Option<(String, u64)>,

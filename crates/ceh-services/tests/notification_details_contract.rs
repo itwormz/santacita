@@ -198,3 +198,18 @@ fn the_help_message_follows_the_stopped_search_setting_and_is_translated() {
         }
     }
 }
+
+#[test]
+fn a_page_that_stopped_answering_asks_the_person_to_look_at_the_browser() {
+    let mut planner = NotificationPlanner::default();
+    let sent = planner.observe("profile", "Barcelona TIE", "Barcelona", &stuck_state("unresponsive", 60, "page_unresponsive"), "ru", &stuck_config()).unwrap();
+    let text = sent.iter().find(|i| i.channel() == "telegram").unwrap().message().to_owned();
+    for line in [
+        "✋ Нужна ваша помощь: страница не отвечает",
+        "Страница в браузере перестала отвечать боту. Чаще всего так бывает, когда в браузере открыто окно, которое ждёт вас: выбор сертификата, вход или сообщение сайта.",
+        "Что сделать: подтвердите или закройте это окно в окне Chrome.",
+        "Как только страница снова ответит, бот сам продолжит поиск, запускать ничего не нужно.",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in:\n{text}");
+    }
+}

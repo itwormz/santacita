@@ -590,6 +590,7 @@ fn run_owned(
         let mut clave_prompt = None;
         let mut clave_document = None;
         let mut hold_watch = crate::notification_worker::HoldWatch::default();
+        let mut unresponsive = crate::notification_worker::UnresponsiveWatch::default();
         let mut operation = 0u64;
         let mut read_failures = 0u32;
         let mut retry_at = Instant::now();
@@ -986,6 +987,19 @@ fn run_owned(
                 let step = match driver.plan(browser.connection(), mono()) {
                     Ok(step) => {
                         read_failures = 0;
+                        // The page answers again: the call about a silent page ends here.
+                        if unresponsive.answered() {
+                            update(state, |s| s.attention = false)?;
+                            sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
+                            if let Ok(change) = presenter.update(
+                                &driver.control(), sequence, mono(),
+                                crate::session_presentation::PresentationFrame { active: true, sound_enabled, ..Default::default() },
+                                &[FlowEffect::Silence],
+                            ) && let Ok(mut player) = sound.lock()
+                            {
+                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
+                            }
+                        }
                         if step.update().observation.kind != PageKind::AuthWait {
                             certificate_clicked = None;
                         }
@@ -1001,6 +1015,28 @@ fn run_owned(
                             .set_phase(&mut db, "unobserved", wall()?, mono())
                             .map_err(|_| "statistics_unavailable")?;
                         read_failures = read_failures.saturating_add(1);
+                        // A page that has not answered for a minute: most often a browser window waits for the person
+                        // (a certificate choice, a sign-in, a site message). Call them once, by sound and Telegram.
+                        if let Some(seconds) = unresponsive.failed(mono()) {
+                            update(state, |s| s.attention = true)?;
+                            sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
+                            if let Ok(change) = presenter.update(
+                                &driver.control(), sequence, mono(),
+                                crate::session_presentation::PresentationFrame { active: true, sound_enabled, ..Default::default() },
+                                &[FlowEffect::Alert],
+                            ) && let Ok(mut player) = sound.lock()
+                            {
+                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
+                            }
+                            notifications.observe(ceh_services::notifications::NotificationStateInput {
+                                document: Some("page_unresponsive".into()),
+                                page: PageKind::Unknown,
+                                attention: true,
+                                stuck_seconds: Some(seconds),
+                                hold_reason: Some("page_unresponsive".into()),
+                                ..Default::default()
+                            });
+                        }
                         if crate::certificate_reminder_due(certificate_clicked, certificate_rung, mono()) {
                             certificate_rung = true;
                             update(state, |s| s.attention = true)?;

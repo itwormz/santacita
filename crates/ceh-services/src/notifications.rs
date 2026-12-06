@@ -1028,11 +1028,21 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
                 "Бот нажал кнопку, но страница не изменилась.",
                 "нажмите её сами в окне Camoufox.",
             ),
+            "page_unresponsive" => (
+                "Нужна ваша помощь: страница не отвечает",
+                "Страница в браузере перестала отвечать боту. Чаще всего так бывает, когда в браузере открыто окно, которое ждёт вас: выбор сертификата, вход или сообщение сайта.",
+                "подтвердите или закройте это окно в окне Camoufox.",
+            ),
             _ => (
                 "Нужна ваша помощь: бот остановился",
                 "На странице нет того, что ждёт бот.",
                 "вернитесь на страницу поиска в окне Camoufox.",
             ),
+        };
+        let goes_on = if reason == "page_unresponsive" {
+            "Как только страница снова ответит, бот сам продолжит поиск, запускать ничего не нужно."
+        } else {
+            "Когда страница станет боту знакомой, он сам продолжит поиск, запускать ничего не нужно."
         };
         blocks.push(format!("✋ {}", tr(title, language)));
         blocks.push(head.join("\n"));
@@ -1041,7 +1051,7 @@ fn situation_message(kind: &str, event: &Value, language: &str, state: &Value) -
             tr(what, language),
             tr("Что сделать", language),
             tr(todo, language),
-            tr("Когда страница станет боту знакомой, он сам продолжит поиск, запускать ничего не нужно.", language)
+            tr(goes_on, language)
         ));
     } else if kind == "auth" {
         let (method, instruction) = match state["access"].as_str() {
