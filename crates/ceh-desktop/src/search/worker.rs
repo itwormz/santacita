@@ -1494,6 +1494,10 @@ fn run_owned(
                     browser.connection().take_events();
                 }
             }
+            // On a pause the person drives and no step reads the page; a booking handoff is left alone.
+            if paused && !manual {
+                diagnostics.paused_page(browser.connection(), &context);
+            }
             if manual || paused {
                 diagnostics.flush_handoff_network(browser.connection(), &mut driver);
             }

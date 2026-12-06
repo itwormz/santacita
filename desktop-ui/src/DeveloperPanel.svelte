@@ -34,7 +34,7 @@ const dash=(v:unknown)=>v===null||v===undefined||v===''?'—':String(v);
   </dl>{:else}<p class="muted">{t('Поиск не идёт')}</p>{/if}
  </section>
  <section><h2><Icon name="folder" size={16}/>{t('Последняя сессия')}</h2>
-  <p class="muted">{t('Диагностика поиска, если она включена в настройках: страницы, которые поиск прошёл сам (NNNN.html и NNNN.png), его шаги (timeline.jsonl) и запросы к сайту (icp-network.jsonl). Страницы на паузе и при ручном управлении сохраняет запись трека.')}</p>
+  <p class="muted">{t('Диагностика поиска, если она включена в настройках: страницы, которые прошёл поиск, в том числе на паузе (NNNN.html и NNNN.png), его шаги (timeline.jsonl) и запросы к сайту (icp-network.jsonl).')}</p>
   <div class="row wrap"><button type="button" disabled={busy} onclick={()=>void run(()=>developerOpen('session'))}><Icon name="folder" size={16}/>{t('Открыть папку сессии')}</button><button type="button" disabled={busy} onclick={()=>void exportSession()}><Icon name="download" size={16}/>{t('Выгрузить в архив')}</button></div>
   <p class="muted">{t('Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.')}</p>
  </section>
