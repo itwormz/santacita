@@ -214,3 +214,15 @@ fn a_written_page_keeps_its_html_without_profile_values_and_its_picture() {
     assert!(saved.contains("VistaMapa_Datatable") && saved.contains("colFecha1"), "the markup stays");
     assert!(!saved.contains("Y1234567X") && !saved.contains("García"), "profile values are blanked: {saved}");
 }
+
+#[test]
+fn a_name_in_its_html_escaped_spelling_is_blanked_in_the_saved_html() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile();
+    profile.full_name = "LI\u{a0}WU".into();
+    let mut recorder = LearningRecorder::create(root.path(), "run", &profile).unwrap();
+    let index = recorder.record(page_at("/icpplus/acEntrada", 1, &[], "doc-a")).unwrap();
+    recorder.attach(index, "<input value=\"LI&nbsp;WU\"><p>LI&nbsp;WU</p>", None);
+    let saved = std::fs::read_to_string(run_dir(root.path()).join("0001.html")).unwrap();
+    assert!(!saved.contains("LI&nbsp;WU"), "the escaped name is blanked: {saved}");
+}

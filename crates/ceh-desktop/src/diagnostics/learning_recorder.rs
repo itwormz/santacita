@@ -56,6 +56,10 @@ fn fold(text: &str) -> Vec<char> {
         })
         .collect()
 }
+/// A value as an HTML serializer writes it in text and attributes.
+fn html_escaped(text: &str) -> String {
+    text.replace('&', "&amp;").replace('\u{a0}', "&nbsp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
+}
 fn blank_known(text: &str, known: &[Vec<char>]) -> String {
     let original: Vec<char> = text.chars().collect();
     let folded = fold(text);
@@ -164,6 +168,8 @@ impl LearningRecorder {
         let secrets = [profile.document_number.clone(), profile.full_name.clone(), profile.phone.clone(), profile.email.clone()];
         sanitizer.register(secrets.clone());
         let mut known: Vec<Vec<char>> = secrets.iter().map(|secret| fold(secret)).filter(|f| f.len() >= 3).collect();
+        // The saved HTML spells a value as the browser serializes it (`LI&nbsp;WU`): blank that spelling too.
+        known.extend(secrets.iter().map(|secret| html_escaped(secret)).filter(|e| !secrets.contains(e)).map(|e| fold(&e)));
         known.extend(profile.full_name.split_whitespace().filter(|word| word.chars().count() >= 4).map(fold));
         Some(Self { directory, sanitizer, known, index: 0, last: None, stopped: false, read_at: None, noted: None })
     }
