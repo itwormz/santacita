@@ -246,8 +246,6 @@ pub fn access_label(access_mode: &str, clave_method: &str) -> String {
     }
 }
 
-/// How long the search has waited on one page for a person: counted from the first look at that page, started
-/// again on another page and after any break (times are the search's own clock, in milliseconds).
 /// The page stopped answering the search (every read fails: often a browser window that waits for a person, such as
 /// a certificate choice). After a minute the person is called once; the next answer ends the call.
 #[derive(Default)]
@@ -273,6 +271,9 @@ impl UnresponsiveWatch {
         std::mem::take(&mut self.alerted)
     }
 }
+
+/// How long the search has waited on one page for a person: counted from the first look at that page, started
+/// again on another page and after any break (times are the search's own clock, in milliseconds).
 #[derive(Default)]
 pub struct HoldWatch {
     since: Option<(String, u64)>,
