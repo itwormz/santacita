@@ -44,21 +44,21 @@ fn certificate_alarm_starts_only_after_actual_publication_and_rings_once() {
         vec![FlowEffect::ReobserveAt(10500)]
     );
     e.certificate_published(&guard, 10000).unwrap();
-    e.certificate_published(&guard, 12000).unwrap();
+    e.certificate_published(&guard, 11000).unwrap();
     assert_eq!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 14999)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 11999)
             .unwrap(),
-        vec![FlowEffect::ReobserveAt(15499)]
+        vec![FlowEffect::ReobserveAt(12499)]
     );
     assert_eq!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 15000)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 12000)
             .unwrap(),
-        vec![FlowEffect::Alert, FlowEffect::ReobserveAt(15500)]
+        vec![FlowEffect::Alert, FlowEffect::ReobserveAt(12500)]
     );
     assert_eq!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 15001)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 12001)
             .unwrap(),
-        vec![FlowEffect::ReobserveAt(15501)]
+        vec![FlowEffect::ReobserveAt(12501)]
     );
     assert!(matches!(
         e.observe(page(PageKind::Applicant), 16000)
@@ -92,7 +92,7 @@ fn pause_preserves_remaining_certificate_wait() {
     let mut e = engine();
     let guard = select(&mut e);
     e.certificate_published(&guard, 0).unwrap();
-    e.pause(2000).unwrap();
+    e.pause(1000).unwrap();
     assert!(
         e.observe_with_facts(page(PageKind::AuthWait), facts(), 10000)
             .unwrap()
@@ -100,12 +100,12 @@ fn pause_preserves_remaining_certificate_wait() {
     );
     e.resume(12000).unwrap();
     assert_eq!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 14999)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 12999)
             .unwrap(),
-        vec![FlowEffect::ReobserveAt(15499)]
+        vec![FlowEffect::ReobserveAt(13499)]
     );
     assert!(matches!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 15000)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 13000)
             .unwrap()
             .as_slice(),
         [FlowEffect::Alert, FlowEffect::ReobserveAt(_)]
@@ -124,12 +124,12 @@ fn already_published_selection_can_be_recorded_after_pause_without_alerting() {
     );
     e.resume(11000).unwrap();
     assert_eq!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 15999)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 12999)
             .unwrap(),
-        vec![FlowEffect::ReobserveAt(16499)]
+        vec![FlowEffect::ReobserveAt(13499)]
     );
     assert!(matches!(
-        e.observe_with_facts(page(PageKind::AuthWait), facts(), 16000)
+        e.observe_with_facts(page(PageKind::AuthWait), facts(), 13000)
             .unwrap()
             .as_slice(),
         [FlowEffect::Alert, FlowEffect::ReobserveAt(_)]
@@ -180,11 +180,11 @@ fn certificate_deadline_overflow_does_not_mutate_clock_or_control() {
             .unwrap(),
         vec![FlowEffect::ReobserveAt(501)]
     );
-    e.certificate_published(&guard, u64::MAX - 6000).unwrap();
-    e.pause(u64::MAX - 5000).unwrap();
-    assert_eq!(e.resume(u64::MAX - 3000), Err(FlowError::ClockOverflow));
+    e.certificate_published(&guard, u64::MAX - 3000).unwrap();
+    e.pause(u64::MAX - 2000).unwrap();
+    assert_eq!(e.resume(u64::MAX - 500), Err(FlowError::ClockOverflow));
     assert_eq!(e.control().mode(), ceh_core::control::ControlMode::Paused);
-    e.resume(u64::MAX - 4999).unwrap();
+    e.resume(u64::MAX - 1999).unwrap();
 }
 
 #[test]
@@ -223,8 +223,8 @@ fn certificate_wait_alerts_once_when_browser_reports_loading() {
     let mut e = engine();
     let guard = select(&mut e);
     e.certificate_published(&guard, 0).unwrap();
-    assert_eq!(e.observe(page(PageKind::Loading), 4999).unwrap(), vec![FlowEffect::ReobserveAt(5499)]);
-    assert_eq!(e.observe(page(PageKind::Loading), 5000).unwrap(), vec![FlowEffect::Alert, FlowEffect::ReobserveAt(5500)]);
-    assert_eq!(e.observe(page(PageKind::Loading), 5500).unwrap(), vec![FlowEffect::ReobserveAt(6000)]);
-    assert!(e.observe(page(PageKind::Applicant), 6000).unwrap().contains(&FlowEffect::Silence));
+    assert_eq!(e.observe(page(PageKind::Loading), 1999).unwrap(), vec![FlowEffect::ReobserveAt(2499)]);
+    assert_eq!(e.observe(page(PageKind::Loading), 2000).unwrap(), vec![FlowEffect::Alert, FlowEffect::ReobserveAt(2500)]);
+    assert_eq!(e.observe(page(PageKind::Loading), 2500).unwrap(), vec![FlowEffect::ReobserveAt(3000)]);
+    assert!(e.observe(page(PageKind::Applicant), 3000).unwrap().contains(&FlowEffect::Silence));
 }
