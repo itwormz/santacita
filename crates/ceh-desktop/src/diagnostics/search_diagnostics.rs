@@ -27,6 +27,31 @@ pub(crate) struct SearchDiagnostics {
     window_read: Option<std::time::Instant>,
     /// Booking pages already saved: the realm of the read and the moment.
     booking_pages: HashSet<(String, &'static str)>,
+    /// Pages saved while the search is paused.
+    paused_pages: PausedPages,
+}
+
+/// While the search is paused the person drives the browser and no step reads the page: it is looked at every
+/// 1.5 s, and each new document is saved once.
+#[derive(Default)]
+struct PausedPages {
+    read_at: Option<std::time::Instant>,
+    saved: HashSet<String>,
+}
+impl PausedPages {
+    fn due(&mut self, now: std::time::Instant) -> bool {
+        if self.read_at.is_some_and(|at| now.saturating_duration_since(at) < std::time::Duration::from_millis(1500)) {
+            return false;
+        }
+        self.read_at = Some(now);
+        true
+    }
+    fn is_new(&self, realm: &str) -> bool {
+        !self.saved.contains(realm)
+    }
+    fn saved(&mut self, realm: String) {
+        self.saved.insert(realm);
+    }
 }
 
 impl SearchDiagnostics {
@@ -41,7 +66,8 @@ impl SearchDiagnostics {
         ]);
         Self { archive, session, directory: None, collector: None, enabled: false, documents: HashSet::new(), index: 0,
             timeline: SessionTimeline::new(None), last_page: None,
-            blocked_documents: HashSet::new(), blocks: 0, header, window_state: None, window_read: None, booking_pages: HashSet::new() }
+            blocked_documents: HashSet::new(), blocks: 0, header, window_state: None, window_read: None, booking_pages: HashSet::new(),
+            paused_pages: PausedPages::default() }
     }
 
     pub(crate) fn set_enabled(
@@ -128,19 +154,53 @@ impl SearchDiagnostics {
         let Some(directory) = self.directory.clone().filter(|_| self.enabled && self.index < 512) else { return };
         let screenshot = console_capture_state() == CaptureState::Unlocked;
         let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
-        if !self.booking_pages.insert((page.realm.clone(), moment)) {
+        let key = (page.realm.clone(), moment);
+        if self.booking_pages.contains(&key) {
             return;
         }
-        self.index += 1;
-        let stem = format!("{:04}", self.index);
-        let _ = std::fs::write(directory.join(format!("{stem}.html")), page.html);
+        let Ok(now) = crate::current_time() else { return };
+        let Ok(stem) = self.save_page(&directory, page, json!({"at": now, "page": "booking", "moment": moment})) else { return };
+        self.booking_pages.insert(key);
+        self.timeline.append("booking_page", json!({"file": stem, "moment": moment}));
+    }
+
+    /// While the search is paused (never during a booking handoff): each new page the person opens, saved once, as
+    /// the search saves the pages it goes through itself. Read only, at most every 1.5 s.
+    pub(crate) fn paused_page(&mut self, connection: &mut BidiConnection, context: &str) {
+        let Some(directory) = self.directory.clone().filter(|_| self.enabled && self.index < 512) else { return };
+        if !self.paused_pages.due(std::time::Instant::now()) {
+            return;
+        }
+        let Some(realm) = ceh_browser::evidence::loaded_document(connection, context) else { return };
+        if !self.paused_pages.is_new(&realm) {
+            return;
+        }
+        let screenshot = console_capture_state() == CaptureState::Unlocked;
+        let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
+        // Another document started loading after the check: it is checked and saved once it has loaded.
+        if page.realm != realm {
+            return;
+        }
+        let Ok(now) = crate::current_time() else { return };
+        // Marked saved only once its files are written, so a failed write is tried again.
+        let Ok(stem) = self.save_page(&directory, page, json!({"at": now, "page": "paused"})) else { return };
+        self.paused_pages.saved(realm);
+        self.timeline.append("paused_page", json!({"file": stem}));
+    }
+
+    /// Write `NNNN.html`, the picture when the screen is unlocked, and `NNNN.json`; returns `NNNN`. The number is
+    /// taken only when the page and its metadata are written (a missing picture is not a failure).
+    fn save_page(
+        &mut self, directory: &Path, page: ceh_browser::evidence::PageEvidence, metadata: serde_json::Value,
+    ) -> std::io::Result<String> {
+        let stem = format!("{:04}", self.index + 1);
+        std::fs::write(directory.join(format!("{stem}.html")), page.html)?;
         if let Some(image) = page.image.filter(|_| console_capture_state() == CaptureState::Unlocked) {
             let _ = std::fs::write(directory.join(format!("{stem}.png")), image);
         }
-        let Ok(now) = crate::current_time() else { return };
-        let metadata = json!({"at": now, "page": "booking", "moment": moment});
-        let _ = std::fs::write(directory.join(format!("{stem}.json")), metadata.to_string());
-        self.timeline.append("booking_page", json!({"file": stem, "moment": moment}));
+        std::fs::write(directory.join(format!("{stem}.json")), metadata.to_string())?;
+        self.index += 1;
+        Ok(stem)
     }
 
     /// Persist events already received during handoff. No browser command or page capture is needed.
@@ -284,8 +344,9 @@ impl SearchDiagnostics {
 
 pub(crate) use crate::session_timeline::madrid_text;
 
+/// Whether this screen may be captured now: only a confirmed unlocked console session (macOS); unknown elsewhere.
 #[cfg(target_os = "macos")]
-fn console_capture_state() -> CaptureState {
+pub(crate) fn console_capture_state() -> CaptureState {
     use core_foundation::{
         base::{CFType, TCFType},
         boolean::CFBoolean,
@@ -310,7 +371,7 @@ fn console_capture_state() -> CaptureState {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn console_capture_state() -> CaptureState {
+pub(crate) fn console_capture_state() -> CaptureState {
     CaptureState::Unavailable
 }
 
@@ -348,6 +409,18 @@ mod tests {
         assert_eq!(count, 2_000);
     }
 
+    #[test]
+    fn a_paused_page_is_looked_at_every_one_and_a_half_seconds_and_saved_once() {
+        let mut pages = PausedPages::default();
+        let start = std::time::Instant::now();
+        assert!(pages.due(start));
+        assert!(!pages.due(start + std::time::Duration::from_millis(1499)));
+        assert!(pages.due(start + std::time::Duration::from_millis(1500)));
+        assert!(pages.is_new("realm-a"));
+        pages.saved("realm-a".into());
+        assert!(!pages.is_new("realm-a"), "the same document is not saved again");
+        assert!(pages.is_new("realm-b"), "a new document is");
+    }
     #[test]
     fn network_rows_are_appended_as_private_json_lines() {
         let dir = tempfile::tempdir().unwrap();

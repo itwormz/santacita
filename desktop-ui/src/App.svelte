@@ -1,7 +1,7 @@
 <script lang="ts">
 import {version as appVersion} from '../package.json';
 import {onMount} from 'svelte';
-import {searchHealth,type SearchHealth} from './search-health';
+import {replyBaseline,searchHealth,type SearchHealth} from './search-health';
 import {journalText,nextSelection} from './journal-copy';import {buildEntries,displayRows,type DisplayRow} from './journal-view';import {selectionScope,defaultWidths,resizeWidths,loadWidths,saveWidths,type JournalKind} from './journal-columns';import {journalMessage} from './journal-text';
 import {developerState,legacyCandidates,checkUpdates,type UpdateStatus,searchSnapshot,startSearch,controlSearch,showSearchBrowser,copyText,resetSession,loadStatistics,loadBudget,loadJournalHistory,setDailyTarget,tryAppointmentNow,resumeSearch,type SearchSnapshot,type SearchRow} from './bridge';
 import {budgetLine,sourceKey,waitReasonKey,attemptWindowLabel,showTryNowButton,canResume,type BudgetSummary} from './budget';
@@ -16,7 +16,7 @@ import Icon from './Icon.svelte';import AboutDialog from './AboutDialog.svelte';
 import {bootstrap,loadEditor,savePreferences,selectProfile,openDiagnostics,type Bootstrap,type ProfileEditorData,type Preferences} from './bridge';
 import ProfileEditor from './ProfileEditor.svelte';
 import {translate} from './i18n';
-let data=$state<Bootstrap|null>(null);let native=$state(false);let error=$state('');let tab=$state('work');let journal=$state('timeline');let selected=$state<string|null>(null);let language=$state('ru');let dark=$state(true);let sound=$state(true);let diagnostics=$state(false);let automaticUpdates=$state(true);let betaUpdates=$state(false);let editor=$state<ProfileEditorData|null>(null);let editingId=$state<string|null>(null);let loadingEditor=$state(false);let profileMenu=$state(false);let languageMenu=$state(false);let about=$state(false);
+let data=$state<Bootstrap|null>(null);let native=$state(false);let error=$state('');let tab=$state('work');let journal=$state('timeline');let selected=$state<string|null>(null);let language=$state('ru');let dark=$state(true);let sound=$state(true);let diagnostics=$state(false);let preventSleep=$state(true);let automaticUpdates=$state(true);let betaUpdates=$state(false);let editor=$state<ProfileEditorData|null>(null);let editingId=$state<string|null>(null);let loadingEditor=$state(false);let profileMenu=$state(false);let languageMenu=$state(false);let about=$state(false);
 let search=$state<SearchSnapshot|null>(null);let searchBusy=$state(false);let now=$state(Date.now());let statsRefresh=$state(0);let checkSummary=$state<{profile:string;day:string;today:number|null;all:number|null}|null>(null);
 const statisticsDay=$derived(madridDayKey(now));const todayChecks=$derived(checkSummary?.profile===selected&&checkSummary.day===statisticsDay?checkSummary.today:null);const allChecks=$derived(checkSummary?.profile===selected?checkSummary.all:null);
 let idleBudget=$state<BudgetSummary|null>(null);let budgetDialog=$state(false);let notice=$state('');let confirmRequest=$state(false);
@@ -35,7 +35,7 @@ $effect(()=>{const id=selected;const active=search?.active;let current=true;if(n
 let health=$state<SearchHealth|null>(null);
 let healthLog=$state<{profile:string;time:number;reason:SearchHealth}[]>([]);
 onMount(()=>{
- let disposed=false, pending=false, statsAt=0, lastReply=performance.now();
+ let disposed=false, pending=false, statsAt=0, lastReply=performance.now(), lastTick=lastReply;
  async function poll(){
   if(pending)return;
   pending=true;
@@ -52,6 +52,7 @@ onMount(()=>{
  }
  function checkHealth(){
   now=Date.now();
+  const tick=performance.now();lastReply=replyBaseline(lastReply,lastTick,tick);lastTick=tick;
   const reason=search?.active?searchHealth(performance.now()-lastReply,search.worker_idle_ms??null):null;
   if(reason&&reason!==health&&search?.profile){
    healthLog=[...healthLog.slice(-249),{profile:search.profile,time:now,reason}];
@@ -120,11 +121,11 @@ async function copyJournal(all=false){journalMenu=null;try{await copyText(journa
 function journalKey(event:KeyboardEvent){if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='c'&&pickedIndexes.length){event.preventDefault();void copyJournal();}else if(event.key==='Escape'){picked=[];journalMenu=null;}}
 const writes=new SerialWrites();
 let preferenceWrites:PersistedValue<Preferences>|null=null;let selectionWrites:PersistedValue<string|null>|null=null;
-let preferences=$derived({dark,sound,diagnostics,automatic_updates:automaticUpdates,beta_updates:betaUpdates,language});
+let preferences=$derived({dark,sound,diagnostics,automatic_updates:automaticUpdates,beta_updates:betaUpdates,prevent_sleep:preventSleep,language});
 function initializeWrites(next:Bootstrap){if(!preferenceWrites){applyPreferences(next.preferences);preferenceWrites=new PersistedValue({...next.preferences},savePreferences,writes);}if(!selectionWrites)selectionWrites=new PersistedValue<string|null>(next.selected_profile,async id=>{if(id)await selectProfile(id);},writes);}
-function applyPreferences(value:Preferences){dark=value.dark;sound=value.sound;diagnostics=value.diagnostics;automaticUpdates=value.automatic_updates;betaUpdates=value.beta_updates;language=value.language;if(data)data.preferences=value;}
+function applyPreferences(value:Preferences){dark=value.dark;sound=value.sound;diagnostics=value.diagnostics;automaticUpdates=value.automatic_updates;betaUpdates=value.beta_updates;preventSleep=value.prevent_sleep;language=value.language;if(data)data.preferences=value;}
 async function persistPreferences(){if(!data||!preferenceWrites)return;const controller=preferenceWrites;const result=await controller.set({...preferences});if(controller.isCurrent(result)){applyPreferences(result.value);if(!result.ok)error='Не удалось сохранить настройки';else if(error==='Не удалось сохранить настройки')error='';}}
-function changePreference(key:keyof Preferences,value:boolean|string){if(key==='dark')dark=Boolean(value);else if(key==='sound')sound=Boolean(value);else if(key==='diagnostics')diagnostics=Boolean(value);else if(key==='automatic_updates')automaticUpdates=Boolean(value);else if(key==='beta_updates'){betaUpdates=Boolean(value);updateChecks.invalidate();update=null;updateState='idle';updateTried=false;}else if(key==='language')language=String(value);void persistPreferences();}
+function changePreference(key:keyof Preferences,value:boolean|string){if(key==='dark')dark=Boolean(value);else if(key==='sound')sound=Boolean(value);else if(key==='diagnostics')diagnostics=Boolean(value);else if(key==='prevent_sleep')preventSleep=Boolean(value);else if(key==='automatic_updates')automaticUpdates=Boolean(value);else if(key==='beta_updates'){betaUpdates=Boolean(value);updateChecks.invalidate();update=null;updateState='idle';updateTried=false;}else if(key==='language')language=String(value);void persistPreferences();}
 async function chooseProfile(id:string){if(!selectionWrites)return;selected=id;profileMenu=false;const controller=selectionWrites;const result=await controller.set(id);if(controller.isCurrent(result)){selected=result.value;if(!result.ok)error='Не удалось сохранить выбор профиля';else if(error==='Не удалось сохранить выбор профиля')error='';}}
 async function openFolder(){try{await openDiagnostics();}catch{error='Не удалось открыть папку диагностики';}}
 
@@ -132,7 +133,7 @@ const service=(procedure:string)=>t(procedure==='regreso'?'Autorización de regr
 // The track recording is on (turned on in the developer window): a red dot says so, so it is not left on by accident.
 let recording=$state(false);
 onMount(()=>{const check=async()=>{try{recording=(await developerState()).learning.on;}catch{/* preview */}};void check();const timer=setInterval(()=>void check(),3000);return()=>clearInterval(timer);});
-onMount(()=>{bootstrap().then(result=>{data=result.data;native=result.native;selected=data.selected_profile;language=data.preferences.language;dark=data.preferences.dark;sound=data.preferences.sound;diagnostics=data.preferences.diagnostics;automaticUpdates=data.preferences.automatic_updates;betaUpdates=data.preferences.beta_updates;initializeWrites(result.data);void offerImport();}).catch(()=>{error='Не удалось прочитать профили';});});
+onMount(()=>{bootstrap().then(result=>{data=result.data;native=result.native;selected=data.selected_profile;language=data.preferences.language;dark=data.preferences.dark;sound=data.preferences.sound;diagnostics=data.preferences.diagnostics;preventSleep=data.preferences.prevent_sleep;automaticUpdates=data.preferences.automatic_updates;betaUpdates=data.preferences.beta_updates;initializeWrites(result.data);void offerImport();}).catch(()=>{error='Не удалось прочитать профили';});});
 function closePopups(event:PointerEvent){const target=event.target as Element;if(!target.closest('.profile-picker'))profileMenu=false;if(!target.closest('.language-picker'))languageMenu=false;if(!target.closest('.more-picker'))moreMenu=false;}
 async function editProfile(id:string|null){if(loadingEditor)return;loadingEditor=true;try{await writes.settled();editor=await loadEditor(id);editingId=id;error='';}catch{error='Не удалось открыть профиль';}finally{loadingEditor=false;}}
 async function profileSaved(id:string){editor=null;selected=id;try{if(!selectionWrites){const initial=await bootstrap();data=initial.data;initializeWrites(initial.data);}const selection=await selectionWrites?.set(id);if(selection&&!selection.ok)throw new Error('selection_failed');const result=await bootstrap();data=result.data;error='';}catch{error='Профиль сохранён. Не удалось обновить список профилей';}}

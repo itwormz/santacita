@@ -387,6 +387,7 @@ impl SearchController {
                         &root,
                         &mut player,
                         terminal_change(requested_stop, result.is_err(), enabled),
+                        None,
                     );
                 }
                 let _ = clear_budget(&state);

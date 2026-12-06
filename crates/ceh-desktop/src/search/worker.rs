@@ -590,11 +590,19 @@ fn run_owned(
         let mut clave_prompt = None;
         let mut clave_document = None;
         let mut hold_watch = crate::notification_worker::HoldWatch::default();
+        let mut unresponsive = crate::notification_worker::UnresponsiveWatch::default();
+        // Each silence is its own notification: a second one after a pause is sent, not taken for a repeat.
+        let mut silences = 0u64;
+        // A call about a silent page that a pause ended: it is silenced at the next read of the page.
+        let mut unresponsive_ended = false;
         let mut operation = 0u64;
         let mut read_failures = 0u32;
         let mut retry_at = Instant::now();
         let mut preferences_at = Instant::now() - Duration::from_secs(3);
         let mut sound_enabled = false;
+        // Held while the search runs (the setting is read with the others at the top of each pass); released when the
+        // search ends.
+        let mut keep_awake: Option<crate::keep_awake::KeepAwake> = None;
         let mut page_checked = Instant::now();
         // The page the person has already been given time to read: the first action on a new one waits to read it.
         let mut read_document: Option<String> = None;
@@ -695,6 +703,15 @@ fn run_owned(
             if wanted != learning_root {
                 learning = wanted.as_deref().and_then(|root| crate::learning_recorder::LearningRecorder::start(root, profile));
                 learning_root = wanted;
+            }
+            // The settings, at most every 3 s: at the top of every pass, so a page that never answers still gets them.
+            if preferences_at.elapsed() >= Duration::from_secs(3) {
+                if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru") {
+                    sound_enabled = bundle.preferences.sound;
+                    crate::keep_awake::KeepAwake::follow(&mut keep_awake, bundle.preferences.prevent_sleep);
+                    diagnostics.set_enabled(bundle.preferences.diagnostics, browser.connection(), &mut driver, &context);
+                }
+                preferences_at = Instant::now();
             }
             browser.connection().set_drop_events_on_overflow(driver.control().mode() != ControlMode::Automatic);
             while let Ok(message) = receiver.try_recv() {
@@ -956,6 +973,8 @@ fn run_owned(
             if paused {
                 // A pause ends the hold being timed: after it the one-minute count starts again.
                 hold_watch = crate::notification_worker::HoldWatch::default();
+                // So does it end a silence of the page: time spent paused is not the page's silence.
+                unresponsive_ended |= unresponsive.answered();
             }
             if !paused && !manual && (wait || Instant::now() < retry_at) && Instant::now() >= idle_at {
                 let seed = u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().map_err(|_| "search_unavailable")?);
@@ -984,6 +1003,22 @@ fn run_owned(
                 let step = match driver.plan(browser.connection(), mono()) {
                     Ok(step) => {
                         read_failures = 0;
+                        // The page answers again: the call about a silent page ends here, unless the certificate
+                        // reminder still calls for the certificate window on the same sign-in page.
+                        let answered = unresponsive.answered() | std::mem::take(&mut unresponsive_ended);
+                        let certificate_waits = certificate_rung && step.update().observation.kind == PageKind::AuthWait;
+                        if answered && !certificate_waits {
+                            update(state, |s| s.attention = false)?;
+                            sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
+                            if let Ok(change) = presenter.update(
+                                &driver.control(), sequence, mono(),
+                                crate::session_presentation::PresentationFrame { active: true, sound_enabled, ..Default::default() },
+                                &[FlowEffect::Silence],
+                            ) && let Ok(mut player) = sound.lock()
+                            {
+                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
+                            }
+                        }
                         if step.update().observation.kind != PageKind::AuthWait {
                             certificate_clicked = None;
                         }
@@ -999,6 +1034,29 @@ fn run_owned(
                             .set_phase(&mut db, "unobserved", wall()?, mono())
                             .map_err(|_| "statistics_unavailable")?;
                         read_failures = read_failures.saturating_add(1);
+                        // A page that has not answered for a minute: most often a browser window waits for the person
+                        // (a certificate choice, a sign-in, a site message). Call them once, by sound and Telegram.
+                        if let Some(seconds) = unresponsive.failed(mono()) {
+                            silences = silences.saturating_add(1);
+                            update(state, |s| s.attention = true)?;
+                            sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
+                            if let Ok(change) = presenter.update(
+                                &driver.control(), sequence, mono(),
+                                crate::session_presentation::PresentationFrame { active: true, sound_enabled, ..Default::default() },
+                                &[FlowEffect::Alert],
+                            ) && let Ok(mut player) = sound.lock()
+                            {
+                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
+                            }
+                            notifications.observe(ceh_services::notifications::NotificationStateInput {
+                                document: Some(format!("page_unresponsive:{silences}")),
+                                page: PageKind::Unknown,
+                                attention: true,
+                                stuck_seconds: Some(seconds),
+                                hold_reason: Some("page_unresponsive".into()),
+                                ..Default::default()
+                            });
+                        }
                         if crate::certificate_reminder_due(certificate_clicked, certificate_rung, mono()) {
                             certificate_rung = true;
                             update(state, |s| s.attention = true)?;
@@ -1017,7 +1075,7 @@ fn run_owned(
                                 &[FlowEffect::Alert],
                             ) && let Ok(mut player) = sound.lock()
                             {
-                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change);
+                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
                             }
                         }
                         let delay = observation_retry_ms(read_failures);
@@ -1462,13 +1520,6 @@ fn run_owned(
                 s.counters = stats.counters();
             })?;
             sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
-            if preferences_at.elapsed() >= Duration::from_secs(3) {
-                if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru") {
-                    sound_enabled = bundle.preferences.sound;
-                    diagnostics.set_enabled(bundle.preferences.diagnostics, browser.connection(), &mut driver, &context);
-                }
-                preferences_at = Instant::now();
-            }
             diagnostics.window_state(browser.connection(), &context);
             // Learning mode (developer): the page as it is now, in any control mode, at most every 1.5 s.
             if let Some(recorder) = learning.as_mut()
@@ -1478,7 +1529,20 @@ fn run_owned(
                 let person_drives = driver.control().mode() != ControlMode::Automatic;
                 browser.connection().set_drop_events_on_overflow(person_drives);
                 match ceh_browser::learning::read_page(browser.connection(), &serde_json::json!({"context": &context, "sandbox": "ceh"})) {
-                    Ok(page) => recorder.record(page),
+                    Ok(page) => {
+                        // A screenshot needs a confirmed unlocked screen before and after it, as for the diagnostics.
+                        let unlocked = || crate::search_diagnostics::console_capture_state() == crate::diagnostic_capture::CaptureState::Unlocked;
+                        let load = page.load.clone();
+                        // The copy is kept only if it was read from the recorded document: the page's load stamp,
+                        // read again in the copy's realm, must be the recorded one (a navigation in between drops it).
+                        if let Some(index) = recorder.record(page)
+                            && let Some(copy) = ceh_browser::evidence::read_page(browser.connection(), &context, unlocked())
+                            && ceh_browser::learning::read_page(browser.connection(), &serde_json::json!({"realm": &copy.realm}))
+                                .is_ok_and(|same| same.load == load)
+                        {
+                            recorder.attach(index, &copy.html, copy.image.as_deref().filter(|_| unlocked()));
+                        }
+                    }
                     Err(ceh_browser::learning::ReadFailure::Call(error)) => recorder.note(&format!("read_failed_call:{error:?}")),
                     Err(ceh_browser::learning::ReadFailure::Empty) => recorder.note("read_empty"),
                     Err(ceh_browser::learning::ReadFailure::Invalid) => recorder.note("read_invalid"),
@@ -1487,6 +1551,10 @@ fn run_owned(
                     diagnostics.flush_handoff_network(browser.connection(), &mut driver);
                     browser.connection().take_events();
                 }
+            }
+            // On a pause the person drives and no step reads the page; a booking handoff is left alone.
+            if paused && !manual {
+                diagnostics.paused_page(browser.connection(), &context);
             }
             if manual || paused {
                 diagnostics.flush_handoff_network(browser.connection(), &mut driver);
@@ -1512,7 +1580,7 @@ fn run_owned(
                 .map_err(|_| "search_control_failed")?;
             if let Ok(mut player) = sound.lock() {
                 let _ =
-                    crate::session_presentation::apply_native(window, root, &mut player, change);
+                    crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
             }
             std::thread::sleep(Duration::from_millis(500));
         }

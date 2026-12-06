@@ -6,11 +6,11 @@ import {invoke,isTauri} from '@tauri-apps/api/core';
 import {sharedRequest} from './shared-request';
 import {version} from '../package.json';
 export interface ProfileSummary {id:string;label:string;procedure:string;province:string;valid:boolean}
-export interface Preferences {dark:boolean;diagnostics:boolean;sound:boolean;language:string;automatic_updates:boolean;beta_updates:boolean}
+export interface Preferences {dark:boolean;diagnostics:boolean;sound:boolean;language:string;automatic_updates:boolean;beta_updates:boolean;prevent_sleep:boolean}
 export interface Bootstrap {preview_source?:string;version:string;profiles:ProfileSummary[];preferences:Preferences;selected_profile:string|null;browser_connected:boolean;import_incomplete?:boolean}
 export async function bootstrap():Promise<{data:Bootstrap;native:boolean}>{
  if(isTauri())return {data:await invoke<Bootstrap>('desktop_bootstrap'),native:true};
- return {native:false,data:{version,profiles:[],preferences:{dark:true,diagnostics:false,sound:true,language:'ru',automatic_updates:false,beta_updates:false},selected_profile:null,browser_connected:false}};
+ return {native:false,data:{version,profiles:[],preferences:{dark:true,diagnostics:false,sound:true,language:'ru',automatic_updates:false,beta_updates:false,prevent_sleep:true},selected_profile:null,browser_connected:false}};
 }
 export interface ProfileDraft {id:string;label:string;enabled:boolean;procedure:string;province:string;office:string;document_type:string;document_number:string;full_name:string;nationality:string;phone:string;email:string;access_mode:string;clave_method:string;fill_mode:string;no_slots_mode:string;applicant_no_slots_mode:string;subprocedure:string|null;timezone:string;browser_session:string;browser?:string}
 export type AppointmentProtection = import('./validation').Protection;
@@ -83,13 +83,12 @@ export async function legacyImport(name:string):Promise<{copied:number;kept:numb
 export async function resetSession(id:string):Promise<'reset'|'restarted'>{return invoke('reset_session',{id});}
 export async function copyStartupReport(id:string):Promise<void>{return invoke('startup_report_copy',{id});}
 export async function latestStartupReport():Promise<string|null>{return invoke('startup_report_latest');}
-export interface DeveloperState {learning:{on:boolean;folder:string|null};folders:Record<string,string>;live:Record<string,any>|null;search_active:boolean}
+export interface DeveloperState {learning:{on:boolean;folder:string|null};live:Record<string,any>|null;search_active:boolean}
 export interface DeveloperEnvironment {app:string;system:string;architecture:string;data:string;browsers:{id:string;name:string;version:string;path:string;support:string}[];chromium_arguments:string[];learning_variable:boolean}
 export async function developerState():Promise<DeveloperState>{return invoke('developer_state');}
 export async function developerEnvironment():Promise<DeveloperEnvironment>{return invoke('developer_environment');}
 export async function developerLearning(on:boolean):Promise<DeveloperState>{return invoke('developer_learning',{on});}
-export async function developerOpen(folder:'data'|'diagnostics'|'reports'|'learning'):Promise<void>{return invoke('developer_open',{folder});}
-export async function developerCopyEnvironment():Promise<void>{return invoke('developer_copy_environment');}
+export async function developerOpen(folder:'session'|'learning'):Promise<void>{return invoke('developer_open',{folder});}
 export async function developerExport():Promise<string>{return invoke('developer_export');}
 export async function developerSiteCheck(browser:string):Promise<{result:string;code?:string;page?:string;browser:string;seconds:number}>{return invoke('developer_site_check',{browser});}
 export async function loadBrowsers():Promise<InstalledBrowser[]>{return invoke('installed_browsers');}

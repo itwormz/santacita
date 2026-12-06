@@ -151,6 +151,8 @@ Se comprueban en Acerca de, al iniciar y una vez al día. La descarga y la insta
 
 El ajuste *Ofrecer versiones beta* añade a las estables las betas de versiones posteriores (0.5.0 y superiores). Está desactivado por defecto y se importa desde Python 0.3.8.
 
+El ajuste *No dejar que el ordenador se suspenda* (activado por defecto) evita que el ordenador se suspenda solo mientras la búsqueda está en marcha: suspendido, el navegador y la búsqueda se detienen. La pantalla se apaga y se bloquea como siempre, y cerrar la tapa del portátil o elegir Suspender lo suspende igualmente. macOS y Windows lo hacen por sí mismos; en Linux se usa `systemd-inhibit`, que además rechaza Suspender mientras la búsqueda está en marcha: elíjalo de nuevo cuando la búsqueda se haya detenido (cerrar la tapa funciona igual).
+
 <p align="center"><img src="docs/images/settings-dark.png" width="720" alt="Ajustes de la aplicación"></p>
 
 ## 📥 Instalación
@@ -234,7 +236,7 @@ Rust, Tauri 2, Svelte 5 y TypeScript. SQLite y perfiles YAML compatibles. Contro
 
 [Compilación y pruebas](docs/BUILD.md)
 
-**Ventana de desarrollo.** Se abre con tres clics en la pequeña llave inglesa de la esquina inferior derecha de la ventana «Acerca de». En ella se activa la grabación de las páginas por las que pasa la búsqueda, también cuando usted maneja el navegador a mano: un archivo por página (estructura, formularios y texto visible) y el recorrido entre páginas, en la carpeta `data/learning`. Los valores escritos, los datos del perfil, teléfonos, correos y DNI/NIE se tachan. `CEH_LEARNING=<carpeta>` al iniciar sigue activando la grabación. La ventana también muestra lo que hace el bot, abre las carpetas de la aplicación, exporta la última sesión en un zip y comprueba si se abre la página de inicio del sitio. El diagnóstico lee todas las páginas del sitio, sea cual sea su ruta (Madrid usa `icpplustiem`).
+**Ventana de desarrollo.** Se abre con tres clics en la pequeña llave inglesa de la esquina inferior derecha de la ventana «Acerca de». En ella se activa la grabación de las páginas por las que pasa la búsqueda, también cuando usted maneja el navegador a mano: de cada página su estructura, formularios y texto visible, una copia de su HTML y una captura de pantalla, y el recorrido entre páginas, en la carpeta `data/learning`. En el texto y el HTML se tachan los datos del perfil, teléfonos, correos y DNI/NIE; la captura muestra la página tal cual. `CEH_LEARNING=<carpeta>` al iniciar sigue activando la grabación. La ventana también muestra lo que hace el bot, abre la última grabación y la carpeta de diagnóstico de la última sesión (sus páginas, pasos y peticiones al sitio), exporta la última sesión en un zip para el desarrollador y comprueba si se abre la página de inicio del sitio. El diagnóstico lee todas las páginas del sitio, sea cual sea su ruta (Madrid usa `icpplustiem`).
 
 ## 💜 Agradecimientos
 

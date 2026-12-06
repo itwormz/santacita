@@ -94,6 +94,15 @@ pub fn read_page(connection: &mut BidiConnection, context: &str, screenshot: boo
     Some(PageEvidence { realm, html, image })
 }
 
+/// The realm of the document now in `context`, once it has finished loading: another document gives another realm, so
+/// a caller can tell a new page from one it already saved without copying it. Read only and bounded (1 s).
+pub fn loaded_document(connection: &mut BidiConnection, context: &str) -> Option<String> {
+    let reply = connection.call_before("script.evaluate", json!({
+        "expression":"document.readyState","target":{"context":context,"sandbox":"ceh-evidence"},"awaitPromise":false
+    }), std::time::Instant::now() + std::time::Duration::from_secs(1)).ok()?;
+    (reply["result"]["value"] == "complete").then(|| reply["realm"].as_str().map(str::to_owned)).flatten()
+}
+
 /// The protection script's cookie for the check is there (`TSPD_101`, set when its script has run on the page).
 /// Names only; if the site renames it, nothing is lost but the shortcut (the start wait then runs its full length).
 /// The device cookie `TSPD_101_DID` alone does not count, and `f5_cspm` only comes much later on this site.

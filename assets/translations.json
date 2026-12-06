@@ -1,5 +1,9 @@
 {
   "en": {
+    "Нужна ваша помощь: страница не отвечает": "Your help is needed: the page is not responding",
+    "Страница в браузере перестала отвечать боту. Чаще всего так бывает, когда в браузере открыто окно, которое ждёт вас: выбор сертификата, вход или сообщение сайта.": "The page in the browser stopped responding to the bot. This usually means a window in the browser is waiting for you: a certificate choice, a sign-in or a message from the site.",
+    "подтвердите или закройте это окно в окне Camoufox.": "confirm or close that window in the Camoufox window.",
+    "Как только страница снова ответит, бот сам продолжит поиск, запускать ничего не нужно.": "As soon as the page responds again, the bot continues the search by itself; there is nothing to start.",
     "⚠️ ICP отклонил запрос. Попытка остановлена.": "⚠️ ICP rejected the request. The attempt stopped.",
     "Ответьте на последнее сообщение с изображением CAPTCHA.": "Reply to the latest message with the CAPTCHA image.",
     "🔄 Страница обновила код с изображения.": "🔄 The page refreshed the code in the image.",
@@ -1228,6 +1232,10 @@
     "Сайт недоступен": "Site unavailable"
   },
   "es": {
+    "Нужна ваша помощь: страница не отвечает": "Se necesita su ayuda: la página no responde",
+    "Страница в браузере перестала отвечать боту. Чаще всего так бывает, когда в браузере открыто окно, которое ждёт вас: выбор сертификата, вход или сообщение сайта.": "La página del navegador dejó de responder al bot. Suele pasar cuando en el navegador hay una ventana que le espera: la elección del certificado, un inicio de sesión o un mensaje del sitio.",
+    "подтвердите или закройте это окно в окне Camoufox.": "confirme o cierre esa ventana en la ventana de Camoufox.",
+    "Как только страница снова ответит, бот сам продолжит поиск, запускать ничего не нужно.": "En cuanto la página vuelva a responder, el bot seguirá la búsqueda por sí solo; no hace falta iniciar nada.",
     "⚠️ ICP отклонил запрос. Попытка остановлена.": "⚠️ ICP rechazó la solicitud. Se detuvo el intento.",
     "Ответьте на последнее сообщение с изображением CAPTCHA.": "Responda al último mensaje con la imagen del CAPTCHA.",
     "🔄 Страница обновила код с изображения.": "🔄 La página ha actualizado el código de la imagen.",

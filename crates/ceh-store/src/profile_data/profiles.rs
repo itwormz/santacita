@@ -58,6 +58,12 @@ pub struct DesktopPreferences {
     pub automatic_updates: bool,
     #[serde(default)]
     pub beta_updates: bool,
+    /// While a search runs, the computer does not go to sleep on its own (the screen still turns off and locks).
+    #[serde(default = "keep_awake_default")]
+    pub prevent_sleep: bool,
+}
+fn keep_awake_default() -> bool {
+    true
 }
 pub struct LoadedProfile {
     pub validation: ValidationReport,
@@ -460,6 +466,7 @@ fn load_document(
         language,
         automatic_updates: bool_field(desktop, "automatic_updates", true),
         beta_updates: matches!(desktop.get("beta_updates"),Some(RawValue::Bool(true))),
+        prevent_sleep: bool_field(desktop, "prevent_sleep", true),
     };
     let last_profile_id = match desktop.get("last_profile_id") {
         Some(RawValue::String(s)) => Some(s.clone()),

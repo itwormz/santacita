@@ -1,5 +1,5 @@
 use ceh_core::model::PageKind;
-use ceh_desktop::notification_worker::{HoldWatch, LiveNotifications, LiveSettings, NotificationWorker, prepare_for_start};
+use ceh_desktop::notification_worker::{HoldWatch, LiveNotifications, LiveSettings, NotificationWorker, UnresponsiveWatch, prepare_for_start};
 use ceh_services::notifications::{
     DeliveryOutcome, NotificationError, NotificationPlanner, NotificationStateInput, prepare_notifications,
 };
@@ -284,4 +284,17 @@ fn a_slow_delivery_cannot_grow_the_pending_queue() {
     drop(release);
     drop(worker);
     assert_eq!(rejected.load(std::sync::atomic::Ordering::Relaxed), 968);
+}
+
+#[test]
+fn a_page_that_does_not_answer_for_a_minute_raises_one_alert_and_an_answer_ends_it() {
+    let mut watch = UnresponsiveWatch::default();
+    assert_eq!(watch.failed(1_000), None);
+    assert_eq!(watch.failed(60_999), None, "under a minute is an ordinary slow page");
+    assert_eq!(watch.failed(61_000), Some(60), "one alert after a minute");
+    assert_eq!(watch.failed(600_000), None, "and only one");
+    assert!(watch.answered(), "the answer ends the alert");
+    assert!(!watch.answered(), "nothing to end twice");
+    assert_eq!(watch.failed(700_000), None, "a new silence counts from its own start");
+    assert!(!watch.answered(), "a short silence raised nothing");
 }

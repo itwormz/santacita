@@ -199,3 +199,30 @@ fn a_failure_to_read_is_noted_once_per_kind_until_a_page_is_read_again() {
     let names: Vec<_> = events.iter().map(|e| e["event"].as_str().unwrap()).collect();
     assert_eq!(names, ["read_failed_call", "read_empty", "read_failed_call"]);
 }
+
+#[test]
+fn a_written_page_keeps_its_html_without_profile_values_and_its_picture() {
+    let root = tempfile::tempdir().unwrap();
+    let mut recorder = LearningRecorder::create(root.path(), "run", &profile()).unwrap();
+    let index = recorder.record(page_at("/icpplus/acOfertarCita", 1, &[], "doc-a")).unwrap();
+    assert_eq!(recorder.record(page_at("/icpplus/acOfertarCita", 1, &[], "doc-a")), None, "a repeat is not written");
+    let html = "<table id=\"VistaMapa_Datatable\"><td class=\"colFecha1\">LIBRE</td></table><input value=\"Y1234567X\"><p>Ana García Pérez</p>";
+    recorder.attach(index, html, Some(b"\x89PNG\r\n\x1a\nfixture"));
+    let dir = run_dir(root.path());
+    assert_eq!(files(&dir), ["0001.html", "0001.json", "0001.png", "path.jsonl"]);
+    let saved = std::fs::read_to_string(dir.join("0001.html")).unwrap();
+    assert!(saved.contains("VistaMapa_Datatable") && saved.contains("colFecha1"), "the markup stays");
+    assert!(!saved.contains("Y1234567X") && !saved.contains("García"), "profile values are blanked: {saved}");
+}
+
+#[test]
+fn a_name_in_its_html_escaped_spelling_is_blanked_in_the_saved_html() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile();
+    profile.full_name = "LI\u{a0}WU".into();
+    let mut recorder = LearningRecorder::create(root.path(), "run", &profile).unwrap();
+    let index = recorder.record(page_at("/icpplus/acEntrada", 1, &[], "doc-a")).unwrap();
+    recorder.attach(index, "<input value=\"LI&nbsp;WU\"><p>LI&nbsp;WU</p>", None);
+    let saved = std::fs::read_to_string(run_dir(root.path()).join("0001.html")).unwrap();
+    assert!(!saved.contains("LI&nbsp;WU"), "the escaped name is blanked: {saved}");
+}

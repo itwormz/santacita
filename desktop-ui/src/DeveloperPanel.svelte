@@ -2,7 +2,7 @@
 // The developer window: three clicks on the small wrench in About. Debugging aids for the owner; nothing here shows a
 // value the person typed or keeps in a profile.
 import {onMount} from 'svelte';import Icon from './Icon.svelte';
-import {developerState,developerEnvironment,developerLearning,developerOpen,developerCopyEnvironment,developerExport,developerSiteCheck,type DeveloperState,type DeveloperEnvironment} from './bridge';
+import {developerState,developerEnvironment,developerLearning,developerOpen,developerExport,developerSiteCheck,type DeveloperState,type DeveloperEnvironment} from './bridge';
 let {t,onback}:{t:(key:string)=>string;onback:()=>void}=$props();
 let dev=$state<DeveloperState|null>(null);let env=$state<DeveloperEnvironment|null>(null);
 let busy=$state(false);let message=$state('');let failed=$state(false);
@@ -12,7 +12,6 @@ onMount(()=>{void refresh();void (async()=>{try{env=await developerEnvironment()
 async function run(work:()=>Promise<string|void>){busy=true;failed=false;message='';try{message=(await work())??'';}catch{failed=true;}finally{busy=false;}}
 const toggle=()=>run(async()=>{dev=await developerLearning(!dev?.learning.on);});
 const exportSession=()=>run(async()=>`${t('Файл в «Загрузках»')}: ${await developerExport()}`);
-const copyEnvironment=()=>run(async()=>{await developerCopyEnvironment();return t('Скопировано');});
 async function siteCheck(){if(!checkBrowser)return;checking=true;check=null;failed=false;try{check=await developerSiteCheck(checkBrowser);}catch{failed=true;}finally{checking=false;}}
 const RESULTS:Record<string,string>={opened:'Сайт открылся',certificate_error:'Браузер не проверил сертификат сайта',unreachable:'Сайт не открылся',blocked:'Сайт заблокировал браузер',timeout:'Страница не распознана за 30 с',start_failed:'Браузер не запустился',browser_unsupported:'Этот браузер не поддерживается'};
 const dash=(v:unknown)=>v===null||v===undefined||v===''?'—':String(v);
@@ -20,8 +19,8 @@ const dash=(v:unknown)=>v===null||v===undefined||v===''?'—':String(v);
 <div class="developer">
  <div class="developer-head"><button type="button" class="ghost" onclick={onback} aria-label={t('Назад')}><Icon name="back" size={18}/></button><h1>{t('Окно разработчика')}</h1></div>
  <section><h2><Icon name="flask" size={16}/>{t('Запись трека')}</h2>
-  <p class="muted">{dev?.learning.on?`${t('Запись включена')}: ${dev.learning.folder}`:t('Запись выключена')}. {t('Записывает структуру страниц и путь между ними, без введённых значений.')}</p>
-  <div class="row"><button type="button" class:primary={!dev?.learning.on} disabled={busy||!dev} onclick={()=>void toggle()}><Icon name={dev?.learning.on?'stop':'play'} size={16}/>{t(dev?.learning.on?'Остановить запись':'Начать запись')}</button><button type="button" disabled={busy} onclick={()=>void run(()=>developerOpen('learning'))}><Icon name="folder" size={16}/>{t('Открыть папку')}</button></div>
+  <p class="muted">{dev?.learning.on?t('Запись включена'):t('Запись выключена')}. {t('Сохраняет каждую новую страницу (структуру, HTML и снимок экрана) и путь между страницами, в том числе на паузе и при ручном управлении. Данные профиля в тексте и HTML затираются, снимок показывает страницу как есть.')}</p>
+  <div class="row"><button type="button" class:primary={!dev?.learning.on} disabled={busy||!dev} onclick={()=>void toggle()}><Icon name={dev?.learning.on?'stop':'play'} size={16}/>{t(dev?.learning.on?'Остановить запись':'Начать запись')}</button><button type="button" disabled={busy} onclick={()=>void run(()=>developerOpen('learning'))}><Icon name="folder" size={16}/>{t('Открыть последнюю запись')}</button></div>
  </section>
  <section><h2><Icon name="activity" size={16}/>{t('Состояние поиска')}</h2>
   {#if dev?.live}{@const live=dev.live}{#if !dev.search_active}<p class="muted">{t('Поиск не идёт')} · {t('последнее состояние')}</p>{/if}<dl>
@@ -34,12 +33,13 @@ const dash=(v:unknown)=>v===null||v===undefined||v===''?'—':String(v);
    <dt>{t('Последний шаг')}</dt><dd>{dash(live.last_step?.effects?.join?.(', '))}{live.last_step?.error?` · ${live.last_step.error}`:''}</dd>
   </dl>{:else}<p class="muted">{t('Поиск не идёт')}</p>{/if}
  </section>
- <section><h2><Icon name="folder" size={16}/>{t('Папки и выгрузка')}</h2>
-  <div class="row wrap">{#each [['data','Папка данных'],['diagnostics','Диагностика'],['reports','Отчёты']] as [id,label]}<button type="button" disabled={busy} onclick={()=>void run(()=>developerOpen(id as 'data'|'diagnostics'|'reports'))}>{t(label)}</button>{/each}<button type="button" disabled={busy} onclick={()=>void exportSession()}><Icon name="download" size={16}/>{t('Выгрузить последнюю сессию')}</button></div>
+ <section><h2><Icon name="folder" size={16}/>{t('Последняя сессия')}</h2>
+  <p class="muted">{t('Диагностика поиска, если она включена в настройках: страницы, которые прошёл поиск, в том числе на паузе (NNNN.html и NNNN.png), его шаги (timeline.jsonl) и запросы к сайту (icp-network.jsonl).')}</p>
+  <div class="row wrap"><button type="button" disabled={busy} onclick={()=>void run(()=>developerOpen('session'))}><Icon name="folder" size={16}/>{t('Открыть папку сессии')}</button><button type="button" disabled={busy} onclick={()=>void exportSession()}><Icon name="download" size={16}/>{t('Выгрузить в архив')}</button></div>
+  <p class="muted">{t('Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.')}</p>
  </section>
  <section><h2><Icon name="info" size={16}/>{t('Окружение')}</h2>
   {#if env}<p class="muted">SantaCita {env.app} · {env.system} {env.architecture}</p><ul>{#each env.browsers as b}<li>{b.name} {b.version} <span class="muted">({b.support})</span></li>{/each}</ul>{:else}<p class="muted">…</p>{/if}
-  <div class="row"><button type="button" disabled={busy||!env} onclick={()=>void copyEnvironment()}><Icon name="copy" size={16}/>{t('Скопировать')}</button></div>
  </section>
  <section><h2><Icon name="globe" size={16}/>{t('Проверка сайта')}</h2>
   <p class="muted">{t('Открывает стартовую страницу сайта в отдельном временном профиле и закрывает браузер. Дальше стартовой страницы не идёт.')}</p>

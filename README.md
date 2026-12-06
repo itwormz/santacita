@@ -151,6 +151,8 @@ Checked in About, at startup and once a day. Download and installation start wit
 
 The *Offer beta versions* setting adds the betas of later versions (0.5.0 and above) to the stable ones. It is off by default and imported from Python 0.3.8.
 
+The *Keep the computer awake* setting (on by default) stops the computer from going to sleep on its own while a search runs: asleep, the browser and the search stop. The screen still turns off and locks as usual, and closing a laptop's lid or choosing Sleep still puts it to sleep. macOS and Windows do this themselves; on Linux it uses `systemd-inhibit`, which also refuses Sleep while the search runs: choose it again once the search has stopped (closing the lid still works).
+
 <p align="center"><img src="docs/images/settings-dark.png" width="720" alt="App settings"></p>
 
 ## 📥 Installation
@@ -234,7 +236,7 @@ Rust, Tauri 2, Svelte 5 and TypeScript. SQLite and compatible YAML profiles. Bro
 
 [Build and checks](docs/BUILD.md)
 
-**Developer window.** Three clicks on the small wrench in the bottom-right corner of the About window open it. It turns on a recording of the pages a search passes through, also while you drive the browser by hand: one file per page (its structure, forms and visible text) and the path between pages, in the `data/learning` folder. Typed values, profile data, phones, emails and DNI/NIE are blanked. `CEH_LEARNING=<folder>` at launch still turns the recording on. The window also shows what the bot is doing, opens the app's folders, exports the last session as a zip and checks whether the site's start page opens. The diagnostics read every page of the site, whatever its path (Madrid uses `icpplustiem`).
+**Developer window.** Three clicks on the small wrench in the bottom-right corner of the About window open it. It turns on a recording of the pages a search passes through, also while you drive the browser by hand: for each page its structure, forms and visible text, a copy of its HTML and a screenshot, and the path between pages, in the `data/learning` folder. In the text and the HTML, profile data, phones, emails and DNI/NIE are blanked; the screenshot shows the page as it is. `CEH_LEARNING=<folder>` at launch still turns the recording on. The window also shows what the bot is doing, opens the newest recording and the newest session's diagnostics folder (its pages, steps and requests to the site), exports the last session as a zip for the developer and checks whether the site's start page opens. The diagnostics read every page of the site, whatever its path (Madrid uses `icpplustiem`).
 
 ## 💜 Acknowledgements
 

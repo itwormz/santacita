@@ -23,8 +23,8 @@ fn read_only_profiles_match_existing_desktop_store() {
             Err(error) => json!({"error":error.code(),"unchanged":source==before}),
         };
         let mut expected=case["expected"].clone();
-        // The Python reference predates the explicitly opt-in beta setting.
-        if let Some(prefs)=expected.get_mut("preferences").and_then(Value::as_object_mut){prefs.insert("beta_updates".into(),json!(false));}
+        // The Python reference predates the explicitly opt-in beta setting and the keep-awake setting (on by default).
+        if let Some(prefs)=expected.get_mut("preferences").and_then(Value::as_object_mut){prefs.insert("beta_updates".into(),json!(false));prefs.insert("prevent_sleep".into(),json!(true));}
         assert_eq!(actual, expected, "{}", case["id"]);
     }
 }
@@ -151,4 +151,18 @@ fn banner_modes_read_new_settings_and_use_five_seconds_when_no_delay_is_saved() 
     let policy = custom.appointment_policy.unwrap();
     assert_eq!(policy.applicant_after_banner, Some(ApplicantAfterBanner::Reload));
     assert_eq!(policy.applicant_banner_delay_seconds, 18);
+}
+
+#[test]
+fn keeping_the_computer_awake_is_on_by_default_and_a_choice_survives_saving(){
+    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],timezones:vec!["Europe/Madrid".into()]};
+    for (desktop,expected) in [("{}",true),("{prevent_sleep: false}",false),("{prevent_sleep: true}",true)]{
+        let dir=tempfile::tempdir().unwrap();let path=dir.path().join("tasks.yml");
+        std::fs::write(&path,format!("tasks: []\ndesktop: {desktop}\n")).unwrap();
+        let mut prefs=read_profiles(&path,&catalog,"en").unwrap().preferences;
+        assert_eq!(prefs.prevent_sleep,expected,"{desktop}");
+        prefs.prevent_sleep = !expected;
+        ceh_store::profile_write::save_preferences(&path,&prefs,&catalog).unwrap();
+        assert_eq!(read_profiles(&path,&catalog,"en").unwrap().preferences.prevent_sleep,!expected);
+    }
 }

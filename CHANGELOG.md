@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.4.13
+
+### New
+
+- While a search runs, the computer no longer goes to sleep on its own: asleep, the browser and the search stop. The screen still turns off and locks as usual; closing a laptop's lid still puts it to sleep, and so does choosing Sleep on macOS and Windows. On Linux (`systemd-inhibit`), Sleep is refused while the search runs: choose it again once the search has stopped. Turn it off with “Keep the computer awake” in Settings.
+- When the page stops answering the search for a minute, SantaCita sounds the alert and sends Telegram a message. This usually means a browser window is waiting for you, such as a certificate choice, a sign-in or a message from the site. Once the page answers again, the search continues by itself.
+- With diagnostics on, pages you open while the search is paused are saved too, once each. On macOS, with the screen unlocked, a screenshot is saved as well. The page is only read, never typed into, clicked or scrolled. A booking handed over to you is left alone.
+- The developer window's track recording keeps each page's HTML (and, on macOS with the screen unlocked, a screenshot), with profile data blanked in the text and the HTML.
+- The developer window opens the latest session's diagnostics and the latest recording, says what each holds, and exports one zip for the developer. The environment goes into that zip.
+
+### Fixes
+
+- The Dock icon is set again if the system refused the change while the Mac was locked or asleep. Previously it could stay yellow for the rest of the search.
+- Unlocking the Mac no longer logs “Connection to the search lost”: the window's own pause is not a lost connection.
+- Updated dependencies: yaml-rust2, zip, sha2, apple-native-keyring-store, vite, svelte, svelte-check, @tauri-apps/cli, @types/node.
+
 ## 0.4.12
 
 ### New
