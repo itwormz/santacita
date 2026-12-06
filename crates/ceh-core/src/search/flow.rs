@@ -440,7 +440,7 @@ impl FlowEngine {
                 now
             };
             self.certificate_deadline =
-                Some(start.checked_add(5000).ok_or(FlowError::ClockOverflow)?);
+                Some(start.checked_add(2000).ok_or(FlowError::ClockOverflow)?);
         }
         self.last_tick = Some(now);
         Ok(())

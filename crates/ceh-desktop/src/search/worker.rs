@@ -115,6 +115,15 @@ fn attention_state(
         || effects.contains(&FlowEffect::Hold)
         || (previous && !page_changed && !effects.contains(&FlowEffect::Silence))
 }
+/// Whether a step does something on the page (not only a wait or a read): such a step going through clears
+/// the participation mark a page that changed under an earlier action left.
+fn acts_on_page(effects: &[FlowEffect]) -> bool {
+    effects.iter().any(|effect| matches!(effect,
+        FlowEffect::AcceptCookies { .. } | FlowEffect::SelectCertificate { .. } | FlowEffect::SelectClaveMethod { .. }
+            | FlowEffect::EnterAuthentication { .. } | FlowEffect::Prepare { .. } | FlowEffect::Activate { .. }
+            | FlowEffect::Reload { .. }))
+        && !effects.iter().any(|effect| matches!(effect, FlowEffect::Alert | FlowEffect::Hold))
+}
 fn unit_sample()->f64{
  let bytes=uuid::Uuid::new_v4();let mut first=[0u8;8];first.copy_from_slice(&bytes.as_bytes()[..8]);u64::from_le_bytes(first) as f64/u64::MAX as f64
 }
@@ -524,6 +533,8 @@ fn run_owned(
     let mut certificate_clicked: Option<u64> = None;
     let mut hidden_before_action = false;
     let mut certificate_rung = false;
+    // The participation mark below came from a page that changed under an action, not from the flow.
+    let mut stale_attention = false;
     let mut sequence = 0u64;
     let context = browser.context().to_owned();
     if cancelled.load(Ordering::Acquire) {
@@ -1192,12 +1203,14 @@ fn run_owned(
                     wait = false;
                 }
                 let previous = state.lock().map_err(|_| "search_unavailable")?.clone();
+                // A stalled step's mark outlives a change of page kind (a Loading read in between): only a step
+                // that reaches the page clears it.
                 let attention = attention_state(
                     previous.attention,
                     previous.page != Some(before.observation.kind),
                     manual,
                     &effects,
-                );
+                ) || stale_attention;
                 if effects.contains(&FlowEffect::Silence) {
                     update(state, |s| s.attention = false)?;
                 }
@@ -1332,7 +1345,11 @@ fn run_owned(
                             observer = prior_observer;
                             budget_store.save(&budget).map_err(|_| "appointment_budget_unavailable")?;
                         }
+                        // The next read usually replans by itself, but a step that can no longer be retried (a cookie
+                        // click refused twice, a certificate choice never sent) leaves the search waiting: show it.
+                        // The next step that reaches the page clears the mark again.
                         update(state, |s| s.attention = true)?;
+                        stale_attention = true;
                         std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
@@ -1364,6 +1381,10 @@ fn run_owned(
                 }
                 diagnostics.step(row);
                 crate::session_report::with(|recorder| recorder.progressed());
+                if stale_attention && !manual && acts_on_page(&effects) {
+                    stale_attention = false;
+                    update(state, |s| s.attention = false)?;
+                }
                 if profile.fill_mode == "copy" && after.applicant_prepared {
                     let identity = driver.copied_budget_identity(browser.connection(), &after.observation)
                         .map_err(|_| "appointment_budget_unavailable")?;
@@ -1669,6 +1690,14 @@ mod tests {
         assert!(!attention_state(true, true, false, &[]));
         assert!(!attention_state(true, false, false, &[FlowEffect::Silence]));
         assert!(attention_state(false, true, true, &[]));
+    }
+    #[test]
+    fn only_a_step_on_the_page_clears_the_stale_mark() {
+        let guard = DocumentGuard { session: SessionId::new("s").unwrap(), epoch: 1, document: DocumentId::new("d").unwrap(), expected_page: PageKind::ApplicantNoSlots };
+        assert!(acts_on_page(&[FlowEffect::Reload { guard: guard.clone() }]));
+        assert!(!acts_on_page(&[FlowEffect::ReobserveAt(1)]), "a poll does not prove the search moved on");
+        assert!(!acts_on_page(&[]));
+        assert!(!acts_on_page(&[FlowEffect::Reload { guard }, FlowEffect::Alert]), "the flow's own alert stays");
     }
 }
 
