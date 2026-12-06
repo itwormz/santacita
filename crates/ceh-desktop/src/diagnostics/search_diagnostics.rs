@@ -177,6 +177,10 @@ impl SearchDiagnostics {
         }
         let screenshot = console_capture_state() == CaptureState::Unlocked;
         let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
+        // Another document started loading after the check: it is checked and saved once it has loaded.
+        if page.realm != realm {
+            return;
+        }
         let Ok(now) = crate::current_time() else { return };
         // Marked saved only once its files are written, so a failed write is tried again.
         let Ok(stem) = self.save_page(&directory, page, json!({"at": now, "page": "paused"})) else { return };
