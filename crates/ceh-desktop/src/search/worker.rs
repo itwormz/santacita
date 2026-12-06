@@ -1017,7 +1017,7 @@ fn run_owned(
                                 &[FlowEffect::Alert],
                             ) && let Ok(mut player) = sound.lock()
                             {
-                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change);
+                                let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
                             }
                         }
                         let delay = observation_retry_ms(read_failures);
@@ -1512,7 +1512,7 @@ fn run_owned(
                 .map_err(|_| "search_control_failed")?;
             if let Ok(mut player) = sound.lock() {
                 let _ =
-                    crate::session_presentation::apply_native(window, root, &mut player, change);
+                    crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
             }
             std::thread::sleep(Duration::from_millis(500));
         }

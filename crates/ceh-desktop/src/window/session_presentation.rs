@@ -66,6 +66,9 @@ impl SessionPresentation {
         }
     }
     pub fn set_alert_interval(&mut self, interval_ms: u64) { self.timer.set_interval(interval_ms); }
+    /// The icon of the last change did not reach the window (a locked or sleeping Mac can refuse it): the next update
+    /// sends the current status again instead of taking it as shown.
+    pub fn icon_not_shown(&mut self) { self.icon = None; }
     /// Controller supplies an increasing sequence and monotonic processing time.
     /// Rejected updates are atomic and cannot resurrect sound after pause/handoff.
     pub fn update(
@@ -151,13 +154,15 @@ impl SessionPresentation {
     }
 }
 /// Call on the owned runtime worker, never while holding the browser/control
-/// authority mutex. Sound cancellation and icon failures are independent.
+/// authority mutex. Sound cancellation and icon failures are independent; an icon that
+/// did not reach the window is sent again by the `presenter`'s next update.
 #[cfg(feature = "shell")]
 pub fn apply_native(
     window: &tauri::WebviewWindow,
     root: &std::path::Path,
     player: &mut crate::sound::SoundPlayback,
     change: PresentationChange,
+    presenter: Option<&mut SessionPresentation>,
 ) -> Result<(), &'static str> {
     let sound = match change.sound {
         SoundCommand::None => Ok(()),
@@ -167,5 +172,8 @@ pub fn apply_native(
     let icon = change.icon.map_or(Ok(()), |status| {
         crate::presentation::apply_icon(window, status)
     });
+    if icon.is_err() && let Some(presenter) = presenter {
+        presenter.icon_not_shown();
+    }
     sound.and(icon)
 }

@@ -270,3 +270,16 @@ fn live_alert_interval_retimes_the_repeat_without_rearming_a_new_alert() {
     assert_eq!(p.update(&authority.snapshot(),4,12999,frame(),&[]).unwrap().sound,SoundCommand::None);
     assert_eq!(p.update(&authority.snapshot(),5,13000,frame(),&[]).unwrap().sound,SoundCommand::Play);
 }
+
+#[test]
+fn an_icon_that_did_not_reach_the_window_is_set_again_on_the_next_update() {
+    // A locked or sleeping Mac can refuse the dock icon; the status must not be remembered as shown.
+    let authority = Authority::new(session());
+    let mut presenter = SessionPresentation::new(session(), 3000);
+    presenter.update(&authority.snapshot(), 1, 0, frame(), &[FlowEffect::Alert]).unwrap();
+    let change = presenter.update(&authority.snapshot(), 2, 1, frame(), &[FlowEffect::Silence]).unwrap();
+    assert_eq!(change.icon, Some(IconStatus::Running));
+    presenter.icon_not_shown();
+    assert_eq!(presenter.update(&authority.snapshot(), 3, 2, frame(), &[]).unwrap().icon, Some(IconStatus::Running));
+    assert_eq!(presenter.update(&authority.snapshot(), 4, 3, frame(), &[]).unwrap().icon, None, "once shown, it is not sent again");
+}
