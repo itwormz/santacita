@@ -591,6 +591,8 @@ fn run_owned(
         let mut clave_document = None;
         let mut hold_watch = crate::notification_worker::HoldWatch::default();
         let mut unresponsive = crate::notification_worker::UnresponsiveWatch::default();
+        // Each silence is its own notification: a second one after a pause is sent, not taken for a repeat.
+        let mut silences = 0u64;
         // A call about a silent page that a pause ended: it is silenced at the next read of the page.
         let mut unresponsive_ended = false;
         let mut operation = 0u64;
@@ -1035,6 +1037,7 @@ fn run_owned(
                         // A page that has not answered for a minute: most often a browser window waits for the person
                         // (a certificate choice, a sign-in, a site message). Call them once, by sound and Telegram.
                         if let Some(seconds) = unresponsive.failed(mono()) {
+                            silences = silences.saturating_add(1);
                             update(state, |s| s.attention = true)?;
                             sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
                             if let Ok(change) = presenter.update(
@@ -1046,7 +1049,7 @@ fn run_owned(
                                 let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
                             }
                             notifications.observe(ceh_services::notifications::NotificationStateInput {
-                                document: Some("page_unresponsive".into()),
+                                document: Some(format!("page_unresponsive:{silences}")),
                                 page: PageKind::Unknown,
                                 attention: true,
                                 stuck_seconds: Some(seconds),
