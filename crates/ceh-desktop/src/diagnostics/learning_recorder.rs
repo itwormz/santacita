@@ -1,7 +1,8 @@
 //! Learning mode (developer only, `CEH_LEARNING=<directory>`): while the owner drives the app's browser by hand,
 //! every page's structure and every page-to-page transition is written to `<directory>/<run>/`. Only the
-//! structure of the page is recorded (see `ceh_browser::learning`); what the profile holds, and anything shaped
-//! like a NIE, is replaced with `***` in the text before it is written. Any write failure ends the recording
+//! structure of the page is recorded (see `ceh_browser::learning`), with the page's HTML and a picture of it beside
+//! each written page; what the profile holds, and anything shaped like a NIE, is replaced with `***` in the text and
+//! the HTML before they are written (the picture shows the page as it is). Any write failure ends the recording
 //! silently: it never gets in the way of the search.
 use ceh_browser::learning::LearningPage;
 use ceh_core::profiles::ProfileDraft;
@@ -188,21 +189,22 @@ impl LearningRecorder {
         true
     }
     /// Write the page when its structure or its document differs from the last one written (a refresh is a new
-    /// document with the same structure and is written too), and the transition from the last page to it.
-    pub fn record(&mut self, page: LearningPage) {
+    /// document with the same structure and is written too), and the transition from the last page to it. Returns the
+    /// number of the written page, for its HTML and picture.
+    pub fn record(&mut self, page: LearningPage) -> Option<u32> {
         if self.stopped || self.index >= MAX_PAGES {
-            return;
+            return None;
         }
         self.noted = None;
         // The load stamp is a number of digits the phone pattern would blank: compare and keep it as read.
         let load = page.load.clone();
         let mut value = serde_json::to_value(&page).unwrap_or(Value::Null);
         redact(&mut value, &self.sanitizer, &self.known);
-        let Ok(mut page) = serde_json::from_value::<LearningPage>(value) else { return };
+        let Ok(mut page) = serde_json::from_value::<LearningPage>(value) else { return None };
         page.load = load;
         let fingerprint = page.fingerprint();
         if self.last.as_ref().is_some_and(|last| last.load == page.load && last.fingerprint == fingerprint) {
-            return;
+            return None;
         }
         let index = self.index + 1;
         let at = crate::current_time().map(|now| now.to_rfc3339()).unwrap_or_default();
@@ -219,7 +221,7 @@ impl LearningRecorder {
             .and_then(|mut f| writeln!(f, "{transition}"));
         if written.is_err() {
             self.stopped = true;
-            return;
+            return None;
         }
         self.index = index;
         self.last = Some(Last {
@@ -229,5 +231,23 @@ impl LearningRecorder {
             path: page.path.clone(),
             form_actions: page.forms.iter().map(|form| form.action.clone()).collect(),
         });
+        Some(index)
+    }
+    /// Beside written page `index`: its HTML (profile values blanked as in the text) and its picture, when there is one.
+    pub fn attach(&mut self, index: u32, html: &str, image: Option<&[u8]>) {
+        if self.stopped {
+            return;
+        }
+        let html = scrub(html, &self.sanitizer, &self.known);
+        let mut written = private_file(false)
+            .open(self.directory.join(format!("{index:04}.html")))
+            .and_then(|mut f| f.write_all(html.as_bytes()));
+        if let Some(image) = image {
+            written = written.and_then(|()| private_file(false).open(self.directory.join(format!("{index:04}.png"))))
+                .and_then(|mut f| f.write_all(image));
+        }
+        if written.is_err() {
+            self.note("page_copy_failed");
+        }
     }
 }

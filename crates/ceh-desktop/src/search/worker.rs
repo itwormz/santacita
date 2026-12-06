@@ -1478,7 +1478,13 @@ fn run_owned(
                 let person_drives = driver.control().mode() != ControlMode::Automatic;
                 browser.connection().set_drop_events_on_overflow(person_drives);
                 match ceh_browser::learning::read_page(browser.connection(), &serde_json::json!({"context": &context, "sandbox": "ceh"})) {
-                    Ok(page) => recorder.record(page),
+                    Ok(page) => {
+                        if let Some(index) = recorder.record(page)
+                            && let Some(copy) = ceh_browser::evidence::read_page(browser.connection(), &context, true)
+                        {
+                            recorder.attach(index, &copy.html, copy.image.as_deref());
+                        }
+                    }
                     Err(ceh_browser::learning::ReadFailure::Call(error)) => recorder.note(&format!("read_failed_call:{error:?}")),
                     Err(ceh_browser::learning::ReadFailure::Empty) => recorder.note("read_empty"),
                     Err(ceh_browser::learning::ReadFailure::Invalid) => recorder.note("read_invalid"),
