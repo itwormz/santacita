@@ -60,11 +60,14 @@ mod platform {
 #[cfg(target_os = "linux")]
 mod platform {
     /// A logind sleep inhibitor held by a child that ends with this process, so a crash never leaves it behind.
+    /// The waiting shell also ends when `systemd-inhibit` itself is killed (its parent is gone), so releasing the
+    /// hold leaves nothing running.
+    const WAIT: &str = "while kill -0 \"$1\" 2>/dev/null && kill -0 \"$PPID\" 2>/dev/null; do sleep 5; done";
     pub(super) fn hold() -> Option<std::process::Child> {
         let pid = std::process::id().to_string();
         std::process::Command::new("systemd-inhibit")
             .args(["--what=sleep", "--who=SantaCita", &format!("--why={}", super::REASON), "--mode=block"])
-            .args(["tail", "--pid", &pid, "-f", "/dev/null"])
+            .args(["sh", "-c", WAIT, "sh", &pid])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
