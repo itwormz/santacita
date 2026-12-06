@@ -78,7 +78,8 @@ mod platform {
 }
 
 impl KeepAwake {
-    /// `None` where the system refuses (or has no way) to hold off sleep.
+    /// `None` where the system refuses (or has no way) to hold off sleep. On Linux a refusal comes later, from the
+    /// inhibitor ending; `follow` then drops the hold and asks again.
     pub fn start() -> Option<Self> {
         #[cfg(target_os = "macos")]
         return platform::hold().map(|assertion| Self { assertion, _thread_bound: std::marker::PhantomData });
@@ -90,12 +91,21 @@ impl KeepAwake {
         None
     }
 
-    /// Hold or release to follow the setting.
+    /// Whether the hold is still in force. On Linux the inhibitor ends when logind refuses it or goes away.
+    fn held(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        return matches!(self.inhibitor.try_wait(), Ok(None));
+        #[cfg(not(target_os = "linux"))]
+        true
+    }
+
+    /// Hold or release to follow the setting; a hold that has ended is asked for again.
     pub fn follow(current: &mut Option<Self>, wanted: bool) {
+        if !wanted || current.as_mut().is_some_and(|hold| !hold.held()) {
+            *current = None;
+        }
         if wanted && current.is_none() {
             *current = Self::start();
-        } else if !wanted {
-            *current = None;
         }
     }
 }
