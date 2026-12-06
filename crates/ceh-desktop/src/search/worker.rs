@@ -1532,8 +1532,13 @@ fn run_owned(
                     Ok(page) => {
                         // A screenshot needs a confirmed unlocked screen before and after it, as for the diagnostics.
                         let unlocked = || crate::search_diagnostics::console_capture_state() == crate::diagnostic_capture::CaptureState::Unlocked;
+                        let load = page.load.clone();
+                        // The copy is kept only if it was read from the recorded document: the page's load stamp,
+                        // read again in the copy's realm, must be the recorded one (a navigation in between drops it).
                         if let Some(index) = recorder.record(page)
                             && let Some(copy) = ceh_browser::evidence::read_page(browser.connection(), &context, unlocked())
+                            && ceh_browser::learning::read_page(browser.connection(), &serde_json::json!({"realm": &copy.realm}))
+                                .is_ok_and(|same| same.load == load)
                         {
                             recorder.attach(index, &copy.html, copy.image.as_deref().filter(|_| unlocked()));
                         }
