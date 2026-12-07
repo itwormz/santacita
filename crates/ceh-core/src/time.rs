@@ -283,14 +283,6 @@ pub mod civil {
         pub fn from_hms_opt(hour: i8, minute: i8, second: i8) -> Option<Self> {
             jiff::civil::Time::new(hour, minute, second, 0).ok().map(Self)
         }
-        /// The hour, `0..=23`.
-        pub(super) fn hour(self) -> i8 {
-            self.0.hour()
-        }
-        /// The minute, `0..=59`.
-        pub(super) fn minute(self) -> i8 {
-            self.0.minute()
-        }
     }
 
     /// `%H:%M`, matching `NaiveTime::format("%H:%M")` call sites.
@@ -770,8 +762,6 @@ mod tests {
     fn naive_time_formats() {
         let time = parse_naive_time("09:05", "%H:%M").unwrap();
         assert_eq!(time.to_string(), "09:05");
-        assert_eq!(time.hour(), 9);
-        assert_eq!(time.minute(), 5);
         assert_eq!(civil::Time::MIN.to_string(), "00:00");
     }
 
