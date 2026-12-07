@@ -122,6 +122,20 @@ fn returned_node(reply: &serde_json::Value) -> Option<&str> {
         .filter(|shared| !shared.is_empty() && shared.len() <= 1024)
 }
 
+/// How long the app looks for "Siguiente" or the reserve dialog before it leaves that click to the person.
+const HAND_OVER_AFTER: Duration = Duration::from_secs(8);
+
+/// How a CAPTCHA reply from Telegram ended on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookingSubmit {
+    /// Sent through "Confirmar" (or, in a test build, filled up to it).
+    Applied,
+    /// The code is typed but the page did not offer this button (or the review boxes): the person finishes by hand.
+    Unclicked(&'static str),
+    /// Nothing more to say: a refused or reloaded page, a cancelled search or a click that did not go through.
+    Failed,
+}
+
 /// The reasons `booking-submit.js` gives for not naming an element, as fixed stage names for the report.
 fn submit_refusal(value: &str) -> Option<&'static str> {
     const REASONS: &[&str] = &[
@@ -583,45 +597,46 @@ impl SessionDriver {
         &mut self, connection: &mut BidiConnection, context: &str, document: &str,
         offer: &ceh_core::booking::Offer, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
         mut progress: impl FnMut(&'static str),
-    ) -> bool {
+    ) -> BookingSubmit {
         use serde_json::json;
+        use BookingSubmit::{Applied, Failed, Unclicked};
         if !(1..=16).contains(&code.len()) || !code.bytes().all(|c| c.is_ascii_alphanumeric()) || !current() {
-            return false;
+            return Failed;
         }
-        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
         if facts["image"] != image {
-            return false;
+            return Failed;
         }
-        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return Failed };
         if facts["focused"] != true {
             // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
             let field = connection.call_before("script.callFunction", json!({
                 "target":{"realm":document},"awaitPromise":false,
                 "functionDeclaration":"() => document.querySelector('#comp19_captcha input#captcha')"
             }), deadline).ok();
-            let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return false };
+            let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return Failed };
             self.think();
             if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field) {
-                return false;
+                return Failed;
             }
         }
-        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
         if facts["empty"] != true && facts["focused"] == true && current() {
             // After a wrong code the site shows the page again with that code still in the field: a person
             // selects it and deletes it before typing the new one.
             if !crate::trusted_input::person_clear(connection, context) {
-                return false;
+                return Failed;
             }
-            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
             facts = cleared;
         }
         if facts["image"] != image || facts["empty"] != true || facts["focused"] != true || !current() {
-            return false;
+            return Failed;
         }
         progress("challenge_verified");
         // Typed in the profile's rhythm: a person copies a CAPTCHA no faster than a name.
         if !crate::trusted_input::person_type(connection, context, code, self.typing_ms.round() as u64) {
-            return false;
+            return Failed;
         }
         progress("code_input_dispatched");
         // Why the page last refused a phase: the stage recorded when the wait for that phase runs out.
@@ -649,8 +664,8 @@ impl SessionDriver {
                 .or_else(|| value.filter(|value| *value == "checked").map(str::to_owned))?;
             Some((seen, found))
         };
-        let wait_target = |connection: &mut BidiConnection, phase, realm| {
-            while current() && Instant::now() < deadline {
+        let wait_target = |connection: &mut BidiConnection, phase, realm, until: Instant| {
+            while current() && Instant::now() < until.min(deadline) {
                 if let Some(found) = target(connection, phase, realm) {
                     return Some(found);
                 }
@@ -667,22 +682,23 @@ impl SessionDriver {
             self.think();
             crate::trusted_input::person_click(connection, context, &realm, shared)
         };
-        let Some((_, next)) = wait_target(connection, "next", Some(document)) else {
+        // A button the page does not offer within a few seconds is left to the person, who still has the time.
+        let Some((_, next)) = wait_target(connection, "next", Some(document), Instant::now() + HAND_OVER_AFTER) else {
             progress(refused.get());
-            return false;
+            return if current() { Unclicked("Siguiente") } else { Failed };
         };
         progress("filled_field_verified");
         if !click(connection, document, &next) {
-            return false;
+            return Failed;
         }
         progress("next_click_dispatched");
-        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else {
+        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document), Instant::now() + HAND_OVER_AFTER) else {
             progress(refused.get());
-            return false;
+            return if current() { Unclicked("Sí") } else { Failed };
         };
         progress("reserve_dialog_verified");
         if !click(connection, document, &reserve) {
-            return false;
+            return Failed;
         }
         progress("reservation_click_dispatched");
         // A wrong code: the site opens the CAPTCHA page again, a new document, with a notice over it. The notice is
@@ -702,9 +718,12 @@ impl SessionDriver {
         let (mut answered, mut ready) = (0, false);
         for _ in 0..4 {
             let (seen, found) = loop {
-                if !current() || Instant::now() >= deadline {
+                if !current() {
+                    return Failed;
+                }
+                if Instant::now() >= deadline {
                     progress(refused.get());
-                    return false;
+                    return Unclicked("review");
                 }
                 if let Some(found) = target(connection, "review", None) {
                     break found;
@@ -714,14 +733,14 @@ impl SessionDriver {
                     if step == "ready" {
                         if std::mem::replace(&mut ready, true) {
                             progress("captcha_page_reloaded");
-                            return false;
+                            return Failed;
                         }
                         std::thread::sleep(Duration::from_millis(300));
                         continue;
                     }
                     ready = false;
                     if answered >= 3 || !click(connection, &seen, &step) {
-                        return false;
+                        return Failed;
                     }
                     answered += 1;
                     progress("reload_notice_answered");
@@ -729,32 +748,32 @@ impl SessionDriver {
                 std::thread::sleep(Duration::from_millis(150));
             };
             if seen == document {
-                return false;
+                return Failed;
             }
             if found == "checked" {
                 review = Some(seen);
                 break;
             }
             if !click(connection, &seen, &found) {
-                return false;
+                return Failed;
             }
         }
-        let Some(review) = review else { return false };
+        let Some(review) = review else { return Failed };
         progress("review_slot_verified");
-        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else {
+        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review), deadline) else {
             progress(refused.get());
-            return false;
+            return if current() { Unclicked("Confirmar") } else { Failed };
         };
         if ceh_core::booking::FINAL_CLICK_WITHHELD {
             // A test build: everything is filled and ticked, the final click is left to the person.
             progress("final_click_withheld");
-            return true;
+            return Applied;
         }
-        let sent = click(connection, &review, &confirm);
-        if sent {
-            progress("final_click_dispatched");
+        if !click(connection, &review, &confirm) {
+            return Failed;
         }
-        sent
+        progress("final_click_dispatched");
+        Applied
     }
 
     pub fn plan(

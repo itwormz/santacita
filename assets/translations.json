@@ -1233,7 +1233,9 @@
     "Последнее действие: {ago} назад": "Last action: {ago} ago",
     "Сейчас: {page}, следующая проверка через {in}": "Now: {page}, next check in {in}",
     "Сейчас: {page}": "Now: {page}",
-    "Попыток сегодня: осталось {left} из {target}": "Attempts today: {left} of {target} left"
+    "Попыток сегодня: осталось {left} из {target}": "Attempts today: {left} of {target} left",
+    "✋ Код введён, но приложение не смогло нажать «{button}». Закончите запись в браузере сами.": "✋ The code is typed, but the app could not press “{button}”. Finish the booking in the browser yourself.",
+    "✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.": "✋ The code is typed, but the app could not tick the confirmation. Tick the boxes and press “Confirmar” in the browser yourself."
   },
   "es": {
     "Нужна ваша помощь: страница не отвечает": "Se necesita su ayuda: la página no responde",
@@ -2469,6 +2471,8 @@
     "Последнее действие: {ago} назад": "Última acción: hace {ago}",
     "Сейчас: {page}, следующая проверка через {in}": "Ahora: {page}, próxima comprobación en {in}",
     "Сейчас: {page}": "Ahora: {page}",
-    "Попыток сегодня: осталось {left} из {target}": "Intentos hoy: quedan {left} de {target}"
+    "Попыток сегодня: осталось {left} из {target}": "Intentos hoy: quedan {left} de {target}",
+    "✋ Код введён, но приложение не смогло нажать «{button}». Закончите запись в браузере сами.": "✋ El código está escrito, pero la aplicación no pudo pulsar «{button}». Termine la reserva usted mismo en el navegador.",
+    "✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.": "✋ El código está escrito, pero la aplicación no pudo marcar la confirmación. Marque las casillas y pulse «Confirmar» usted mismo en el navegador."
   }
 }

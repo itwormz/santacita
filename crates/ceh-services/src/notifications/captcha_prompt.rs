@@ -67,9 +67,21 @@ pub(super) fn receive(
                 continue;
             }
             clear_decline(telegram, http, chat, message);
+            let (handoff, unclicked) = mpsc::sync_channel(1);
             let applied = dispatch(handler, BookingAction::FillCaptcha {
-                offer: offer.clone(), image: image.clone(), code: zeroize::Zeroizing::new(code.to_owned())
+                offer: offer.clone(), image: image.clone(), code: zeroize::Zeroizing::new(code.to_owned()), handoff,
             }, document, expires, Duration::from_secs(45), current);
+            if !applied && let Ok(button) = unclicked.try_recv() {
+                // The page is the person's now: the app says what is left and reads nothing more from it.
+                let text = if button == "review" {
+                    tr("✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.", language)
+                } else {
+                    tr("✋ Код введён, но приложение не смогло нажать «{button}». Закончите запись в браузере сами.", language)
+                        .replace("{button}", button)
+                };
+                let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text}), || true);
+                return None;
+            }
             if applied && ceh_core::booking::FINAL_CLICK_WITHHELD {
                 // A test build stopped before “Confirmar”: the page is filled and ticked, nothing is booked.
                 let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
