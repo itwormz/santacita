@@ -133,6 +133,12 @@ fn submit_refusal(value: &str) -> Option<&'static str> {
     REASONS.iter().copied().find(|reason| *reason == value)
 }
 
+/// A ticked radio answers with its id ("#cita1"), remembered for the submit; `None` when it is not ticked.
+fn ticked_radio(reply: &serde_json::Value) -> Option<Option<String>> {
+    let id = reply["result"]["value"].as_str()?.strip_prefix('#')?;
+    Some(Some(id).filter(|id| !id.is_empty() && id.len() <= 64).map(str::to_owned))
+}
+
 fn booking_slot_script(script: &str) -> String {
     format!("raw => ({script})(raw, ({}))", include_str!("observation/booking-calendar-slot.js"))
 }
@@ -204,6 +210,8 @@ pub struct SessionDriver {
     confirm_appointment_round: bool,
     applicant_banner_reload_seconds: Option<u32>,
     fresh_pass_requested: bool,
+    /// The id of the radio the app ticked for the slot chosen in Telegram; the submit checks that one is still ticked.
+    booking_radio: Option<String>,
 }
 /// What the driver remembers of the previous action after a navigation recovery (Python `recover`): a
 /// recovery GET clears `last_action`/`pending_action`; a reload keeps the action it repeats, so the next
@@ -275,6 +283,7 @@ impl SessionDriver {
             confirm_appointment_round: false,
             applicant_banner_reload_seconds: None,
             fresh_pass_requested: false,
+            booking_radio: None,
         })
     }
     pub fn ingest(&mut self, event: &serde_json::Value) -> Result<(), BrowserError> {
@@ -414,6 +423,7 @@ impl SessionDriver {
         &mut self, connection: &mut BidiConnection, context: &str, document: &str,
         offer: &ceh_core::booking::Offer, expires: Instant, current: impl Fn() -> bool,
     ) -> bool {
+        self.booking_radio = None;
         self.select_booking_radio(connection, context, document, offer, expires, &current)
             || (current() && self.booking_captcha(connection, document, offer, expires).is_some())
     }
@@ -461,7 +471,8 @@ impl SessionDriver {
         let Some(target) = probe(connection, false) else {
             return false;
         };
-        if target["result"]["value"] == true {
+        if let Some(id) = ticked_radio(&target) {
+            self.booking_radio = id;
             return true;
         }
         let Some(radio) = returned_node(&target).map(str::to_owned) else {
@@ -472,7 +483,10 @@ impl SessionDriver {
         }
         self.think();
         crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio)
-            && probe(connection, true).is_some_and(|reply| reply["result"]["value"] == true)
+            && probe(connection, true).and_then(|reply| ticked_radio(&reply)).is_some_and(|id| {
+                self.booking_radio = id;
+                true
+            })
     }
 
     pub fn booking_recovery(
@@ -612,6 +626,7 @@ impl SessionDriver {
         progress("code_input_dispatched");
         // Why the page last refused a phase: the stage recorded when the wait for that phase runs out.
         let refused = std::cell::Cell::new("target_unread");
+        let radio = self.booking_radio.clone();
         // The element a phase names on the current page (or "checked" for a ticked review), while it is current.
         let target = |connection: &mut BidiConnection, phase: &str, realm: Option<&str>| {
             if !current() || Instant::now() >= deadline {
@@ -619,7 +634,7 @@ impl SessionDriver {
             }
             refused.set("target_unread");
             let target = realm.map_or_else(|| json!({"context":context,"sandbox":"ceh"}), |realm| json!({"realm":realm}));
-            let payload = json!({"phase":phase,"date":offer.date,"time":offer.time});
+            let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,"radio":radio});
             let reply = connection.call_before("script.callFunction", json!({
                 "target":target,"awaitPromise":false,
                 "functionDeclaration":booking_slot_script(include_str!("observation/booking-submit.js")),

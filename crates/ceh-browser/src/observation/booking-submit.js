@@ -1,5 +1,5 @@
 (raw, calendarSlot) => {
- const {phase,date,time} = JSON.parse(raw);
+ const {phase,date,time,radio} = JSON.parse(raw);
  if (location.origin !== "https://icp.administracionelectronica.gob.es") return "foreign_origin";
  const matchesPath = (url, endpoint) => {
    const target = new URL(url, location.href);
@@ -29,9 +29,14 @@
      cell = calendarSlot(date, time);
      if (!cell || !form.contains(cell)) return "no_calendar_cell";
    }
-   const label = selected.length === 1 ? [...selected[0].labels].map(label => label.innerText).join(" ") : "";
-   const slot = label.match(/D[ií]a\s*:\s*(\d{2}\/\d{2}\/\d{4})\s+Hora\s*:\s*(\d{2}:\d{2})/i);
-   if (!cell && (!slot || slot[1] !== dateText || slot[2] !== time)) return "slot_mismatch";
+   if (selected.length === 1 && radio) {
+     // The radio the app ticked for the chosen slot must still be the ticked one; its text no longer matters.
+     if (selected[0].id !== radio) return "slot_mismatch";
+   } else if (selected.length === 1) {
+     const label = [...selected[0].labels].map(label => label.innerText).join(" ");
+     const slot = label.match(/D[ií]a\s*:\s*(\d{2}\/\d{2}\/\d{4})\s+Hora\s*:\s*(\d{2}:\d{2})/i);
+     if (!slot || slot[1] !== dateText || slot[2] !== time) return "slot_mismatch";
+   }
  }
  if (phase === "next") {
    if (cell) return point(cell);
