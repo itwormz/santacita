@@ -52,9 +52,9 @@
    const text = el => (el?.innerText || "").replace(/\s+/g," ").trim().toLocaleUpperCase("es");
    const modal = one(".jconfirm-box");
    if (!modal) return "no_reserve_dialog";
-   if (text(one(".jconfirm-title", modal)) !== "VAS A RESERVAR LA CITA SELECCIONADA") return "reserve_title_changed";
+   if (!text(one(".jconfirm-title", modal)).includes("RESERVAR")) return "reserve_title_changed";
    const yes = [...modal.querySelectorAll(".jconfirm-buttons button")]
-     .filter(button => visible(button) && text(button) === "SÍ");
+     .filter(button => visible(button) && ["SÍ", "SI"].includes(text(button)));
    return yes.length === 1 ? point(yes[0]) || "yes_hidden" : "no_yes_button";
  }
  if (!matchesPath(location.href, "acVerificarCita") || !matchesPath(form.action, "acGrabarCita")) return "not_review_page";
