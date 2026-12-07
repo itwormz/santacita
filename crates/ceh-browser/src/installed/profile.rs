@@ -20,7 +20,20 @@ fn process_name(pid: u32) -> Option<String> {
 /// to another program, does not make the profile busy.
 #[cfg(unix)]
 fn browser_process(pid: u32, names: &[&str]) -> bool {
-    process_name(pid).is_some_and(|name| browser_name_matches(&name, names))
+    let Some(name) = process_name(pid) else { return false };
+    let browser = browser_name_matches(&name, names);
+    if browser {
+        // The report of the refused start names the program that held the profile (its file name only).
+        BUSY_HOLDER.with(|holder| *holder.borrow_mut() = Some(name.rsplit('/').next().unwrap_or(&name).to_owned()));
+    }
+    browser
+}
+thread_local! {
+    static BUSY_HOLDER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+/// The program that held the profile of the last start refused on this thread as busy, once.
+pub fn take_busy_holder() -> Option<String> {
+    BUSY_HOLDER.with(|holder| holder.borrow_mut().take())
 }
 #[cfg(any(unix, test))]
 fn browser_name_matches(name: &str, names: &[&str]) -> bool {

@@ -108,10 +108,19 @@ impl SessionRecorder {
     /// The facts that stay the same for the whole session: the header row and the settings.
     pub fn set_context(&mut self, header: Value, settings: Value) {
         self.context = json!({"header": header, "settings": settings});
+        if let Ok(mut shared) = SHARED.lock() {
+            shared.context = self.context.clone();
+        }
     }
     fn push(&mut self, row: Value) {
         if self.rows.len() == MAX_ROWS {
             self.rows.pop_front();
+        }
+        if let Ok(mut shared) = SHARED.lock() {
+            if shared.rows.len() == MAX_ROWS {
+                shared.rows.pop_front();
+            }
+            shared.rows.push_back(row.clone());
         }
         self.rows.push_back(row);
     }
@@ -137,6 +146,11 @@ impl SessionRecorder {
             if let Some(row) = self.rows.iter_mut().rev().find(|row| row["kind"] == "page") {
                 row["flow"] = report["flow"].clone();
                 row["detail"] = json!({"facts": report["facts"], "page": report["page"]});
+                if let Ok(mut shared) = SHARED.lock()
+                    && let Some(copy) = shared.rows.iter_mut().rev().find(|copy| copy["kind"] == "page")
+                {
+                    *copy = row.clone();
+                }
             }
             return false;
         }
@@ -265,9 +279,25 @@ thread_local! {
     /// The search worker is one thread for the whole run, so its memory needs no plumbing through the loop.
     static RECORDER: RefCell<SessionRecorder> = RefCell::new(SessionRecorder::default());
 }
+/// A copy of the newest search's memory that any thread can read: the report a person copies is built from it, also
+/// after the search has ended. A new search clears it.
+static SHARED: std::sync::Mutex<SessionRecorder> = std::sync::Mutex::new(SessionRecorder {
+    rows: VecDeque::new(),
+    context: Value::Null,
+    last_page_key: None,
+    stale_streak: 0,
+});
+/// The newest search's report as of now (`None` before any search reached a page in this run of the app).
+pub fn shared_report(version: &str, now: &str, stop: Value) -> Option<Value> {
+    let shared = SHARED.lock().ok()?;
+    (!shared.is_empty()).then(|| shared.report(version, now, stop))
+}
 /// Forget the previous search (a new one starts on this thread).
 pub fn begin() {
     RECORDER.with(|recorder| *recorder.borrow_mut() = SessionRecorder::default());
+    if let Ok(mut shared) = SHARED.lock() {
+        *shared = SessionRecorder::default();
+    }
     if let Ok(mut live) = LIVE.lock() {
         *live = None;
     }

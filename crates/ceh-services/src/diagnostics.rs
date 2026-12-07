@@ -681,6 +681,7 @@ impl StartupReports {
             "message",
             "traceback",
             "session",
+            "app",
         ];
         report
             .as_object_mut()
@@ -796,6 +797,14 @@ impl StartupReports {
         }
         self.scrub_report(&mut value)?;
         Ok(Some(value))
+    }
+    /// The text of a report built at the moment of copying (never saved): scrubbed like a saved one.
+    pub fn live_clipboard(&self, mut report: Value, stamp: &str) -> Result<String, DiagnosticError> {
+        self.scrub_report(&mut report)?;
+        Ok(format!(
+            "SantaCita — {stamp}\n{}",
+            serde_json::to_string_pretty(&report).map_err(|_| DiagnosticError::Invalid)?
+        ))
     }
     pub fn clipboard(&self, id: &str, mut report: Value) -> Result<String, DiagnosticError> {
         if !REPORT_ID.is_match(id) {

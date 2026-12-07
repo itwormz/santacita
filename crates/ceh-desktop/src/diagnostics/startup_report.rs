@@ -89,6 +89,21 @@ pub fn latest_id(root: &Path, home: &str) -> Option<String> {
 pub fn save_session_stop(root: &Path, home: &str, report: Value, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
     reports(root, home).save(report, now).ok()
 }
+/// The report a person copies, built now: the app's version and system, what the search is doing (`search`: fixed
+/// names, codes and counts), the app's own recent events, and the newest search's settings and steps. A report saved
+/// earlier by some other run or version of the app is never what is copied.
+pub fn live_text(root: &Path, home: &str, search: Value, now: chrono::DateTime<chrono::Utc>) -> Result<String, &'static str> {
+    let version = env!("CARGO_PKG_VERSION");
+    let stamp = crate::session_timeline::madrid_text(Some(now.timestamp_millis()));
+    let state = search["state"].clone();
+    let mut report = crate::session_report::shared_report(version, &stamp, json!({"reason": state, "summary": "copied by the person"}))
+        .unwrap_or_else(|| json!({"version": version, "time": stamp, "system": std::env::consts::OS, "architecture": std::env::consts::ARCH}));
+    report["phase"] = json!("live");
+    report["error_type"] = search["error"].clone();
+    report["message"] = json!("report copied by the person");
+    report["app"] = json!({"search": search, "events": crate::app_events::recent(root, 60)});
+    reports(root, home).live_clipboard(report, &stamp).map_err(|_| "report_unavailable")
+}
 /// The text copied to the clipboard for report `id`, scrubbed again; `Err` when it is gone or invalid.
 pub fn clipboard_text(root: &Path, home: &str, id: &str) -> Result<String, &'static str> {
     let store = reports(root, home);

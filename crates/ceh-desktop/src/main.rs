@@ -342,6 +342,14 @@ async fn save_profile(
         errors: vec![],
     })?;
     let path = runtime.root.join("tasks.yml");
+    // Which settings this save changes (names only, and the browser), for the report a person may copy later.
+    let before = id.as_deref().and_then(|id| {
+        ceh_store::profiles::read_profiles(&path, ceh_desktop::catalog(), "ru").ok()?.profiles.into_iter()
+            .find(|loaded| loaded.validation.normalized.id == id)
+            .and_then(|loaded| serde_json::to_value(&loaded.validation.normalized).ok())
+    });
+    let after = serde_json::to_value(&draft).unwrap_or_default();
+    let root = runtime.root.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         ceh_desktop::notification_editor::save_full(
             path.parent().expect("runtime root"),
@@ -359,7 +367,16 @@ async fn save_profile(
         code: "save_failed",
         errors: vec![],
     })?
-    .map_err(edit_failure)?;
+    .map_err(edit_failure);
+    match &saved {
+        Ok(_) => ceh_desktop::app_events::record(&root, "profile_saved", serde_json::json!({
+            "new": before.is_none(),
+            "changed": before.as_ref().map(|before| ceh_desktop::app_events::changed_fields(before, &after)),
+            "browser": after["browser"],
+        })),
+        Err(failure) => ceh_desktop::app_events::record(&root, "profile_save_failed", serde_json::json!({"code": failure.code})),
+    }
+    let saved = saved?;
     // A running search applies saved timings and protection to itself; with no search this is a no-op.
     let _ = runtime.search.refresh_settings(&runtime.root);
     Ok(saved)
@@ -526,7 +543,14 @@ async fn search_start(
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<DesktopRuntime>();
-        runtime.search.start(&runtime.root, &id, window, runtime.sound.clone())
+        let result = runtime.search.start(&runtime.root, &id, window, runtime.sound.clone());
+        // A start refused before any browser opens leaves no session: the report a person copies still says why.
+        let event = match &result {
+            Ok(()) => serde_json::json!({"result": "started"}),
+            Err(code) => serde_json::json!({"result": code}),
+        };
+        ceh_desktop::app_events::record(&runtime.root, "search_start", event);
+        result
     })
     .await
     .map_err(|_| "search_unavailable")?
@@ -752,38 +776,27 @@ async fn legacy_import(
     .await
     .map_err(|_| "legacy_import_failed")?
 }
-/// The newest saved report, if there is one (the About window offers to copy it).
+/// Build the report now and copy it: what the app and the search are doing at this moment, the app's recent events
+/// and the newest search's steps. Never a report saved by an earlier run or version.
 #[tauri::command]
-fn startup_report_latest(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) -> Result<Option<String>, &'static str> {
-    authorize(&window)?;
-    let home = ceh_desktop::home_dir();
-    // Development preview (`CEH_PREVIEW_REPORT=1`, debug builds only): a sample report so the button can be looked at.
-    if cfg!(debug_assertions) && std::env::var_os("CEH_PREVIEW_REPORT").is_some() {
-        let report = serde_json::json!({
-            "version": env!("CARGO_PKG_VERSION"), "system": std::env::consts::OS, "phase": "session_stop",
-            "error_type": "dispatched_page_unchanged", "message": "preview report (not from a real search)",
-            "session": {"stop": {"reason": "dispatched_page_unchanged"}, "settings": {"province": "Valencia"}},
-        });
-        if ceh_desktop::startup_report::latest_id(&runtime.root, &home).is_none()
-            && let Ok(now) = ceh_desktop::current_time()
-        {
-            let _ = ceh_desktop::startup_report::save_session_stop(&runtime.root, &home, report, now);
-        }
-    }
-    Ok(ceh_desktop::startup_report::latest_id(&runtime.root, &home))
-}
-/// Copy the sanitized startup report with `id` (the id comes from the search snapshot).
-#[tauri::command]
-async fn startup_report_copy(
-    window: WebviewWindow,
-    runtime: State<'_, DesktopRuntime>,
-    id: String,
-) -> Result<(), &'static str> {
+async fn diagnostic_report_copy(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) -> Result<(), &'static str> {
     authorize(&window)?;
     let root = runtime.root.clone();
+    let snapshot = runtime.search.snapshot()?;
+    let state = if !snapshot.active { "idle" } else if snapshot.manual { "manual" } else if snapshot.paused { "paused" } else { "running" };
+    let search = serde_json::json!({
+        "state": state,
+        "page": snapshot.page,
+        "attention": snapshot.attention,
+        "error": snapshot.error,
+        "warning": snapshot.warning,
+        "checks": snapshot.counters.checks,
+        "browser_open": snapshot.browser_pid.is_some(),
+    });
     tauri::async_runtime::spawn_blocking(move || {
         let home = ceh_desktop::home_dir();
-        let text = ceh_desktop::startup_report::clipboard_text(&root, &home, &id)?;
+        let now = ceh_desktop::current_time()?;
+        let text = ceh_desktop::startup_report::live_text(&root, &home, search, now)?;
         arboard::Clipboard::new()
             .and_then(|mut c| c.set_text(text))
             .map_err(|_| "clipboard_unavailable")
@@ -1018,6 +1031,7 @@ fn main() {
             let dark = bootstrap(&root, "ru")
                 .map(|data| data.preferences.dark)
                 .unwrap_or(true);
+            ceh_desktop::app_events::record(&root, "app_started", serde_json::json!({"version": env!("CARGO_PKG_VERSION")}));
             app.manage(DesktopRuntime {
                 search: Default::default(),
                 root,
@@ -1075,8 +1089,7 @@ fn main() {
             appointment_try_now,
             search_show,
             copy_text,
-            startup_report_copy,
-            startup_report_latest,
+            diagnostic_report_copy,
             developer_state,
             developer_environment,
             developer_learning,

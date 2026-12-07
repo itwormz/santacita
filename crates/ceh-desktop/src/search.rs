@@ -340,13 +340,22 @@ impl SearchController {
                 crate::session_report::live_finished();
                 let requested_stop = stop.load(Ordering::Acquire);
                 let busy = result == Err("browser_profile_busy");
+                let start_failure = crate::startup_report::take_start_failure();
+                let held_by = ceh_browser::firefox::take_busy_holder();
+                // How the search ended, for the report a person copies later (codes and a browser family only).
+                crate::app_events::record(&root, "search_ended", serde_json::json!({
+                    "result": result.as_ref().map_or_else(|code| *code, |_| "finished"),
+                    "stopped_by_person": requested_stop,
+                    "browser": Engine::of(&browser_name).map(Engine::family),
+                    "start_failure": start_failure.map(|(_, reason)| reason),
+                    "held_by": held_by,
+                }));
                 if let Err(code) = &result
                     && !requested_stop
-                    && !busy
                 {
                     let home = crate::home_dir();
                     // The worker noted which browser failed to start and why; without a note the profile's browser stands.
-                    let facts = match crate::startup_report::take_start_failure() {
+                    let facts = match start_failure {
                         Some((family, reason)) => crate::startup_report::StartFacts { family, found: reason != "not_installed", reason: Some(reason), detail: ceh_browser::firefox::take_start_detail().map(|d| crate::startup_report::StartDetail { browser_version: d.browser_version, elapsed_ms: d.elapsed_ms, exit_code: d.exit_code, stderr_tail: d.stderr_tail }) },
                         None => {
                             let engine = Engine::of(&browser_name);

@@ -1,5 +1,12 @@
 //! Installed Firefox only. Profile paths and processes belong exclusively to CEH.
 pub use crate::profile::{ProfileKind, ProfileLease};
+#[cfg(unix)]
+pub use crate::profile::take_busy_holder;
+/// No process names are read off Unix: nothing is noted.
+#[cfg(not(unix))]
+pub fn take_busy_holder() -> Option<String> {
+    None
+}
 pub use crate::start_error::BrowserStartError as FirefoxError;
 use std::{
     fs::{self, File},

@@ -1,5 +1,6 @@
 //! Trusted desktop view models; no browser starts or native secrets read here.
 mod diagnostics;
+pub use diagnostics::app_events;
 pub use diagnostics::crash_note;
 #[cfg(feature = "shell")]
 pub use diagnostics::developer;
