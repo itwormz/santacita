@@ -35,8 +35,13 @@
  }
  if (phase === "next") {
    if (cell) return point(cell);
-   const next = one("input#btnSiguiente[type=button]", form);
-   return next?.getAttribute("onclick") === "envia()" ? point(next) || "next_hidden" : "no_next_button";
+   // The form's one "Siguiente": by its id, or else by its text.
+   const named = el => (el.value || el.innerText || "").trim().toLocaleLowerCase("es") === "siguiente";
+   const buttons = [...form.querySelectorAll("input[type=button],input[type=submit],button")].filter(visible);
+   const byId = buttons.filter(el => el.id === "btnSiguiente");
+   const byText = buttons.filter(named);
+   const next = byId.length === 1 ? byId[0] : byText.length === 1 ? byText[0] : null;
+   return next ? point(next) || "next_hidden" : "no_next_button";
  }
  if (phase === "reserve") {
    const text = el => (el?.innerText || "").replace(/\s+/g," ").trim().toLocaleUpperCase("es");
