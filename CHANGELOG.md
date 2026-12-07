@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.4.15
+
+### New
+
+- The Telegram status (/menu) now shows that the search is really working: the browser and how long it has run, the number of checks, how long ago the last action was, the current page and when the next check comes, and how many attempts are left today. A search stopped by an error says why.
+- The stages of a booking answered in Telegram go into the report even with diagnostics off. If the app could not press a button, the report names the check that stopped it.
+
+### Fixes
+
+- “Copy report” in About copied the last saved report, which could be days old and come from another version or browser. The report is now built when you copy it: the app version, what the search is doing, recent app events (start, profile saved with the names of the changed settings, search started or refused, how each search ended) and the steps of the latest search. It keeps no data you entered.
+- With diagnostics on, a long session that had used up its 512 page files no longer skips the booking and CAPTCHA pages that come after.
+- After a CAPTCHA reply in Telegram, the booking no longer stops quietly when the page differs slightly from the expected one. The app now:
+  - leaves checking the code to the site;
+  - finds “Siguiente” by its id or its text;
+  - checks the radio button it ticked itself rather than its label text;
+  - accepts the reserve dialog and the review page with small differences in wording.
+- If the app still cannot press a button after typing the code, it says in Telegram after a few seconds which button to press in the browser, instead of sending a general error a minute later.
+- A browser profile is no longer reported as busy because another program now uses the process number the browser left behind. This could make the first start of a newly chosen browser fail.
+- A start refused because the profile is busy now also saves a report.
+- Updated dependencies: serde_json (security fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650), actions/setup-node.
+
 ## 0.4.14
 
 ### Fixes
