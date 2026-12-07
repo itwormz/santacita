@@ -48,7 +48,21 @@ pub fn take_start_failure() -> Option<(&'static str, &'static str)> {
 pub fn save_failure(root: &Path, home: &str, code: &str, firefox_found: bool, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
     save_failure_with(root, home, code, &StartFacts { family: "firefox", found: firefox_found, reason: None, detail: None }, now)
 }
-pub fn save_failure_with(root: &Path, home: &str, code: &str, facts: &StartFacts, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+/// What the current search's browser start left: the copied report shows it, a new search forgets it.
+static LAUNCH: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+/// Keep the start facts of the search that just failed for the report a person copies.
+pub fn note_launch(facts: &StartFacts) {
+    if let Ok(mut launch) = LAUNCH.lock() {
+        *launch = Some(browser_facts(facts));
+    }
+}
+/// A new search starts: the previous one's start facts no longer apply.
+pub fn forget_launch() {
+    if let Ok(mut launch) = LAUNCH.lock() {
+        *launch = None;
+    }
+}
+fn browser_facts(facts: &StartFacts) -> Value {
     let mut browser = json!({"family": facts.family, "exists": facts.found});
     if let Some(reason) = facts.reason {
         browser["start_failure"] = json!(reason);
@@ -65,6 +79,10 @@ pub fn save_failure_with(root: &Path, home: &str, code: &str, facts: &StartFacts
         }
         browser["start_detail"] = object;
     }
+    browser
+}
+pub fn save_failure_with(root: &Path, home: &str, code: &str, facts: &StartFacts, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+    let browser = browser_facts(facts);
     let report = json!({
         "version": env!("CARGO_PKG_VERSION"),
         "time": now.to_rfc3339(),
@@ -102,6 +120,10 @@ pub fn live_text(root: &Path, home: &str, search: Value, now: chrono::DateTime<c
     report["error_type"] = search["error"].clone();
     report["message"] = json!("report copied by the person");
     report["app"] = json!({"search": search, "events": crate::app_events::recent(root, 60)});
+    // A browser that never reached a page leaves no steps: its version, exit status and last output are shown instead.
+    if let Some(browser) = LAUNCH.lock().ok().and_then(|launch| launch.clone()) {
+        report["browser"] = browser;
+    }
     reports(root, home).live_clipboard(report, &stamp).map_err(|_| "report_unavailable")
 }
 /// The text copied to the clipboard for report `id`, scrubbed again; `Err` when it is gone or invalid.

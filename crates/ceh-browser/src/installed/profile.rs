@@ -4,23 +4,39 @@ use std::{fs::{self, File, OpenOptions}, path::{Path, PathBuf}};
 #[cfg(unix)]
 use std::process::Stdio;
 
-/// The program running as `pid`, lowercased (`None` when there is no such process). A browser's lock file names the
-/// process that held the profile; after the browser is gone the system can give that number to another program.
+/// The program running as `pid`, lowercased (`Ok(None)` when there is no such process, `Err` when `ps` could not
+/// run). A browser's lock file names the process that held the profile; after the browser is gone the system can
+/// give that number to another program.
 #[cfg(unix)]
-fn process_name(pid: u32) -> Option<String> {
+fn process_name(pid: u32) -> Result<Option<String>, ()> {
     let output = std::process::Command::new("ps")
         .args(["-p", &pid.to_string(), "-o", "comm="])
         .stderr(Stdio::null())
         .output()
-        .ok()?;
+        .map_err(|_| ())?;
     let name = String::from_utf8_lossy(&output.stdout).trim().to_lowercase();
-    (output.status.success() && !name.is_empty()).then_some(name)
+    Ok((output.status.success() && !name.is_empty()).then_some(name))
+}
+/// Whether a process `pid` exists at all (signal 0 only checks that).
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 /// Whether `pid` is a live browser of one of `names`: a lock left by a browser that is gone, whose number now belongs
 /// to another program, does not make the profile busy.
 #[cfg(unix)]
 fn browser_process(pid: u32, names: &[&str]) -> bool {
-    let Some(name) = process_name(pid) else { return false };
+    let name = match process_name(pid) {
+        Ok(Some(name)) => name,
+        Ok(None) => return false,
+        // Without the name, a live process is taken for the browser: a profile it may use is never reset.
+        Err(()) => return process_alive(pid),
+    };
     let browser = browser_name_matches(&name, names);
     if browser {
         // The report of the refused start names the program that held the profile (its file name only).
@@ -175,7 +191,7 @@ impl ProfileLease {
             let Some(pid) = target.to_str().and_then(|t| t.rsplit_once(":+")).and_then(|(_, pid)| pid.parse::<u32>().ok()) else {
                 return false;
             };
-            browser_process(pid, &["firefox"])
+            browser_process(pid, &["firefox", "camoufox"])
         }
         #[cfg(not(unix))]
         {
@@ -246,6 +262,7 @@ mod tests {
         assert!(browser_name_matches("/applications/firefox.app/contents/macos/firefox", &["firefox"]));
         assert!(browser_name_matches("google chrome helper", &["chrome", "chromium", "brave", "edge"]));
         assert!(browser_name_matches("/usr/lib/firefox-esr/firefox-esr", &["firefox"]));
+        assert!(browser_name_matches("/applications/camoufox.app/contents/macos/camoufox", &["firefox", "camoufox"]));
         assert!(!browser_name_matches("/usr/libexec/trustd", &["firefox"]), "a reused number of another program");
         assert!(!browser_name_matches("/applications/firefox.app/contents/macos/plugin-container", &["chrome"]));
     }
@@ -253,6 +270,7 @@ mod tests {
     #[test]
     fn a_live_process_that_is_not_a_browser_is_not_busy() {
         assert!(!super::browser_process(std::process::id(), &["firefox"]));
-        assert!(super::process_name(std::process::id()).is_some());
+        assert!(matches!(super::process_name(std::process::id()), Ok(Some(_))));
+        assert!(super::process_alive(std::process::id()), "a failed name lookup still sees the live process");
     }
 }

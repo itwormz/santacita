@@ -167,10 +167,14 @@ fn dispatch(
     timeout: Duration, current: impl Fn() -> bool,
 ) -> bool {
     let (result, response) = mpsc::sync_channel(1);
+    // The browser works until `expires` and may finish its last read just after it: the answer is awaited a little
+    // longer, so an outcome sent at the deadline (such as a button left to the person) still arrives.
     current() && handler(BookingRequest {
         action, document: document.into(), expires: expires.min(Instant::now() + timeout), result,
-    }) && response.recv_timeout(timeout).unwrap_or(false)
+    }) && response.recv_timeout(timeout + RESULT_GRACE).unwrap_or(false)
 }
+/// Covers the worker's last poll (150 ms) and its last browser call (up to 2 s) after its deadline.
+const RESULT_GRACE: Duration = Duration::from_secs(3);
 
 fn read_browser<T>(
     handler: &BookingHandler, action: impl FnOnce(mpsc::SyncSender<Option<T>>) -> BookingAction,

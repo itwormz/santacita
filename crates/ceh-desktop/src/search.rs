@@ -307,6 +307,10 @@ impl SearchController {
         let gate = Arc::new(Mutex::new(None));
         let cancelled = Arc::new(AtomicBool::new(false));
         let revision = self.snapshot()?.revision.wrapping_add(1);
+        // The previous search's steps are forgotten together with its snapshot: a report copied before the new worker
+        // reaches its first page shows the new search's state, never with the old one's settings and steps.
+        crate::session_report::begin();
+        crate::startup_report::forget_launch();
         *self.state.lock().map_err(|_| "search_unavailable")? = SearchSnapshot {
             profile: Some(id.into()),
             active: true,
@@ -368,6 +372,7 @@ impl SearchController {
                             crate::startup_report::StartFacts { family: engine.map_or("firefox", Engine::family), found, reason: None, detail: None }
                         }
                     };
+                    crate::startup_report::note_launch(&facts);
                     let id = crate::current_time().ok().and_then(|now| {
                         // A search that got as far as a page leaves what it saw; one that never started leaves the start report.
                         save_stop_report(&root, &home, code, "the search stopped with an error", now)
