@@ -102,6 +102,8 @@ pub struct SessionRecorder {
     context: Value,
     last_page_key: Option<String>,
     stale_streak: u32,
+    /// The search these steps belong to (its `start_revision`); kept on the shared copy only.
+    search: Option<u64>,
 }
 
 impl SessionRecorder {
@@ -293,17 +295,27 @@ static SHARED: std::sync::Mutex<SessionRecorder> = std::sync::Mutex::new(Session
     context: Value::Null,
     last_page_key: None,
     stale_streak: 0,
+    search: None,
 });
-/// The newest search's report as of now (`None` before any search reached a page in this run of the app).
-pub fn shared_report(version: &str, now: &str, stop: Value) -> Option<Value> {
+/// The report of search `search` (its `start_revision`) as of now: `None` before it reached a page, or when the
+/// steps kept are another search's, so a report never mixes one search's state with another's steps.
+pub fn shared_report(version: &str, now: &str, stop: Value, search: u64) -> Option<Value> {
     let shared = SHARED.lock().ok()?;
-    (!shared.is_empty()).then(|| shared.report(version, now, stop))
+    (!shared.is_empty() && shared.search == Some(search)).then(|| shared.report(version, now, stop))
 }
-/// Forget the previous search (a new one starts on this thread).
+/// A new search starts: the previous one's steps are forgotten and the next ones belong to `search`.
+pub fn begin_search(search: u64) {
+    begin();
+    if let Ok(mut shared) = SHARED.lock() {
+        shared.search = Some(search);
+    }
+}
+/// Forget the previous session's steps (a new browser session starts on this thread); the search stays the same.
 pub fn begin() {
     RECORDER.with(|recorder| *recorder.borrow_mut() = SessionRecorder::default());
     if let Ok(mut shared) = SHARED.lock() {
-        *shared = SessionRecorder::default();
+        let search = shared.search;
+        *shared = SessionRecorder { search, ..SessionRecorder::default() };
     }
     if let Ok(mut live) = LIVE.lock() {
         *live = None;

@@ -309,7 +309,7 @@ impl SearchController {
         let revision = self.snapshot()?.revision.wrapping_add(1);
         // The previous search's steps are forgotten together with its snapshot: a report copied before the new worker
         // reaches its first page shows the new search's state, never with the old one's settings and steps.
-        crate::session_report::begin();
+        crate::session_report::begin_search(revision);
         crate::startup_report::forget_launch();
         *self.state.lock().map_err(|_| "search_unavailable")? = SearchSnapshot {
             profile: Some(id.into()),
