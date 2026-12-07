@@ -142,9 +142,10 @@ impl SearchDiagnostics {
         self.timeline.append("step", row);
     }
     pub(crate) fn telegram_booking_stage(&self, stage: &'static str, started: std::time::Instant) {
-        self.timeline.append("telegram_booking", json!({
-            "stage":stage, "elapsed_ms":started.elapsed().as_millis()
-        }));
+        let elapsed = started.elapsed().as_millis();
+        // Kept in the report memory whether or not the diagnostics file is on, as the steps are.
+        crate::session_report::with(|recorder| recorder.booking_stage(&session_timeline::madrid_text(None), stage, elapsed));
+        self.timeline.append("telegram_booking", json!({"stage":stage, "elapsed_ms":elapsed}));
     }
 
     /// The page during a Telegram booking, saved at the moments the app itself acts on it (a slot chosen, a code

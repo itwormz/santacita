@@ -200,6 +200,13 @@ impl SessionRecorder {
         self.push(json!({"t": at, "kind": "stale_document", "reason": reason.map(stale_code), "streak": self.stale_streak}));
         self.stale_streak == 3
     }
+    /// One stage of a booking answered in Telegram: fixed stage names only, never the code or the slot.
+    pub fn booking_stage(&mut self, at: &str, stage: &'static str, elapsed_ms: u128) {
+        live_update(|live| {
+            live.insert("booking_stage".into(), json!({"t": at, "stage": stage}));
+        });
+        self.push(json!({"t": at, "kind": "telegram_booking", "stage": stage, "elapsed_ms": elapsed_ms}));
+    }
     pub fn progressed(&mut self) {
         self.stale_streak = 0;
     }

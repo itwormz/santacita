@@ -605,7 +605,7 @@ const ROW: Shape = Shape::Object(&[
     ("t", V), ("kind", V), ("page", V), ("method", V), ("doc", V), ("variant", V), ("operation_code", V), ("preparation", V),
     ("effects", Shape::List), ("flow", FLOW), ("detail", Shape::CodeOr(&DETAIL)),
     ("delay_ms", V), ("elapsed_ms", V), ("error", V), ("scroll_fallback", V), ("reason", Shape::Code), ("streak", V),
-    ("receipts", Shape::Each(&Shape::Object(&[("action", V), ("outcome", V)]))),
+    ("stage", Shape::Code), ("receipts", Shape::Each(&Shape::Object(&[("action", V), ("outcome", V)]))),
 ]);
 const SESSION: Shape = Shape::Object(&[
     ("stop", Shape::Object(&[("reason", V), ("summary", V)])),
