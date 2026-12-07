@@ -349,6 +349,8 @@ async fn save_profile(
             .and_then(|loaded| serde_json::to_value(&loaded.validation.normalized).ok())
     });
     let after = serde_json::to_value(&draft).unwrap_or_default();
+    // Firefox, the default, is left out of the saved form: the event names it all the same.
+    let browser = draft.browser.clone();
     let root = runtime.root.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         ceh_desktop::notification_editor::save_full(
@@ -372,7 +374,7 @@ async fn save_profile(
         Ok(_) => ceh_desktop::app_events::record(&root, "profile_saved", serde_json::json!({
             "new": before.is_none(),
             "changed": before.as_ref().map(|before| ceh_desktop::app_events::changed_fields(before, &after)),
-            "browser": after["browser"],
+            "browser": browser,
         })),
         Err(failure) => ceh_desktop::app_events::record(&root, "profile_save_failed", serde_json::json!({"code": failure.code})),
     }
