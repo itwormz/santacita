@@ -48,6 +48,8 @@ pub fn record(root: &Path, kind: &str, fields: Value) {
 
 /// The newest `limit` events, oldest first.
 pub fn recent(root: &Path, limit: usize) -> Vec<Value> {
+    // Both files are read under the writer's lock, so a rotation cannot move events between the two reads.
+    let _guard = WRITE.lock();
     let mut rows = Vec::new();
     for file in [older(root), path(root)] {
         if let Ok(file) = fs::File::open(file) {
