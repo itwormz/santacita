@@ -191,7 +191,7 @@ impl ProfileLease {
             let Some(pid) = target.to_str().and_then(|t| t.rsplit_once(":+")).and_then(|(_, pid)| pid.parse::<u32>().ok()) else {
                 return false;
             };
-            browser_process(pid, &["firefox"])
+            browser_process(pid, &["firefox", "camoufox"])
         }
         #[cfg(not(unix))]
         {
@@ -262,6 +262,7 @@ mod tests {
         assert!(browser_name_matches("/applications/firefox.app/contents/macos/firefox", &["firefox"]));
         assert!(browser_name_matches("google chrome helper", &["chrome", "chromium", "brave", "edge"]));
         assert!(browser_name_matches("/usr/lib/firefox-esr/firefox-esr", &["firefox"]));
+        assert!(browser_name_matches("/applications/camoufox.app/contents/macos/camoufox", &["firefox", "camoufox"]));
         assert!(!browser_name_matches("/usr/libexec/trustd", &["firefox"]), "a reused number of another program");
         assert!(!browser_name_matches("/applications/firefox.app/contents/macos/plugin-container", &["chrome"]));
     }
