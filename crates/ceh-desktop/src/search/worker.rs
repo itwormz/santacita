@@ -12,6 +12,7 @@ use ceh_core::{
     journal::{JournalEvent, JournalMode, PageJournal},
     model::*,
     statistics::{CounterKind, EventScope},
+    time::Timestamp,
 };
 use ceh_store::live::LiveStatistics;
 use serde_json::json;
@@ -87,7 +88,7 @@ fn apply_worker_control(
     Ok(())
 }
 /// Save the report of a stop from what the search remembers; `None` when it never got as far as a page.
-pub(super) fn save_stop_report(root: &Path, home: &str, reason: &str, summary: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+pub(super) fn save_stop_report(root: &Path, home: &str, reason: &str, summary: &str, now: Timestamp) -> Option<String> {
     crate::startup_report::save_session_stop(root, home, crate::session_report::stop_snapshot(reason, summary, now)?, now)
 }
 /// Save the report a stop asked for, when one is due. A failed save stays pending and is tried again after a delay,
@@ -128,13 +129,13 @@ fn unit_sample()->f64{
  let bytes=uuid::Uuid::new_v4();let mut first=[0u8;8];first.copy_from_slice(&bytes.as_bytes()[..8]);u64::from_le_bytes(first) as f64/u64::MAX as f64
 }
 fn wall() -> Result<i64, &'static str> {
-    crate::current_time().map(|v| v.timestamp_millis())
+    crate::current_time().map(|v| v.as_millis())
 }
 /// Publish today's budget summary to the window (called every tick of the search loop).
 fn publish_budget(
     state: &Mutex<SearchSnapshot>,
     budget: &mut ceh_core::appointment_budget::AppointmentBudget,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
     policy: &ceh_core::appointment_budget::AppointmentPolicy,
     hot: bool,
 ) -> Result<(), &'static str> {
@@ -1833,13 +1834,13 @@ mod certificate_restart_tests {
 #[cfg(test)]
 mod budget_snapshot_tests {
     use super::*;
-    use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy};
+    use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, time::parse_rfc3339};
 
     #[test]
     fn snapshot_carries_the_budget_summary_and_clears_it_when_the_search_ends() {
         let state = Mutex::new(SearchSnapshot::default());
         assert!(serde_json::to_value(state.lock().unwrap().clone()).unwrap()["appointment_budget"].is_null());
-        let now = chrono::DateTime::parse_from_rfc3339("2026-11-10T11:00:00Z").unwrap().to_utc();
+        let now = parse_rfc3339("2026-11-10T11:00:00Z").unwrap();
         let mut budget = AppointmentBudget::default();
         let policy = AppointmentPolicy::default();
         budget.submitted(now, &policy);
@@ -1855,7 +1856,7 @@ mod budget_snapshot_tests {
     #[test]
     fn publishing_the_budget_does_not_touch_other_snapshot_fields() {
         let state = Mutex::new(SearchSnapshot { profile: Some("p".into()), active: true, ..Default::default() });
-        let now = chrono::DateTime::parse_from_rfc3339("2026-11-10T11:00:00Z").unwrap().to_utc();
+        let now = parse_rfc3339("2026-11-10T11:00:00Z").unwrap();
         publish_budget(&state, &mut AppointmentBudget::default(), now, &AppointmentPolicy::default(), true).unwrap();
         let snapshot = state.lock().unwrap().clone();
         assert!(snapshot.active && snapshot.profile.as_deref() == Some("p") && snapshot.appointment_budget.is_some());

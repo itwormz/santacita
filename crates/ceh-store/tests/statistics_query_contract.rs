@@ -1,10 +1,8 @@
 use ceh_store::{periods::Period, statistics::StatisticsReader};
-use chrono::{DateTime, Utc};
+use ceh_core::time::{parse_rfc3339, rfc3339_auto, Timestamp};
 use rusqlite::Connection;
-fn now() -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339("2026-10-30T12:00:00Z")
-        .unwrap()
-        .with_timezone(&Utc)
+fn now() -> Timestamp {
+    parse_rfc3339("2026-10-30T12:00:00Z").unwrap()
 }
 fn db() -> Connection {
     let db = Connection::open_in_memory().unwrap();
@@ -154,12 +152,10 @@ fn read_queries_match_independent_python_fixtures() {
         } else {
             Period::All
         };
-        let now = DateTime::parse_from_rfc3339(input["now"].as_str().unwrap())
-            .unwrap()
-            .with_timezone(&Utc);
+        let now = parse_rfc3339(input["now"].as_str().unwrap()).unwrap();
         let profile = input["profile"].as_str().unwrap_or("fixture");
         let b = ceh_store::periods::bounds(period, now).unwrap();
-        let actual = serde_json::json!({"summary":reader.summary(profile,period,now).unwrap(),"total":reader.total(profile,period,now).unwrap(),"offices":reader.office_history(profile,period,now).unwrap(),"known":reader.known_offices(profile,period,now).unwrap(),"last":reader.last_office(profile,period,now).unwrap(),"bounds":[b.start.map(|v|v.to_rfc3339()),b.end.map(|v|v.to_rfc3339())]});
+        let actual = serde_json::json!({"summary":reader.summary(profile,period,now).unwrap(),"total":reader.total(profile,period,now).unwrap(),"offices":reader.office_history(profile,period,now).unwrap(),"known":reader.known_offices(profile,period,now).unwrap(),"last":reader.last_office(profile,period,now).unwrap(),"bounds":[b.start.map(|v|rfc3339_auto(&v)),b.end.map(|v|rfc3339_auto(&v))]});
         fn numeric(value: serde_json::Value) -> serde_json::Value {
             match value {
                 serde_json::Value::Number(number) => serde_json::json!(number.as_f64().unwrap()),
@@ -297,12 +293,8 @@ fn dashboard_file_does_not_create_or_migrate_storage() {
 fn history_snapshot_filters_offices_and_keeps_session_context_for_clips() {
     let db = db();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';UPDATE events SET stage='',mode='',evidence='[]';INSERT INTO sessions VALUES ('fixture','session','2026-10-29T22:00:00+00:00','2026-10-30T04:00:00+00:00','2026-10-30T04:00:00+00:00','completed','{}');INSERT INTO episodes(profile,session,kind,stage,mode,document,start,end,last_seen,confirmed) VALUES ('fixture','session','page','request_no_slots_restart','waiting','doc','2026-10-29T22:00:00+00:00','2026-10-30T04:00:00+00:00','2026-10-30T04:00:00+00:00',1);").unwrap();
-    let start = chrono::DateTime::parse_from_rfc3339("2026-10-30T02:30:00Z")
-        .unwrap()
-        .to_utc();
-    let end = chrono::DateTime::parse_from_rfc3339("2026-10-30T04:00:00Z")
-        .unwrap()
-        .to_utc();
+    let start = parse_rfc3339("2026-10-30T02:30:00Z").unwrap();
+    let end = parse_rfc3339("2026-10-30T04:00:00Z").unwrap();
     let value =
         ceh_store::statistics::history_snapshot(&db, "fixture", now(), Some(start), Some(end))
             .unwrap();
@@ -331,12 +323,8 @@ fn history_snapshot_filters_offices_and_keeps_session_context_for_clips() {
 fn selection_uses_only_current_profile_projected_ids_and_clips_the_requested_range() {
     let db = db();
     db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';UPDATE events SET stage='',mode='',evidence='[]';INSERT INTO sessions VALUES ('fixture','session','2026-10-29T22:00:00+00:00','2026-10-30T04:00:00+00:00','2026-10-30T04:00:00+00:00','completed','{}');INSERT INTO episodes(profile,session,kind,stage,mode,document,start,end,last_seen,confirmed) VALUES ('fixture','session','page','request_no_slots','waiting','doc','2026-10-29T22:00:00+00:00','2026-10-30T04:00:00+00:00','2026-10-30T04:00:00+00:00',1);").unwrap();
-    let lower = chrono::DateTime::parse_from_rfc3339("2026-10-30T02:30:00Z")
-        .unwrap()
-        .to_utc();
-    let upper = chrono::DateTime::parse_from_rfc3339("2026-10-30T04:00:00Z")
-        .unwrap()
-        .to_utc();
+    let lower = parse_rfc3339("2026-10-30T02:30:00Z").unwrap();
+    let upper = parse_rfc3339("2026-10-30T04:00:00Z").unwrap();
     let snapshot =
         ceh_store::statistics::history_snapshot(&db, "fixture", now(), Some(lower), Some(upper))
             .unwrap();

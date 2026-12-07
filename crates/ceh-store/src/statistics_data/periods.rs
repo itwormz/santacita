@@ -1,7 +1,6 @@
 //! UTC interval arithmetic; local calendar boundaries use Spain's civil timezone.
 use crate::statistics_format::StoreError;
-use chrono::{DateTime, NaiveTime, TimeZone, Utc};
-use chrono_tz::Europe::Madrid;
+use ceh_core::time::{civil, TimeZone, Timestamp};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Period {
     All,
@@ -9,23 +8,21 @@ pub enum Period {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
-    pub start: Option<DateTime<Utc>>,
-    pub end: Option<DateTime<Utc>>,
+    pub start: Option<Timestamp>,
+    pub end: Option<Timestamp>,
 }
-pub fn bounds(period: Period, now: DateTime<Utc>) -> Result<Bounds, StoreError> {
+pub fn bounds(period: Period, now: Timestamp) -> Result<Bounds, StoreError> {
     if period == Period::All {
         return Ok(Bounds {
             start: None,
             end: None,
         });
     }
-    let date = now.with_timezone(&Madrid).date_naive();
+    let date = TimeZone::madrid().to_local_datetime(now).date();
     let next = date.succ_opt().ok_or(StoreError::InvalidTimestamp)?;
-    let midnight = |day: chrono::NaiveDate| {
-        Madrid
-            .from_local_datetime(&day.and_time(NaiveTime::MIN))
-            .single()
-            .map(|v| v.with_timezone(&Utc))
+    let midnight = |day: civil::Date| {
+        TimeZone::madrid()
+            .to_local(day.and_time(civil::Time::MIN))
             .ok_or(StoreError::InvalidTimestamp)
     };
     Ok(Bounds {
@@ -34,15 +31,15 @@ pub fn bounds(period: Period, now: DateTime<Utc>) -> Result<Bounds, StoreError> 
     })
 }
 fn clip(
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: Timestamp,
+    end: Timestamp,
     bounds: Bounds,
-) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+) -> Option<(Timestamp, Timestamp)> {
     let start = bounds.start.map_or(start, |lower| start.max(lower));
     let end = bounds.end.map_or(end, |upper| end.min(upper));
     (start < end).then_some((start, end))
 }
-pub fn clipped_seconds(start: DateTime<Utc>, end: DateTime<Utc>, bounds: Bounds) -> f64 {
+pub fn clipped_seconds(start: Timestamp, end: Timestamp, bounds: Bounds) -> f64 {
     clip(start, end, bounds).map_or(0.0, |(start, end)| {
         (end - start)
             .num_microseconds()
@@ -50,13 +47,13 @@ pub fn clipped_seconds(start: DateTime<Utc>, end: DateTime<Utc>, bounds: Bounds)
     })
 }
 /// Only confirmed intervals contribute. Gaps and backward clock jumps contribute zero.
-pub fn union_seconds(intervals: &[(DateTime<Utc>, DateTime<Utc>)], bounds: Bounds) -> f64 {
+pub fn union_seconds(intervals: &[(Timestamp, Timestamp)], bounds: Bounds) -> f64 {
     let mut intervals = intervals
         .iter()
         .filter_map(|&(start, end)| clip(start, end, bounds))
         .collect::<Vec<_>>();
     intervals.sort_unstable();
-    let mut merged: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+    let mut merged: Vec<(Timestamp, Timestamp)> = Vec::new();
     for (start, end) in intervals {
         if let Some(last) = merged.last_mut()
             && start <= last.1

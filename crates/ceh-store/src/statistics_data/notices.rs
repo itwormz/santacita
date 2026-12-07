@@ -2,7 +2,7 @@
 //! `ProfileStatistics.restore_applicant_notices`). Journals are append-only JSON lines under
 //! `<root>/sessions/<profile>-*/journal.jsonl`; documents are kept only as SHA-256 digests.
 use crate::statistics_format::StoreError;
-use chrono::{DateTime, NaiveDateTime};
+use ceh_core::time::{parse_naive_datetime, parse_rfc3339, rfc3339_micros, rfc3339_secs, Timestamp};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -18,16 +18,12 @@ fn digest(value: &str) -> String {
 
 /// Python `_stamp`: ISO 8601 (a trailing `Z` or a missing offset means UTC) as `isoformat()` in UTC.
 fn stamp(value: &str) -> Option<String> {
-    let time = DateTime::parse_from_rfc3339(value)
-        .map(|time| time.to_utc())
-        .or_else(|_| {
-            NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f").map(|naive| naive.and_utc())
-        })
-        .ok()?;
-    Some(if time.timestamp_subsec_micros() == 0 {
-        time.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+    let time = parse_rfc3339(value)
+        .or_else(|| parse_naive_datetime(value, "%Y-%m-%dT%H:%M:%S%.f").map(Timestamp::from_utc))?;
+    Some(if time.subsec_micros() == 0 {
+        rfc3339_secs(&time)
     } else {
-        time.format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string()
+        rfc3339_micros(&time)
     })
 }
 

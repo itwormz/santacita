@@ -40,6 +40,7 @@ pub mod journal_log;
 mod log_segments;
 pub mod update_job;
 use ceh_core::profiles::ProfileCatalog;
+use ceh_core::time::{Timestamp, parse_rfc3339};
 use ceh_store::profiles::{DesktopPreferences, read_profiles};
 use serde::Serialize;
 use serde_json::Value;
@@ -78,10 +79,7 @@ static CATALOG: LazyLock<ProfileCatalog> = LazyLock::new(|| {
         provinces: options("provinces"),
         nationalities: options("nationalities"),
         barcelona_offices: options("barcelona_offices"),
-        timezones: chrono_tz::TZ_VARIANTS
-            .iter()
-            .map(ToString::to_string)
-            .collect(),
+        timezones: ceh_core::time::TimeZone::available_names(),
     }
 });
 pub mod restart;
@@ -513,7 +511,7 @@ pub fn profile_statistics(
 pub fn profile_statistics_at(
     root: &Path,
     id: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
 ) -> Result<Option<ceh_store::statistics::Dashboard>, &'static str> {
     let profiles = bootstrap(root, "ru")?;
     if !profiles.profiles.iter().any(|profile| profile.id == id) {
@@ -560,8 +558,7 @@ pub fn profile_statistics_at(
         let date = record
             .get("recorded_at")
             .and_then(Value::as_str)
-            .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
-            .map(|date| date.to_utc())
+            .and_then(parse_rfc3339)
             .ok_or("statistics_unavailable")?;
         if bounds.start.is_some_and(|start| date >= start)
             && bounds.end.is_some_and(|end| date < end)
@@ -602,7 +599,7 @@ fn is_lock_contention(error: &std::io::Error) -> bool {
 pub fn appointment_budget_view(
     root: &Path,
     id: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
 ) -> Result<Option<ceh_core::appointment_budget::BudgetSummary>, &'static str> {
     let (draft, policy) = budget_profile(root, id)?;
     let Some(policy) = policy else { return Ok(None) };
@@ -626,7 +623,7 @@ pub fn set_idle_daily_target(
     root: &Path,
     id: &str,
     target: Option<u32>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: Timestamp,
 ) -> Result<ceh_core::appointment_budget::BudgetSummary, &'static str> {
     if target.is_some_and(|value| value == 0 || value > i32::MAX as u32) {
         return Err("invalid_target");
@@ -652,8 +649,8 @@ pub fn home_dir() -> String {
 pub fn home_from(home: Option<String>, user_profile: Option<String>) -> String {
     [home, user_profile].into_iter().flatten().find(|value| !value.is_empty()).unwrap_or_default()
 }
-pub fn current_time() -> Result<chrono::DateTime<chrono::Utc>, &'static str> {
-    chrono::DateTime::from_timestamp_millis(
+pub fn current_time() -> Result<Timestamp, &'static str> {
+    Timestamp::from_millis(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()

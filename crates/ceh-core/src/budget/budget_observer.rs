@@ -2,7 +2,7 @@
 //! `AssistRunner.observe_appointment_budget` and the matching parts of `_requested`/`act`).
 use crate::appointment_budget::{AppointmentBudget, AppointmentPolicy};
 use crate::model::PageKind;
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 /// The facts of one observed page the budget cares about.
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +45,7 @@ impl BudgetObserver {
     }
 
     /// The availability request (POST `acCitar`) was sent: count it and wait for its result.
-    pub fn request_sent(&mut self, budget: &mut AppointmentBudget, now: DateTime<Utc>, policy: &AppointmentPolicy) {
+    pub fn request_sent(&mut self, budget: &mut AppointmentBudget, now: Timestamp, policy: &AppointmentPolicy) {
         budget.submitted(now, policy);
         self.awaiting_result = true;
         self.round_saw_office = false;
@@ -55,7 +55,7 @@ impl BudgetObserver {
     }
 
     /// Offices offered while a restriction is possible are recorded once per request.
-    pub fn offices_seen(&mut self, budget: &mut AppointmentBudget, now: DateTime<Utc>, names: Vec<String>) -> bool {
+    pub fn offices_seen(&mut self, budget: &mut AppointmentBudget, now: Timestamp, names: Vec<String>) -> bool {
         if budget.restricted() && self.awaiting_result && !self.office_recorded {
             budget.office_during_restriction(now, names);
             self.office_recorded = true;
@@ -69,7 +69,7 @@ impl BudgetObserver {
         &mut self,
         page: &ObservedPage,
         budget: &mut AppointmentBudget,
-        now: DateTime<Utc>,
+        now: Timestamp,
         policy: &AppointmentPolicy,
     ) -> bool {
         budget.refresh(now, policy);

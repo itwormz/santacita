@@ -1,7 +1,8 @@
+use ceh_core::time::parse_rfc3339;
 use ceh_desktop::startup_report::{clipboard_text, phase_of, save_failure};
 
-fn at(minute: u32) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::parse_from_rfc3339(&format!("2026-11-10T10:{minute:02}:00Z")).unwrap().to_utc()
+fn at(minute: u32) -> ceh_core::time::Timestamp {
+    parse_rfc3339(&format!("2026-11-10T10:{minute:02}:00Z")).unwrap()
 }
 
 #[test]
@@ -206,10 +207,11 @@ fn the_stages_of_a_telegram_booking_reach_the_report_without_the_code() {
 }
 
 mod start_failure_reason {
+    use ceh_core::time::parse_rfc3339;
     use ceh_desktop::startup_report::{StartFacts, clipboard_text, note_start_failure, save_failure, save_failure_with, take_start_failure};
 
-    fn at(minute: u32) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339(&format!("2026-11-10T10:{minute:02}:00Z")).unwrap().to_utc()
+    fn at(minute: u32) -> ceh_core::time::Timestamp {
+        parse_rfc3339(&format!("2026-11-10T10:{minute:02}:00Z")).unwrap()
     }
     fn stored(root: &std::path::Path, id: &str) -> serde_json::Value {
         serde_json::from_str(&std::fs::read_to_string(root.join(format!("data/startup-errors/{id}.json"))).unwrap()).unwrap()

@@ -1,10 +1,10 @@
 //! Pure projection. Original observations are never rewritten to imply durations.
 use crate::statistics_format::{StoreError, parse_time};
-use chrono::{DateTime, SecondsFormat, Utc};
+use ceh_core::time::{rfc3339_micros, rfc3339_secs, Timestamp};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-type Time = DateTime<Utc>;
+type Time = Timestamp;
 const SEARCH: &[&str] = &[
     "province",
     "procedure",
@@ -55,14 +55,11 @@ fn end(v: &Value) -> Result<Time, StoreError> {
     Ok(begin.max(parse_time(value)?))
 }
 fn stamp(v: Time) -> String {
-    v.to_rfc3339_opts(
-        if v.timestamp_subsec_micros() == 0 {
-            SecondsFormat::Secs
-        } else {
-            SecondsFormat::Micros
-        },
-        false,
-    )
+    if v.subsec_micros() == 0 {
+        rfc3339_secs(&v)
+    } else {
+        rfc3339_micros(&v)
+    }
 }
 fn session(v: &Value) -> &str {
     if v.get("session_id").is_some() {

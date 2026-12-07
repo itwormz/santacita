@@ -862,7 +862,18 @@ async fn developer_export(window: WebviewWindow, runtime: State<'_, DesktopRunti
     tauri::async_runtime::spawn_blocking(move || {
         let home = ceh_desktop::home_dir();
         let downloads = std::path::Path::new(&home).join("Downloads");
-        let stamp = ceh_desktop::current_time().map(|t| t.format("%Y%m%d-%H%M%S").to_string()).unwrap_or_else(|_| "now".into());
+        let stamp = ceh_desktop::current_time().map(|t| {
+            let at = t.to_utc_datetime();
+            format!(
+                "{:04}{:02}{:02}-{:02}{:02}{:02}",
+                at.year(),
+                at.month(),
+                at.day(),
+                at.hour(),
+                at.minute(),
+                at.second()
+            )
+        }).unwrap_or_else(|_| "now".into());
         let file = ceh_desktop::developer::export_last_session(&root, &home, &downloads, &stamp)?;
         let _ = ceh_desktop::notification_actions::open_directory(&downloads);
         Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())

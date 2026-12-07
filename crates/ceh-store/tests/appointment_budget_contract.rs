@@ -1,6 +1,5 @@
-use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, profiles::ProfileDraft};
+use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, profiles::ProfileDraft, time::parse_rfc3339};
 use ceh_store::appointment_budget::BudgetStore;
-use chrono::{DateTime, Utc};
 
 #[test]
 fn persisted_budget_survives_restart_and_profiles_with_same_document_share_lock() {
@@ -12,7 +11,7 @@ fn persisted_budget_survives_restart_and_profiles_with_same_document_share_lock(
     let data = tempfile::tempdir().unwrap();
     let store = BudgetStore::open(data.path(), &profile).unwrap();
     let mut budget = store.load().unwrap();
-    let at: DateTime<Utc> = "2026-11-04T11:00:00Z".parse().unwrap();
+    let at = parse_rfc3339("2026-11-04T11:00:00Z").unwrap();
     budget.submitted(at, &AppointmentPolicy::default());
     store.save(&budget).unwrap();
     profile.id = "another-profile".into();
@@ -43,7 +42,7 @@ fn python_0_3_6_budget_file_loads_without_losing_state() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../contracts/fixtures/budget-file-0.3.6.json")).unwrap();
     let data = stored_profile(&fixture["file"]);
     let mut budget = BudgetStore::load_profile(data.path(), "demo").unwrap().unwrap();
-    let at: DateTime<Utc> = fixture["at"].as_str().unwrap().parse().unwrap();
+    let at = parse_rfc3339(fixture["at"].as_str().unwrap()).unwrap();
     let summary = serde_json::to_value(budget.summary(at, &AppointmentPolicy::default(), false)).unwrap();
     for key in ["sent", "target", "manual_target", "cod_oper_count", "restricted", "next_target", "target_source", "remaining", "wait_reason"] {
         assert_eq!(summary[key], fixture["summary"][key], "{key}");
@@ -101,7 +100,7 @@ fn copied_document_budget_is_locked_against_another_profile_and_never_stores_the
     let data = tempfile::tempdir().unwrap();
     let first = BudgetStore::open_for_document(data.path(), &profile, Some(("X1234567L", "NIE"))).unwrap();
     let mut budget = first.load().unwrap();
-    budget.submitted("2026-11-04T11:00:00Z".parse().unwrap(), &AppointmentPolicy::default());
+    budget.submitted(parse_rfc3339("2026-11-04T11:00:00Z").unwrap(), &AppointmentPolicy::default());
     first.save(&budget).unwrap();
     profile.id = "copy-b".into();
     assert!(
@@ -133,7 +132,7 @@ fn open_saved_uses_the_last_document_budget_of_a_copy_profile() {
     let bound = BudgetStore::open_for_document(data.path(), &profile, Some(("X1234567L", "NIE"))).unwrap();
     let mut budget = bound.load().unwrap();
     for _ in 0..3 {
-        budget.submitted("2026-11-04T11:00:00Z".parse().unwrap(), &AppointmentPolicy::default());
+        budget.submitted(parse_rfc3339("2026-11-04T11:00:00Z").unwrap(), &AppointmentPolicy::default());
     }
     bound.save(&budget).unwrap();
     drop(bound);

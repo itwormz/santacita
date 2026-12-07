@@ -99,7 +99,7 @@ impl SearchDiagnostics {
             return;
         }
         let Ok(now) = crate::current_time() else { return };
-        self.directory = self.archive.prepare_session(&self.session, 3, now.timestamp() as f64, false).ok();
+        self.directory = self.archive.prepare_session(&self.session, 3, now.as_seconds() as f64, false).ok();
         if self.directory.is_none() {
             return;
         }
@@ -326,7 +326,7 @@ impl SearchDiagnostics {
                     continue;
                 }
                 if let Ok(body) = passive::read_response(connection, collector, &response) {
-                    let _ = self.archive.save_script(&directory, response.url(), body.as_bytes(), response.status(), response.mime(), now.timestamp() as f64);
+                    let _ = self.archive.save_script(&directory, response.url(), body.as_bytes(), response.status(), response.mime(), now.as_seconds() as f64);
                 }
             }
         }

@@ -7,6 +7,7 @@ use ceh_core::{
     model::*,
     ports::{Clock, ClockReading, ManualClock},
     statistics::*,
+    time::{Timestamp, rfc3339_auto},
 };
 use ceh_services::notifications::NotificationPlanner;
 use ceh_store::{
@@ -369,7 +370,7 @@ impl Run<'_> {
 pub async fn run(spec: ReplaySpec, db: &mut Connection) -> Result<Value, ReplayError> {
     if spec.schema_version != 1
         || spec.steps.len() > 10_000
-        || chrono::DateTime::from_timestamp_millis(spec.wall_start_millis).is_none()
+        || Timestamp::from_millis(spec.wall_start_millis).is_none()
     {
         return Err(ReplayError::InvalidInput);
     }
@@ -686,8 +687,8 @@ pub async fn run(spec: ReplaySpec, db: &mut Connection) -> Result<Value, ReplayE
         .event(JournalEvent::Finish, None, None, false, last.unix_millis)
         .map_err(|_| ReplayError::InvalidSequence)?;
     state.planner.stop();
-    let now = chrono::DateTime::from_timestamp_millis(last.unix_millis).unwrap_or_else(|| {
-        chrono::DateTime::from_timestamp_millis(spec.wall_start_millis).expect("validated start")
+    let now = Timestamp::from_millis(last.unix_millis).unwrap_or_else(|| {
+        Timestamp::from_millis(spec.wall_start_millis).expect("validated start")
     });
     let statistics = track(
         &mut state.errors,
@@ -708,7 +709,7 @@ pub async fn run(spec: ReplaySpec, db: &mut Connection) -> Result<Value, ReplayE
         .filter(|_| state.errors == 0)
         .map(|statistics| {
             ceh_services::exports::public_card(
-                &json!({"statistics":statistics,"recorded_at":now.to_rfc3339()}),
+                &json!({"statistics":statistics,"recorded_at":rfc3339_auto(&now)}),
                 "en",
             )
         });

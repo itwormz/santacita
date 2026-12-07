@@ -45,7 +45,7 @@ pub fn take_start_failure() -> Option<(&'static str, &'static str)> {
     START_FAILURE.with(|cell| cell.take())
 }
 /// Save a report for a failed search start and return its id; `None` when nothing could be written.
-pub fn save_failure(root: &Path, home: &str, code: &str, firefox_found: bool, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+pub fn save_failure(root: &Path, home: &str, code: &str, firefox_found: bool, now: ceh_core::time::Timestamp) -> Option<String> {
     save_failure_with(root, home, code, &StartFacts { family: "firefox", found: firefox_found, reason: None, detail: None }, now)
 }
 /// What the current search's browser start left: the copied report shows it, a new search forgets it.
@@ -81,11 +81,11 @@ fn browser_facts(facts: &StartFacts) -> Value {
     }
     browser
 }
-pub fn save_failure_with(root: &Path, home: &str, code: &str, facts: &StartFacts, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+pub fn save_failure_with(root: &Path, home: &str, code: &str, facts: &StartFacts, now: ceh_core::time::Timestamp) -> Option<String> {
     let browser = browser_facts(facts);
     let report = json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "time": now.to_rfc3339(),
+        "time": ceh_core::time::rfc3339_auto(&now),
         "system": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
         "frozen": false,
@@ -104,16 +104,16 @@ pub fn latest_id(root: &Path, home: &str) -> Option<String> {
     reports(root, home).latest()
 }
 /// Save the report of a stop that waits for a person (`session_report`); the store keeps its fixed fields only.
-pub fn save_session_stop(root: &Path, home: &str, report: Value, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+pub fn save_session_stop(root: &Path, home: &str, report: Value, now: ceh_core::time::Timestamp) -> Option<String> {
     reports(root, home).save(report, now).ok()
 }
 /// The report a person copies, built now: the app's version and system, what the search is doing (`search`: fixed
 /// names, codes and counts), the app's own recent events, and the newest search's settings and steps. A report saved
 /// earlier by some other run or version of the app is never what is copied.
 /// `revision` is the `start_revision` of the snapshot `search` was read from: only that search's steps are included.
-pub fn live_text(root: &Path, home: &str, search: Value, revision: u64, now: chrono::DateTime<chrono::Utc>) -> Result<String, &'static str> {
+pub fn live_text(root: &Path, home: &str, search: Value, revision: u64, now: ceh_core::time::Timestamp) -> Result<String, &'static str> {
     let version = env!("CARGO_PKG_VERSION");
-    let stamp = crate::session_timeline::madrid_text(Some(now.timestamp_millis()));
+    let stamp = crate::session_timeline::madrid_text(Some(now.as_millis()));
     let state = search["state"].clone();
     let mut report = crate::session_report::shared_report(version, &stamp, json!({"reason": state, "summary": "copied by the person"}), revision)
         .unwrap_or_else(|| json!({"version": version, "time": stamp, "system": std::env::consts::OS, "architecture": std::env::consts::ARCH}));

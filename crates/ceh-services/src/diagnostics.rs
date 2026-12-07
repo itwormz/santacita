@@ -1,5 +1,6 @@
 //! Passive, bounded local evidence. No network fetch or browser action exists here.
 use ceh_core::control::ControlMode;
+use ceh_core::time::Timestamp;
 use fs2::FileExt;
 use reqwest::Url;
 use serde_json::{Value, json};
@@ -699,7 +700,7 @@ impl StartupReports {
     pub fn save(
         &self,
         mut report: Value,
-        when: chrono::DateTime<chrono::Utc>,
+        when: Timestamp,
     ) -> Result<String, DiagnosticError> {
         self.scrub_report(&mut report)?;
         let bytes = serde_json::to_vec_pretty(&report).map_err(|_| DiagnosticError::Invalid)?;
@@ -709,7 +710,16 @@ impl StartupReports {
         directory(&self.root)?;
         // Ids sort in saving order: the time to the second, then a counter that grows within the second, then a few
         // random characters. Retention and "newest" both follow that order, never the file system clock.
-        let mut stamp = when.format("%Y%m%dT%H%M%S").to_string();
+        let dt = when.to_utc_datetime();
+        let mut stamp = format!(
+            "{:04}{:02}{:02}T{:02}{:02}{:02}",
+            dt.year(),
+            dt.month(),
+            dt.day(),
+            dt.hour(),
+            dt.minute(),
+            dt.second()
+        );
         let mut ids = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;

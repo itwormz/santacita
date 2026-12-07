@@ -3,7 +3,7 @@ use crate::{
     statistics_format::StoreError,
     periods::{Period, bounds},
 };
-use chrono::{DateTime, Utc};
+use ceh_core::time::{rfc3339_auto, SignedDuration, TimeZone, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -45,11 +45,11 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<u64, StoreError> {
         let b = bounds(period, now)?;
-        let lower = b.start.map(|v| v.to_rfc3339());
-        let upper = b.end.map(|v| v.to_rfc3339());
+        let lower = b.start.map(|v| rfc3339_auto(&v));
+        let upper = b.end.map(|v| rfc3339_auto(&v));
         let count:i64=self.db.query_row("SELECT COUNT(*) FROM events WHERE profile=?1 AND kind='check' AND counted=1 AND (?2 IS NULL OR time>=?2) AND (?3 IS NULL OR time<?3)",params![profile,lower,upper],|r|r.get(0))?;
         let legacy = self
             .baseline(profile, period)?
@@ -64,7 +64,7 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Value, StoreError> {
         let mapping = [
             ("check", "checks"),
@@ -99,8 +99,8 @@ impl<'a> StatisticsReader<'a> {
         let known = origin["known"].as_array().ok_or(StoreError::Corrupt)?;
         let positive = origin["positive"].as_array().ok_or(StoreError::Corrupt)?;
         let b = bounds(period, now)?;
-        let lower = b.start.map(|v| v.to_rfc3339());
-        let upper = b.end.map(|v| v.to_rfc3339());
+        let lower = b.start.map(|v| rfc3339_auto(&v));
+        let upper = b.end.map(|v| rfc3339_auto(&v));
         let mut row = serde_json::Map::new();
         for (kind, counter) in mapping {
             let count:i64=self.db.query_row("SELECT COUNT(*) FROM events WHERE profile=?1 AND kind=?2 AND counted=1 AND (kind!='office' OR offices!='[]') AND (?3 IS NULL OR time>=?3) AND (?4 IS NULL OR time<?4)",params![profile,kind,lower,upper],|r|r.get(0))?;
@@ -145,7 +145,7 @@ impl<'a> StatisticsReader<'a> {
             if b.start.is_some_and(|l| finish <= l) || b.end.is_some_and(|u| begin >= u) {
                 continue;
             }
-            let start = b.start.map_or(begin, |l| begin.max(l)).to_rfc3339();
+            let start = rfc3339_auto(&b.start.map_or(begin, |l| begin.max(l)));
             if started.as_ref().is_none_or(|v| &start < v) {
                 started = Some(start);
             }
@@ -159,11 +159,11 @@ impl<'a> StatisticsReader<'a> {
         row.insert("effort_started_at".into(), serde_json::json!(effort));
         let offices = self.known_offices(profile, period, now)?;
         row.insert("unique_offices".into(), serde_json::json!(offices.len()));
-        let days:i64=self.db.query_row("SELECT COUNT(*) FROM activity_days WHERE profile=?1 AND (?2 IS NULL OR day>=?2) AND (?3 IS NULL OR day<?3)",params![profile,b.start.map(|v|v.with_timezone(&chrono_tz::Europe::Madrid).date_naive().to_string()),b.end.map(|v|v.with_timezone(&chrono_tz::Europe::Madrid).date_naive().to_string())],|r|r.get(0))?;
+        let days:i64=self.db.query_row("SELECT COUNT(*) FROM activity_days WHERE profile=?1 AND (?2 IS NULL OR day>=?2) AND (?3 IS NULL OR day<?3)",params![profile,b.start.map(|v|TimeZone::madrid().to_local_datetime(v).date().to_string()),b.end.map(|v|TimeZone::madrid().to_local_datetime(v).date().to_string())],|r|r.get(0))?;
         row.insert("days".into(), serde_json::json!(days));
         // "No appointments" counters (Python 0.3.x): banners before a request, answers after it, answers with cod. oper.
-        let lower = b.start.map(|v| v.to_rfc3339());
-        let upper = b.end.map(|v| v.to_rfc3339());
+        let lower = b.start.map(|v| rfc3339_auto(&v));
+        let upper = b.end.map(|v| rfc3339_auto(&v));
         // Databases written before these columns/tables existed (not migrated yet) are read as they are.
         let has_evidence: bool = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('episodes') WHERE name='evidence')",
@@ -388,8 +388,9 @@ impl<'a> StatisticsReader<'a> {
         let mut observed = Vec::new();
         let mut active = Vec::new();
         // Only rows that end after the period starts and start before this moment can count.
-        let from_day = b.start.map(|l| (l - chrono::Duration::days(1)).format("%Y-%m-%d").to_string());
-        let to_day = (at + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let from_day = b.start
+            .map(|l| (l - SignedDuration::days(1).expect("constant duration")).to_utc_datetime().date().to_string());
+        let to_day = (at + SignedDuration::days(1).expect("constant duration")).to_utc_datetime().date().to_string();
         for (table, target) in [("active", &mut active), ("observed_active", &mut observed)] {
             let mut stmt = self.db.prepare(&format!(
                 "SELECT start,end FROM {table} WHERE profile=?1 AND (?2 IS NULL OR substr(end,1,10)>=?2) AND substr(start,1,10)<=?3"
@@ -459,7 +460,7 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<f64, StoreError> {
         let b = bounds(period, now)?;
         let mut total = self
@@ -500,13 +501,13 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
-        start: Option<DateTime<Utc>>,
-        end: Option<DateTime<Utc>>,
+        now: Timestamp,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
     ) -> Result<Vec<Value>, StoreError> {
         let b = bounds(period, now)?;
-        let lower = start.or(b.start).map(|v| v.to_rfc3339());
-        let upper = end.or(b.end).map(|v| v.to_rfc3339());
+        let lower = start.or(b.start).map(|v| rfc3339_auto(&v));
+        let upper = end.or(b.end).map(|v| rfc3339_auto(&v));
         let mut result = Vec::new();
         let queries = [
             "SELECT json_object('kind',kind,'stage',stage,'mode',mode,'start',time,'end',time,'last_seen',time,'session_id',session,'confirmed_end',json('true'),'event',json('true'),'counted',json(CASE WHEN counted!=0 THEN 'true' ELSE 'false' END),'offices',json(offices),'evidence',json(evidence),'id',id) FROM events WHERE profile=?1 AND (?2 IS NULL OR time>=?2) AND (?3 IS NULL OR time<?3) ORDER BY time,id",
@@ -526,11 +527,11 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Value, StoreError> {
         let b = bounds(period, now)?;
-        let lower = b.start.map(|v| v.to_rfc3339());
-        let upper = b.end.map(|v| v.to_rfc3339());
+        let lower = b.start.map(|v| rfc3339_auto(&v));
+        let upper = b.end.map(|v| rfc3339_auto(&v));
         let (event_start,event_end):(Option<String>,Option<String>)=self.db.query_row("SELECT MIN(time),MAX(time) FROM events WHERE profile=?1 AND (?2 IS NULL OR time>=?2) AND (?3 IS NULL OR time<?3)",params![profile,lower,upper],|r|Ok((r.get(0)?,r.get(1)?)))?;
         let (page_start,page_end):(Option<String>,Option<String>)=self.db.query_row("SELECT MIN(start),MAX(COALESCE(end,last_seen)) FROM episodes WHERE profile=?1 AND (?2 IS NULL OR COALESCE(end,last_seen)>=?2) AND (?3 IS NULL OR start<?3)",params![profile,lower,upper],|r|Ok((r.get(0)?,r.get(1)?)))?;
         Ok(
@@ -541,11 +542,11 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Value, StoreError> {
         let mut result = self.history_bounds(profile, period, now)?;
         let b = bounds(period, now)?;
-        let (start,end):(Option<String>,Option<String>)=self.db.query_row("SELECT MIN(start),MAX(COALESCE(end,last_seen)) FROM sessions WHERE profile=?1 AND (?2 IS NULL OR COALESCE(end,last_seen)>=?2) AND (?3 IS NULL OR start<?3)",params![profile,b.start.map(|v|v.to_rfc3339()),b.end.map(|v|v.to_rfc3339())],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        let (start,end):(Option<String>,Option<String>)=self.db.query_row("SELECT MIN(start),MAX(COALESCE(end,last_seen)) FROM sessions WHERE profile=?1 AND (?2 IS NULL OR COALESCE(end,last_seen)>=?2) AND (?3 IS NULL OR start<?3)",params![profile,b.start.map(|v|rfc3339_auto(&v)),b.end.map(|v|rfc3339_auto(&v))],|r|Ok((r.get(0)?,r.get(1)?)))?;
         result["start"] = serde_json::json!(
             result["start"]
                 .as_str()
@@ -568,9 +569,9 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
-        start: Option<DateTime<Utc>>,
-        end: Option<DateTime<Utc>>,
+        now: Timestamp,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
     ) -> Result<Value, StoreError> {
         let b = bounds(period, now)?;
         let lower = start.or(b.start);
@@ -580,8 +581,8 @@ impl<'a> StatisticsReader<'a> {
         for raw in stmt.query_map(
             params![
                 profile,
-                lower.map(|v| v.to_rfc3339()),
-                upper.map(|v| v.to_rfc3339())
+                lower.map(|v| rfc3339_auto(&v)),
+                upper.map(|v| rfc3339_auto(&v))
             ],
             |r| r.get::<_, String>(0),
         )? {
@@ -620,7 +621,7 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OfficeHistory>, StoreError> {
         let b = bounds(period, now)?;
         self.office_history_between(profile, b.start, b.end)
@@ -628,11 +629,11 @@ impl<'a> StatisticsReader<'a> {
     fn office_history_between(
         &self,
         profile: &str,
-        start: Option<DateTime<Utc>>,
-        end: Option<DateTime<Utc>>,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
     ) -> Result<Vec<OfficeHistory>, StoreError> {
-        let lower = start.map(|v| v.to_rfc3339());
-        let upper = end.map(|v| v.to_rfc3339());
+        let lower = start.map(|v| rfc3339_auto(&v));
+        let upper = end.map(|v| rfc3339_auto(&v));
         let mut stmt=self.db.prepare("SELECT time,session,offices FROM events WHERE profile=?1 AND kind='office' AND (?2 IS NULL OR time>=?2) AND (?3 IS NULL OR time<?3) ORDER BY time,id")?;
         let mut result: BTreeMap<String, (usize, OfficeHistory)> = BTreeMap::new();
         let mut order = 0;
@@ -702,7 +703,7 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<String>, StoreError> {
         let mut labels = self
             .office_history(profile, period, now)?
@@ -716,7 +717,7 @@ impl<'a> StatisticsReader<'a> {
         &self,
         profile: &str,
         period: Period,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<String, StoreError> {
         let rows = self.office_history(profile, period, now)?;
         // Python resolves equal timestamps by the last row in its stable history order.
@@ -750,7 +751,7 @@ pub struct Dashboard {
 pub fn dashboard(
     db: &Connection,
     profile: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Dashboard, StoreError> {
     let transaction = db.unchecked_transaction()?;
     let reader = StatisticsReader::new(&transaction);
@@ -769,7 +770,12 @@ pub fn dashboard(
 const ACTIVE_IN_DAYS_2: &str = "SELECT start,end FROM active WHERE profile=?1 AND (?2 IS NULL OR substr(end,1,10)>=?2) AND (?3 IS NULL OR substr(start,1,10)<=?3)";
 const ACTIVE_IN_DAYS_3: &str = "SELECT start,end,seconds FROM active WHERE profile=?1 AND (?2 IS NULL OR substr(end,1,10)>=?2) AND (?3 IS NULL OR substr(start,1,10)<=?3)";
 fn day_window(b: crate::periods::Bounds) -> (Option<String>, Option<String>) {
-    let day = |at: DateTime<Utc>, shift: i64| (at + chrono::Duration::days(shift)).format("%Y-%m-%d").to_string();
+    let day = |at: Timestamp, shift: i64| {
+        (at + SignedDuration::days(shift).expect("day shift in range"))
+            .to_utc_datetime()
+            .date()
+            .to_string()
+    };
     (b.start.map(|at| day(at, -1)), b.end.map(|at| day(at, 1)))
 }
 /// Read existing storage only. Missing history is distinct from a failed query.
@@ -790,7 +796,7 @@ fn existing_database(path: &std::path::Path) -> Result<Option<Connection>, Store
 pub fn dashboard_file(
     path: &std::path::Path,
     profile: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Dashboard>, StoreError> {
     existing_database(path)?
         .map(|db| dashboard(&db, profile, now))
@@ -805,9 +811,9 @@ pub struct HistorySnapshot {
 pub fn history_snapshot(
     db: &Connection,
     profile: &str,
-    now: DateTime<Utc>,
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
+    now: Timestamp,
+    start: Option<Timestamp>,
+    end: Option<Timestamp>,
 ) -> Result<HistorySnapshot, StoreError> {
     if start.zip(end).is_some_and(|(start, end)| start >= end) {
         return Err(StoreError::InvalidTimestamp);
@@ -825,9 +831,9 @@ pub fn history_snapshot(
 pub fn history_file(
     path: &std::path::Path,
     profile: &str,
-    now: DateTime<Utc>,
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
+    now: Timestamp,
+    start: Option<Timestamp>,
+    end: Option<Timestamp>,
 ) -> Result<Option<HistorySnapshot>, StoreError> {
     existing_database(path)?
         .map(|db| history_snapshot(&db, profile, now, start, end))
@@ -852,9 +858,9 @@ pub fn timeline_key(row: &Value) -> String {
 pub fn selected_snapshot(
     db: &Connection,
     profile: &str,
-    now: DateTime<Utc>,
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
+    now: Timestamp,
+    start: Option<Timestamp>,
+    end: Option<Timestamp>,
     ids: &[String],
 ) -> Result<Value, StoreError> {
     if ids.len() > 512
@@ -885,9 +891,9 @@ pub fn selected_snapshot(
                     .ok_or(StoreError::Corrupt)?,
             )?;
             row["_display_start"] =
-                serde_json::json!(start.map_or(a, |lower| lower.max(a)).to_rfc3339());
+                serde_json::json!(rfc3339_auto(&start.map_or(a, |lower| lower.max(a))));
             row["_display_end"] =
-                serde_json::json!(end.map_or(b, |upper| upper.min(b)).to_rfc3339());
+                serde_json::json!(rfc3339_auto(&end.map_or(b, |upper| upper.min(b))));
         }
         selected.push(row);
     }
@@ -915,17 +921,17 @@ pub fn selected_snapshot(
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .max();
-    result["start"] = serde_json::json!(first.map(|at| at.to_rfc3339()));
-    result["end"] = serde_json::json!(last.map(|at| at.to_rfc3339()));
+    result["start"] = serde_json::json!(first.map(|at| rfc3339_auto(&at)));
+    result["end"] = serde_json::json!(last.map(|at| rfc3339_auto(&at)));
     transaction.commit()?;
     Ok(result)
 }
 pub fn selection_file(
     path: &std::path::Path,
     profile: &str,
-    now: DateTime<Utc>,
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
+    now: Timestamp,
+    start: Option<Timestamp>,
+    end: Option<Timestamp>,
     ids: &[String],
 ) -> Result<Option<Value>, StoreError> {
     existing_database(path)?
@@ -937,7 +943,7 @@ pub fn selection_file(
 pub fn appointment_offices_file(
     path: &std::path::Path,
     profile: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<(Vec<String>, String)>, StoreError> {
     let Some(db) = existing_database(path)? else {
         return Ok(None);

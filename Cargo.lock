@@ -576,7 +576,6 @@ dependencies = [
  "ceh-core",
  "ceh-services",
  "ceh-store",
- "chrono",
  "reqwest",
  "rusqlite",
  "serde",
@@ -592,9 +591,8 @@ dependencies = [
 name = "ceh-core"
 version = "0.4.14"
 dependencies = [
- "chrono",
- "chrono-tz",
  "hex",
+ "jiff 1.0.1",
  "regex",
  "serde",
  "serde_json",
@@ -610,8 +608,6 @@ dependencies = [
  "ceh-core",
  "ceh-services",
  "ceh-store",
- "chrono",
- "chrono-tz",
  "core-foundation",
  "objc2",
  "objc2-app-kit",
@@ -639,8 +635,6 @@ dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",
  "ceh-core",
- "chrono",
- "chrono-tz",
  "flate2",
  "fs2",
  "hex",
@@ -669,8 +663,6 @@ name = "ceh-store"
 version = "0.4.14"
 dependencies = [
  "ceh-core",
- "chrono",
- "chrono-tz",
  "fs2",
  "hex",
  "hmac",
@@ -745,16 +737,6 @@ dependencies = [
  "num-traits",
  "serde",
  "windows-link",
-]
-
-[[package]]
-name = "chrono-tz"
-version = "0.10.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
-dependencies = [
- "chrono",
- "phf 0.12.1",
 ]
 
 [[package]]
@@ -3318,15 +3300,6 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phf"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "913273894cec178f401a31ec4b656318d95473527be05c0752cc41cdc32be8b7"
-dependencies = [
- "phf_shared 0.12.1",
-]
-
-[[package]]
-name = "phf"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
@@ -3411,15 +3384,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "phf_shared"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
-dependencies = [
- "siphasher",
 ]
 
 [[package]]
