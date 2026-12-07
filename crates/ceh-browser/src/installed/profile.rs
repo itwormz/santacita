@@ -4,6 +4,29 @@ use std::{fs::{self, File, OpenOptions}, path::{Path, PathBuf}};
 #[cfg(unix)]
 use std::process::Stdio;
 
+/// The program running as `pid`, lowercased (`None` when there is no such process). A browser's lock file names the
+/// process that held the profile; after the browser is gone the system can give that number to another program.
+#[cfg(unix)]
+fn process_name(pid: u32) -> Option<String> {
+    let output = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_lowercase();
+    (output.status.success() && !name.is_empty()).then_some(name)
+}
+/// Whether `pid` is a live browser of one of `names`: a lock left by a browser that is gone, whose number now belongs
+/// to another program, does not make the profile busy.
+#[cfg(unix)]
+fn browser_process(pid: u32, names: &[&str]) -> bool {
+    process_name(pid).is_some_and(|name| browser_name_matches(&name, names))
+}
+#[cfg(any(unix, test))]
+fn browser_name_matches(name: &str, names: &[&str]) -> bool {
+    let program = name.rsplit('/').next().unwrap_or(name);
+    names.iter().any(|browser| program.contains(browser))
+}
 /// Which browser an owned profile directory belongs to; the directory name and marker differ so a profile of one
 /// browser is never opened by another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,13 +162,7 @@ impl ProfileLease {
             let Some(pid) = target.to_str().and_then(|t| t.rsplit_once(":+")).and_then(|(_, pid)| pid.parse::<u32>().ok()) else {
                 return false;
             };
-            // Signal 0 only checks that the process exists.
-            std::process::Command::new("kill")
-                .args(["-0", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
+            browser_process(pid, &["firefox"])
         }
         #[cfg(not(unix))]
         {
@@ -161,12 +178,7 @@ impl ProfileLease {
             let Some(pid) = target.to_str().and_then(|t| t.rsplit_once('-')).and_then(|(_, pid)| pid.parse::<u32>().ok()) else {
                 return false;
             };
-            std::process::Command::new("kill")
-                .args(["-0", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success())
+            browser_process(pid, &["chrome", "chromium", "brave", "edge"])
         }
         #[cfg(not(unix))]
         {
@@ -210,5 +222,24 @@ impl Drop for ProfileLease {
         if let Some(directory) = self.temporary.take() {
             let _ = directory.close();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::browser_name_matches;
+    #[test]
+    fn only_a_browser_holds_a_profile() {
+        assert!(browser_name_matches("/applications/firefox.app/contents/macos/firefox", &["firefox"]));
+        assert!(browser_name_matches("google chrome helper", &["chrome", "chromium", "brave", "edge"]));
+        assert!(browser_name_matches("/usr/lib/firefox-esr/firefox-esr", &["firefox"]));
+        assert!(!browser_name_matches("/usr/libexec/trustd", &["firefox"]), "a reused number of another program");
+        assert!(!browser_name_matches("/applications/firefox.app/contents/macos/plugin-container", &["chrome"]));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_live_process_that_is_not_a_browser_is_not_busy() {
+        assert!(!super::browser_process(std::process::id(), &["firefox"]));
+        assert!(super::process_name(std::process::id()).is_some());
     }
 }
