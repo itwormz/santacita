@@ -393,6 +393,8 @@ fn run_session(
     let _ = browser.arrange_window([unit_sample(), unit_sample(), unit_sample(), unit_sample()]);
     update(state, |s| {
         s.browser_pid = browser.process_id();
+        // After a block the session may run in the other browser: /menu names the one that is open.
+        s.browser = Some(profile.browser.clone());
         s.warning = (browser.certificate_cache() == ceh_browser::firefox::CertificateCache::Deferred)
             .then_some("browser_certificate_cache_deferred")
             .or(changed_browser.then_some("browser_changed_after_block"));
