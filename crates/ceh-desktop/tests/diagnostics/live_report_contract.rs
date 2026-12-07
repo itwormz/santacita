@@ -44,3 +44,16 @@ fn a_private_value_in_an_event_never_reaches_the_copied_report() {
     let text = startup_report::live_text(root.path(), "/Users/Fictional", json!({"state": "idle"}), now).unwrap();
     assert!(!text.contains("maria@example.com") && !text.contains("/Users/Fictional"), "{text}");
 }
+
+#[test]
+fn a_browser_that_never_reached_a_page_leaves_its_start_facts_in_the_copied_report() {
+    let root = tempfile::tempdir().unwrap();
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-07T09:03:00Z").unwrap().to_utc();
+    let detail = startup_report::StartDetail { browser_version: "Firefox 150.0".into(), elapsed_ms: 2100, exit_code: Some(1), stderr_tail: vec!["exited early".into()] };
+    startup_report::note_launch(&startup_report::StartFacts { family: "firefox", found: true, reason: Some("startup_exited"), detail: Some(detail) });
+    let text = startup_report::live_text(root.path(), "/Users/Fictional", json!({"state": "idle", "error": "browser_start_failed"}), now).unwrap();
+    assert!(text.contains("startup_exited") && text.contains("Firefox 150.0") && text.contains("exited early"), "{text}");
+    startup_report::forget_launch();
+    let text = startup_report::live_text(root.path(), "/Users/Fictional", json!({"state": "idle"}), now).unwrap();
+    assert!(!text.contains("startup_exited"), "a new search forgets the old start: {text}");
+}
