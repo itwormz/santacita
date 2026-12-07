@@ -122,6 +122,37 @@ fn returned_node(reply: &serde_json::Value) -> Option<&str> {
         .filter(|shared| !shared.is_empty() && shared.len() <= 1024)
 }
 
+/// How long the app looks for "Siguiente" or the reserve dialog before it leaves that click to the person.
+const HAND_OVER_AFTER: Duration = Duration::from_secs(8);
+
+/// How a CAPTCHA reply from Telegram ended on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BookingSubmit {
+    /// Sent through "Confirmar" (or, in a test build, filled up to it).
+    Applied,
+    /// The code is typed but the page did not offer this button (or the review boxes): the person finishes by hand.
+    Unclicked(&'static str),
+    /// Nothing more to say: a refused or reloaded page, a cancelled search or a click that did not go through.
+    Failed,
+}
+
+/// The reasons `booking-submit.js` gives for not naming an element, as fixed stage names for the report.
+fn submit_refusal(value: &str) -> Option<&'static str> {
+    const REASONS: &[&str] = &[
+        "foreign_origin", "no_form", "slot_ambiguous", "code_empty", "form_action_changed",
+        "no_calendar_cell", "slot_mismatch", "no_next_button", "next_hidden", "no_reserve_dialog",
+        "reserve_title_changed", "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
+        "no_confirm_box", "box_hidden", "box_unchecked", "no_confirm_button", "confirm_hidden", "target_unread",
+    ];
+    REASONS.iter().copied().find(|reason| *reason == value)
+}
+
+/// A ticked radio answers with its id ("#cita1"), remembered for the submit; `None` when it is not ticked.
+fn ticked_radio(reply: &serde_json::Value) -> Option<Option<String>> {
+    let id = reply["result"]["value"].as_str()?.strip_prefix('#')?;
+    Some(Some(id).filter(|id| !id.is_empty() && id.len() <= 64).map(str::to_owned))
+}
+
 fn booking_slot_script(script: &str) -> String {
     format!("raw => ({script})(raw, ({}))", include_str!("observation/booking-calendar-slot.js"))
 }
@@ -193,6 +224,8 @@ pub struct SessionDriver {
     confirm_appointment_round: bool,
     applicant_banner_reload_seconds: Option<u32>,
     fresh_pass_requested: bool,
+    /// The id of the radio the app ticked for the slot chosen in Telegram; the submit checks that one is still ticked.
+    booking_radio: Option<String>,
 }
 /// What the driver remembers of the previous action after a navigation recovery (Python `recover`): a
 /// recovery GET clears `last_action`/`pending_action`; a reload keeps the action it repeats, so the next
@@ -264,6 +297,7 @@ impl SessionDriver {
             confirm_appointment_round: false,
             applicant_banner_reload_seconds: None,
             fresh_pass_requested: false,
+            booking_radio: None,
         })
     }
     pub fn ingest(&mut self, event: &serde_json::Value) -> Result<(), BrowserError> {
@@ -403,6 +437,7 @@ impl SessionDriver {
         &mut self, connection: &mut BidiConnection, context: &str, document: &str,
         offer: &ceh_core::booking::Offer, expires: Instant, current: impl Fn() -> bool,
     ) -> bool {
+        self.booking_radio = None;
         self.select_booking_radio(connection, context, document, offer, expires, &current)
             || (current() && self.booking_captcha(connection, document, offer, expires).is_some())
     }
@@ -450,7 +485,8 @@ impl SessionDriver {
         let Some(target) = probe(connection, false) else {
             return false;
         };
-        if target["result"]["value"] == true {
+        if let Some(id) = ticked_radio(&target) {
+            self.booking_radio = id;
             return true;
         }
         let Some(radio) = returned_node(&target).map(str::to_owned) else {
@@ -461,7 +497,10 @@ impl SessionDriver {
         }
         self.think();
         crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio)
-            && probe(connection, true).is_some_and(|reply| reply["result"]["value"] == true)
+            && probe(connection, true).and_then(|reply| ticked_radio(&reply)).is_some_and(|id| {
+                self.booking_radio = id;
+                true
+            })
     }
 
     pub fn booking_recovery(
@@ -558,68 +597,75 @@ impl SessionDriver {
         &mut self, connection: &mut BidiConnection, context: &str, document: &str,
         offer: &ceh_core::booking::Offer, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
         mut progress: impl FnMut(&'static str),
-    ) -> bool {
+    ) -> BookingSubmit {
         use serde_json::json;
+        use BookingSubmit::{Applied, Failed, Unclicked};
         if !(1..=16).contains(&code.len()) || !code.bytes().all(|c| c.is_ascii_alphanumeric()) || !current() {
-            return false;
+            return Failed;
         }
-        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
         if facts["image"] != image {
-            return false;
+            return Failed;
         }
-        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return Failed };
         if facts["focused"] != true {
             // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
             let field = connection.call_before("script.callFunction", json!({
                 "target":{"realm":document},"awaitPromise":false,
                 "functionDeclaration":"() => document.querySelector('#comp19_captcha input#captcha')"
             }), deadline).ok();
-            let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return false };
+            let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return Failed };
             self.think();
             if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field) {
-                return false;
+                return Failed;
             }
         }
-        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
         if facts["empty"] != true && facts["focused"] == true && current() {
             // After a wrong code the site shows the page again with that code still in the field: a person
             // selects it and deletes it before typing the new one.
             if !crate::trusted_input::person_clear(connection, context) {
-                return false;
+                return Failed;
             }
-            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return false };
+            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
             facts = cleared;
         }
         if facts["image"] != image || facts["empty"] != true || facts["focused"] != true || !current() {
-            return false;
+            return Failed;
         }
         progress("challenge_verified");
         // Typed in the profile's rhythm: a person copies a CAPTCHA no faster than a name.
         if !crate::trusted_input::person_type(connection, context, code, self.typing_ms.round() as u64) {
-            return false;
+            return Failed;
         }
         progress("code_input_dispatched");
+        // Why the page last refused a phase: the stage recorded when the wait for that phase runs out.
+        let refused = std::cell::Cell::new("target_unread");
+        let radio = self.booking_radio.clone();
         // The element a phase names on the current page (or "checked" for a ticked review), while it is current.
         let target = |connection: &mut BidiConnection, phase: &str, realm: Option<&str>| {
             if !current() || Instant::now() >= deadline {
                 return None;
             }
+            refused.set("target_unread");
             let target = realm.map_or_else(|| json!({"context":context,"sandbox":"ceh"}), |realm| json!({"realm":realm}));
-            let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,
-                "code":if realm == Some(document) { code } else { "" },
-                "image":if realm == Some(document) { image } else { "" }});
+            let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,"radio":radio});
             let reply = connection.call_before("script.callFunction", json!({
                 "target":target,"awaitPromise":false,
                 "functionDeclaration":booking_slot_script(include_str!("observation/booking-submit.js")),
                 "arguments":[{"type":"string","value":payload.to_string()}]
             }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
             let seen = reply["realm"].as_str()?.to_owned();
+            let value = reply["result"]["value"].as_str();
+            if let Some(reason) = value.and_then(submit_refusal) {
+                refused.set(reason);
+            }
             let found = returned_node(&reply).map(str::to_owned)
-                .or_else(|| reply["result"]["value"].as_str().filter(|value| *value == "checked").map(str::to_owned))?;
+                .or_else(|| value.filter(|value| *value == "checked").map(str::to_owned))?;
             Some((seen, found))
         };
-        let wait_target = |connection: &mut BidiConnection, phase, realm| {
-            while current() && Instant::now() < deadline {
+        let wait_target = |connection: &mut BidiConnection, phase, realm, until: Instant| {
+            while current() && Instant::now() < until.min(deadline) {
                 if let Some(found) = target(connection, phase, realm) {
                     return Some(found);
                 }
@@ -636,16 +682,23 @@ impl SessionDriver {
             self.think();
             crate::trusted_input::person_click(connection, context, &realm, shared)
         };
-        let Some((_, next)) = wait_target(connection, "next", Some(document)) else { return false };
+        // A button the page does not offer within a few seconds is left to the person, who still has the time.
+        let Some((_, next)) = wait_target(connection, "next", Some(document), Instant::now() + HAND_OVER_AFTER) else {
+            progress(refused.get());
+            return if current() { Unclicked("Siguiente") } else { Failed };
+        };
         progress("filled_field_verified");
         if !click(connection, document, &next) {
-            return false;
+            return Failed;
         }
         progress("next_click_dispatched");
-        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else { return false };
+        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document), Instant::now() + HAND_OVER_AFTER) else {
+            progress(refused.get());
+            return if current() { Unclicked("Sí") } else { Failed };
+        };
         progress("reserve_dialog_verified");
         if !click(connection, document, &reserve) {
-            return false;
+            return Failed;
         }
         progress("reservation_click_dispatched");
         // A wrong code: the site opens the CAPTCHA page again, a new document, with a notice over it. The notice is
@@ -665,8 +718,12 @@ impl SessionDriver {
         let (mut answered, mut ready) = (0, false);
         for _ in 0..4 {
             let (seen, found) = loop {
-                if !current() || Instant::now() >= deadline {
-                    return false;
+                if !current() {
+                    return Failed;
+                }
+                if Instant::now() >= deadline {
+                    progress(refused.get());
+                    return Unclicked("review");
                 }
                 if let Some(found) = target(connection, "review", None) {
                     break found;
@@ -676,14 +733,14 @@ impl SessionDriver {
                     if step == "ready" {
                         if std::mem::replace(&mut ready, true) {
                             progress("captcha_page_reloaded");
-                            return false;
+                            return Failed;
                         }
                         std::thread::sleep(Duration::from_millis(300));
                         continue;
                     }
                     ready = false;
                     if answered >= 3 || !click(connection, &seen, &step) {
-                        return false;
+                        return Failed;
                     }
                     answered += 1;
                     progress("reload_notice_answered");
@@ -691,29 +748,32 @@ impl SessionDriver {
                 std::thread::sleep(Duration::from_millis(150));
             };
             if seen == document {
-                return false;
+                return Failed;
             }
             if found == "checked" {
                 review = Some(seen);
                 break;
             }
             if !click(connection, &seen, &found) {
-                return false;
+                return Failed;
             }
         }
-        let Some(review) = review else { return false };
+        let Some(review) = review else { return Failed };
         progress("review_slot_verified");
-        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else { return false };
+        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review), deadline) else {
+            progress(refused.get());
+            return if current() { Unclicked("Confirmar") } else { Failed };
+        };
         if ceh_core::booking::FINAL_CLICK_WITHHELD {
             // A test build: everything is filled and ticked, the final click is left to the person.
             progress("final_click_withheld");
-            return true;
+            return Applied;
         }
-        let sent = click(connection, &review, &confirm);
-        if sent {
-            progress("final_click_dispatched");
+        if !click(connection, &review, &confirm) {
+            return Failed;
         }
-        sent
+        progress("final_click_dispatched");
+        Applied
     }
 
     pub fn plan(
@@ -1338,5 +1398,25 @@ mod fresh_pass_tests {
         assert!(!fresh_pass_applicable(true, PageKind::Booking), "a booking screen belongs to the person");
         assert!(!fresh_pass_applicable(false, PageKind::AuthWait), "the Cl@ve provider page is not the site");
         assert!(!fresh_pass_applicable(false, PageKind::Applicant));
+    }
+}
+
+#[cfg(test)]
+mod submit_refusal_tests {
+    #[test]
+    fn every_refusal_of_the_submit_script_reaches_the_report() {
+        let script = include_str!("observation/booking-submit.js");
+        let mut named = 0;
+        for piece in script.split('"').skip(1).step_by(2).filter(|piece| !piece.is_empty()) {
+            let before = script.split(&format!("\"{piece}\"")).next().unwrap_or_default().trim_end();
+            if (before.ends_with("return") || before.ends_with("||") || before.ends_with(':')) && piece != "checked"
+                && piece.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            {
+                named += 1;
+                assert!(super::submit_refusal(piece).is_some(), "{piece} is missing from submit_refusal");
+            }
+        }
+        assert!(named >= 15, "the script names its refusals: {named}");
+        assert_eq!(super::submit_refusal("checked"), None);
     }
 }

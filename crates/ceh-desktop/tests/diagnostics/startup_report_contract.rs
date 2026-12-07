@@ -187,6 +187,24 @@ fn a_reason_that_is_not_a_plain_code_is_dropped_from_the_report() {
     }
 }
 
+#[test]
+fn the_stages_of_a_telegram_booking_reach_the_report_without_the_code() {
+    use ceh_desktop::startup_report::save_session_stop;
+    let root = tempfile::tempdir().unwrap();
+    let report = serde_json::json!({
+        "version": "0.4.15", "phase": "session_stop", "error_type": "x", "message": "m",
+        "session": {"recent": [
+            {"kind": "telegram_booking", "stage": "code_input_dispatched", "elapsed_ms": 2500},
+            {"kind": "telegram_booking", "stage": "code_mismatch", "elapsed_ms": 47000},
+            {"kind": "telegram_booking", "stage": "yg24c typed", "elapsed_ms": 1},
+        ]},
+    });
+    let id = save_session_stop(root.path(), "/Users/Fictional", report, at(0)).unwrap();
+    let text = clipboard_text(root.path(), "/Users/Fictional", &id).unwrap();
+    assert!(text.contains("code_input_dispatched") && text.contains("code_mismatch") && text.contains("47000"), "{text}");
+    assert!(!text.contains("yg24c"), "a stage that is not a plain code is dropped: {text}");
+}
+
 mod start_failure_reason {
     use ceh_desktop::startup_report::{StartFacts, clipboard_text, note_start_failure, save_failure, save_failure_with, take_start_failure};
 

@@ -6,6 +6,16 @@ use serde_json::json;
 use crate::diagnostic_capture::{CaptureState, capture_if_allowed};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
+/// Pages a session saves before it stops saving ordinary ones.
+const PAGE_LIMIT: u32 = 512;
+/// Booking and CAPTCHA pages are rare and the most useful: they keep this much room past the ordinary limit.
+const BOOKING_PAGE_LIMIT: u32 = PAGE_LIMIT + 128;
+
+/// Whether a page may still be saved: a booking page has room after the ordinary ones are used up.
+fn page_room(index: u32, booking: bool) -> bool {
+    index < if booking { BOOKING_PAGE_LIMIT } else { PAGE_LIMIT }
+}
+
 pub(crate) struct SearchDiagnostics {
     archive: ScriptArchive,
     session: String,
@@ -142,16 +152,17 @@ impl SearchDiagnostics {
         self.timeline.append("step", row);
     }
     pub(crate) fn telegram_booking_stage(&self, stage: &'static str, started: std::time::Instant) {
-        self.timeline.append("telegram_booking", json!({
-            "stage":stage, "elapsed_ms":started.elapsed().as_millis()
-        }));
+        let elapsed = started.elapsed().as_millis();
+        // Kept in the report memory whether or not the diagnostics file is on, as the steps are.
+        crate::session_report::with(|recorder| recorder.booking_stage(&session_timeline::madrid_text(None), stage, elapsed));
+        self.timeline.append("telegram_booking", json!({"stage":stage, "elapsed_ms":elapsed}));
     }
 
     /// The page during a Telegram booking, saved at the moments the app itself acts on it (a slot chosen, a code
     /// typed, the page read again): never on a timer, so the person's own input is never held. One file set per
     /// document and moment.
     pub(crate) fn booking_page(&mut self, connection: &mut BidiConnection, context: &str, moment: &'static str) {
-        let Some(directory) = self.directory.clone().filter(|_| self.enabled && self.index < 512) else { return };
+        let Some(directory) = self.directory.clone().filter(|_| self.enabled && page_room(self.index, true)) else { return };
         let screenshot = console_capture_state() == CaptureState::Unlocked;
         let Some(page) = ceh_browser::evidence::read_page(connection, context, screenshot) else { return };
         let key = (page.realm.clone(), moment);
@@ -167,7 +178,7 @@ impl SearchDiagnostics {
     /// While the search is paused (never during a booking handoff): each new page the person opens, saved once, as
     /// the search saves the pages it goes through itself. Read only, at most every 1.5 s.
     pub(crate) fn paused_page(&mut self, connection: &mut BidiConnection, context: &str) {
-        let Some(directory) = self.directory.clone().filter(|_| self.enabled && self.index < 512) else { return };
+        let Some(directory) = self.directory.clone().filter(|_| self.enabled && page_room(self.index, false)) else { return };
         if !self.paused_pages.due(std::time::Instant::now()) {
             return;
         }
@@ -320,7 +331,8 @@ impl SearchDiagnostics {
             }
         }
         let observation = &step.update().observation;
-        if self.index >= 512 || !self.documents.insert(observation.document.clone()) {
+        let booking = matches!(observation.kind, ceh_core::model::PageKind::Booking | ceh_core::model::PageKind::Captcha);
+        if !page_room(self.index, booking) || !self.documents.insert(observation.document.clone()) {
             return;
         }
         let screenshot = console_capture_state() == CaptureState::Unlocked;
@@ -383,6 +395,12 @@ pub(crate) fn append_network_rows(path: &Path, rows: Vec<serde_json::Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_booking_page_is_saved_after_the_ordinary_pages_are_used_up() {
+        assert!(page_room(511, false) && !page_room(512, false), "ordinary pages stop at 512");
+        assert!(page_room(512, true) && page_room(639, true), "a booking page still has room");
+        assert!(!page_room(640, true), "booking pages stop too");
+    }
     #[test]
     fn rotation_keeps_every_diagnostic_row_including_the_tail() {
         let dir = tempfile::tempdir().unwrap();

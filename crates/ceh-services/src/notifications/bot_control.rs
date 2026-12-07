@@ -56,6 +56,73 @@ impl Action {
 pub struct Status {
     pub label: &'static str,
     pub actions: Vec<Action>,
+    pub details: StatusDetails,
+}
+/// What shows that the search really works: its browser, how long it runs, how many checks it made and when it last did
+/// something, the page it is on and when it checks again, and today's attempts. Fixed names and numbers only.
+#[derive(Default)]
+pub struct StatusDetails {
+    pub browser: Option<&'static str>,
+    pub running_seconds: Option<u64>,
+    pub checks: Option<u64>,
+    /// Seconds since the search last did something (read a page, acted, waited out a wait).
+    pub last_action_seconds: Option<u64>,
+    /// The page kind (`applicant_no_slots`, …).
+    pub page: Option<String>,
+    pub next_check_seconds: Option<u64>,
+    /// Attempts left today and today's target.
+    pub attempts: Option<(u32, u32)>,
+    /// Why the search stopped (the app's stop code).
+    pub stop_reason: Option<String>,
+}
+/// "1 ч 12 мин", "2 мин", "40 с" in the menu's language.
+fn duration(seconds: u64, language: &str) -> String {
+    let (hours, minutes) = (seconds / 3600, seconds % 3600 / 60);
+    if hours > 0 {
+        format!("{hours} {} {minutes} {}", tr("ч", language), tr("мин", language))
+    } else if minutes > 0 {
+        format!("{minutes} {}", tr("мин", language))
+    } else {
+        format!("{seconds} {}", tr("с", language))
+    }
+}
+impl StatusDetails {
+    /// The lines under the status heading, translated.
+    pub fn lines(&self, language: &str) -> Vec<String> {
+        let fill = |text: &str, pairs: &[(&str, String)]| {
+            pairs.iter().fold(tr(text, language), |line, (key, value)| line.replace(&format!("{{{key}}}"), value))
+        };
+        let mut lines = Vec::new();
+        match (self.browser, self.running_seconds) {
+            (Some(browser), Some(seconds)) => lines.push(fill("{browser} · работает {duration}", &[("browser", browser.into()), ("duration", duration(seconds, language))])),
+            (Some(browser), None) => lines.push(browser.to_owned()),
+            _ => {}
+        }
+        if let Some(count) = self.checks {
+            lines.push(fill("Проверок: {count}", &[("count", count.to_string())]));
+        }
+        if let Some(ago) = self.last_action_seconds {
+            lines.push(fill("Последнее действие: {ago} назад", &[("ago", duration(ago, language))]));
+        }
+        if let Some(page) = self.page.as_deref().and_then(super::page_title) {
+            let page = tr(page, language);
+            lines.push(match self.next_check_seconds {
+                Some(seconds) => fill("Сейчас: {page}, следующая проверка через {in}", &[("page", page), ("in", duration(seconds, language))]),
+                None => fill("Сейчас: {page}", &[("page", page)]),
+            });
+        }
+        if let Some((left, target)) = self.attempts {
+            lines.push(fill("Попыток сегодня: осталось {left} из {target}", &[("left", left.to_string()), ("target", target.to_string())]));
+        }
+        if let Some(code) = self.stop_reason.as_deref() {
+            // A stop code without a phrase is shown as it is rather than dropped.
+            let reason = super::reason_phrase(code).map_or_else(|| code.to_owned(), |phrase| {
+                super::with_browser_name(&tr(phrase, language), self.browser.unwrap_or("Camoufox"))
+            });
+            lines.push(fill("Причина: {reason}", &[("reason", reason)]));
+        }
+        lines
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -344,6 +411,13 @@ impl ControlChannel {
             PanelPurpose::ConfirmReset => "⚠️",
         };
         let mut message = format!("{icon} SantaCita · {profile}\n{heading}");
+        // Only the open menu shows the numbers: a folded one stays up for a while and would show old ones.
+        if purpose == PanelPurpose::Status {
+            for line in status.details.lines(language) {
+                message.push('\n');
+                message.push_str(&line);
+            }
+        }
         if !notice.is_empty() {
             let icon = if notice == "Команда принята." { "✅" } else { "⚠️" };
             message.push_str(&format!("\n{icon} {}", tr(notice, language)));
@@ -422,6 +496,35 @@ mod tests {
         for language in ["en", "es"] {
             assert_ne!(tr(START_TEXT, language), START_TEXT, "{language}");
         }
+    }
+
+    #[test]
+    fn the_status_shows_that_the_search_works() {
+        let details = StatusDetails {
+            browser: Some("Firefox"),
+            running_seconds: Some(4320),
+            checks: Some(34),
+            last_action_seconds: Some(125),
+            page: Some("applicant_no_slots".into()),
+            next_check_seconds: Some(40),
+            attempts: Some((210, 250)),
+            stop_reason: None,
+        };
+        assert_eq!(details.lines("ru"), [
+            "Firefox · работает 1 ч 12 мин",
+            "Проверок: 34",
+            "Последнее действие: 2 мин назад",
+            "Сейчас: Форма заявителя · сит нет, следующая проверка через 40 с",
+            "Попыток сегодня: осталось 210 из 250",
+        ]);
+        assert_eq!(details.lines("en")[0], "Firefox · running for 1 h 12 min");
+        let stopped = StatusDetails { browser: Some("Chrome"), stop_reason: Some("browser_profile_busy".into()), ..Default::default() };
+        assert_eq!(stopped.lines("ru").last().unwrap(), "Причина: браузер прежнего поиска ещё открыт");
+        assert!(StatusDetails::default().lines("ru").is_empty());
+        let repeat = StatusDetails { stop_reason: Some("repeat_request_unsafe".into()), ..Default::default() };
+        assert_eq!(repeat.lines("ru"), ["Причина: повторить запрос на этой странице небезопасно"]);
+        let unknown = StatusDetails { stop_reason: Some("some_new_code".into()), ..Default::default() };
+        assert_eq!(unknown.lines("ru"), ["Причина: some_new_code"], "a code without a phrase is shown, not dropped");
     }
 
     #[test]

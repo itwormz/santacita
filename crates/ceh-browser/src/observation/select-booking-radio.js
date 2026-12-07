@@ -14,7 +14,8 @@
  if (matches.length !== 1) return false;
  const [radio] = matches;
  if (radios.some(other => other !== radio && other.form === radio.form && other.checked)) return false;
- if (verify || radio.checked) return radio.checked;
+ // A ticked radio answers with its id, which the app keeps to check it again before Siguiente.
+ if (verify || radio.checked) return radio.checked && "#" + radio.id;
  if (!/^coloreaSel\(['"]\d+['"]\);?$/.test(radio.getAttribute("onclick") || "")) return false;
  // The radio itself: the app scrolls to it with the wheel and moves the cursor there as a person does.
  return radio;

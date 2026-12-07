@@ -102,16 +102,27 @@ pub struct SessionRecorder {
     context: Value,
     last_page_key: Option<String>,
     stale_streak: u32,
+    /// The search these steps belong to (its `start_revision`); kept on the shared copy only.
+    search: Option<u64>,
 }
 
 impl SessionRecorder {
     /// The facts that stay the same for the whole session: the header row and the settings.
     pub fn set_context(&mut self, header: Value, settings: Value) {
         self.context = json!({"header": header, "settings": settings});
+        if let Ok(mut shared) = SHARED.lock() {
+            shared.context = self.context.clone();
+        }
     }
     fn push(&mut self, row: Value) {
         if self.rows.len() == MAX_ROWS {
             self.rows.pop_front();
+        }
+        if let Ok(mut shared) = SHARED.lock() {
+            if shared.rows.len() == MAX_ROWS {
+                shared.rows.pop_front();
+            }
+            shared.rows.push_back(row.clone());
         }
         self.rows.push_back(row);
     }
@@ -137,6 +148,11 @@ impl SessionRecorder {
             if let Some(row) = self.rows.iter_mut().rev().find(|row| row["kind"] == "page") {
                 row["flow"] = report["flow"].clone();
                 row["detail"] = json!({"facts": report["facts"], "page": report["page"]});
+                if let Ok(mut shared) = SHARED.lock()
+                    && let Some(copy) = shared.rows.iter_mut().rev().find(|copy| copy["kind"] == "page")
+                {
+                    *copy = row.clone();
+                }
             }
             return false;
         }
@@ -185,6 +201,13 @@ impl SessionRecorder {
         });
         self.push(json!({"t": at, "kind": "stale_document", "reason": reason.map(stale_code), "streak": self.stale_streak}));
         self.stale_streak == 3
+    }
+    /// One stage of a booking answered in Telegram: fixed stage names only, never the code or the slot.
+    pub fn booking_stage(&mut self, at: &str, stage: &'static str, elapsed_ms: u128) {
+        live_update(|live| {
+            live.insert("booking_stage".into(), json!({"t": at, "stage": stage}));
+        });
+        self.push(json!({"t": at, "kind": "telegram_booking", "stage": stage, "elapsed_ms": elapsed_ms}));
     }
     pub fn progressed(&mut self) {
         self.stale_streak = 0;
@@ -265,9 +288,35 @@ thread_local! {
     /// The search worker is one thread for the whole run, so its memory needs no plumbing through the loop.
     static RECORDER: RefCell<SessionRecorder> = RefCell::new(SessionRecorder::default());
 }
-/// Forget the previous search (a new one starts on this thread).
+/// A copy of the newest search's memory that any thread can read: the report a person copies is built from it, also
+/// after the search has ended. A new search clears it.
+static SHARED: std::sync::Mutex<SessionRecorder> = std::sync::Mutex::new(SessionRecorder {
+    rows: VecDeque::new(),
+    context: Value::Null,
+    last_page_key: None,
+    stale_streak: 0,
+    search: None,
+});
+/// The report of search `search` (its `start_revision`) as of now: `None` before it reached a page, or when the
+/// steps kept are another search's, so a report never mixes one search's state with another's steps.
+pub fn shared_report(version: &str, now: &str, stop: Value, search: u64) -> Option<Value> {
+    let shared = SHARED.lock().ok()?;
+    (!shared.is_empty() && shared.search == Some(search)).then(|| shared.report(version, now, stop))
+}
+/// A new search starts: the previous one's steps are forgotten and the next ones belong to `search`.
+pub fn begin_search(search: u64) {
+    begin();
+    if let Ok(mut shared) = SHARED.lock() {
+        shared.search = Some(search);
+    }
+}
+/// Forget the previous session's steps (a new browser session starts on this thread); the search stays the same.
 pub fn begin() {
     RECORDER.with(|recorder| *recorder.borrow_mut() = SessionRecorder::default());
+    if let Ok(mut shared) = SHARED.lock() {
+        let search = shared.search;
+        *shared = SessionRecorder { search, ..SessionRecorder::default() };
+    }
     if let Ok(mut live) = LIVE.lock() {
         *live = None;
     }

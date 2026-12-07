@@ -81,8 +81,7 @@ export interface InstalledBrowser {id:string;name:string;version:string;support:
 export async function legacyCandidates():Promise<string[]>{return invoke('legacy_candidates');}
 export async function legacyImport(name:string):Promise<{copied:number;kept:number}>{return invoke('legacy_import',{name});}
 export async function resetSession(id:string):Promise<'reset'|'restarted'>{return invoke('reset_session',{id});}
-export async function copyStartupReport(id:string):Promise<void>{return invoke('startup_report_copy',{id});}
-export async function latestStartupReport():Promise<string|null>{return invoke('startup_report_latest');}
+export async function copyDiagnosticReport():Promise<void>{return invoke('diagnostic_report_copy');}
 export interface DeveloperState {learning:{on:boolean;folder:string|null};live:Record<string,any>|null;search_active:boolean}
 export interface DeveloperEnvironment {app:string;system:string;architecture:string;data:string;browsers:{id:string;name:string;version:string;path:string;support:string}[];chromium_arguments:string[];learning_variable:boolean}
 export async function developerState():Promise<DeveloperState>{return invoke('developer_state');}

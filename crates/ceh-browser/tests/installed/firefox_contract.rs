@@ -232,11 +232,20 @@ fn a_profile_held_by_a_live_firefox_is_busy_even_without_this_apps_lock() {
     let path = held.path().to_owned();
     drop(held);
     let lock = path.join("lock");
-    let alive = format!("127.0.0.1:+{}", std::process::id());
-    std::os::unix::fs::symlink(&alive, &lock).unwrap();
+    // A live program called firefox (a copy of `sleep`) stands for the browser.
+    let program = root.path().join("firefox");
+    std::fs::copy("/bin/sleep", &program).unwrap();
+    let mut firefox = std::process::Command::new(&program).arg("30").spawn().unwrap();
+    std::os::unix::fs::symlink(format!("127.0.0.1:+{}", firefox.id()), &lock).unwrap();
     assert!(matches!(ProfileLease::persistent(root.path(), "orphan"), Err(FirefoxError::ProfileBusy)));
     assert!(matches!(ProfileLease::reset_persistent(root.path(), "orphan"), Err(FirefoxError::ProfileBusy)));
     assert!(path.exists(), "a live browser's profile is never deleted");
+    let _ = firefox.kill();
+    let _ = firefox.wait();
+    // The number of a browser that is gone, now given to another program (here this test), does not block.
+    std::fs::remove_file(&lock).unwrap();
+    std::os::unix::fs::symlink(format!("127.0.0.1:+{}", std::process::id()), &lock).unwrap();
+    drop(ProfileLease::persistent(root.path(), "orphan").unwrap());
     // A stale lock left by a crash (dead pid) does not block.
     std::fs::remove_file(&lock).unwrap();
     std::os::unix::fs::symlink("127.0.0.1:+2147483646", &lock).unwrap();

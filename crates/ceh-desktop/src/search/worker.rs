@@ -393,6 +393,8 @@ fn run_session(
     let _ = browser.arrange_window([unit_sample(), unit_sample(), unit_sample(), unit_sample()]);
     update(state, |s| {
         s.browser_pid = browser.process_id();
+        // After a block the session may run in the other browser: /menu names the one that is open.
+        s.browser = Some(profile.browser.clone());
         s.warning = (browser.certificate_cache() == ceh_browser::firefox::CertificateCache::Deferred)
             .then_some("browser_certificate_cache_deferred")
             .or(changed_browser.then_some("browser_changed_after_block"));
@@ -810,14 +812,22 @@ fn run_owned(
                                     diagnostics.booking_page(browser.connection(), &context, "captcha_read");
                                     continue;
                                 }
-                                BookingAction::FillCaptcha { offer, image, code } => {
+                                BookingAction::FillCaptcha { offer, image, code, handoff } => {
+                                    use ceh_browser::session_driver::BookingSubmit;
                                     let started = Instant::now();
                                     diagnostics.telegram_booking_stage("reply_received", started);
-                                    let applied = driver.control().mode() == ControlMode::Manual
-                                        && driver.submit_booking_captcha(browser.connection(), &context, &request.document,
+                                    let outcome = if driver.control().mode() == ControlMode::Manual {
+                                        driver.submit_booking_captcha(browser.connection(), &context, &request.document,
                                             offer, image, code, request.expires, || !cancelled.load(Ordering::Acquire),
-                                            |stage| diagnostics.telegram_booking_stage(stage, started));
-                                    if !applied {
+                                            |stage| diagnostics.telegram_booking_stage(stage, started))
+                                    } else {
+                                        BookingSubmit::Failed
+                                    };
+                                    let applied = outcome == BookingSubmit::Applied;
+                                    if let BookingSubmit::Unclicked(button) = outcome {
+                                        diagnostics.telegram_booking_stage("handed_to_person", started);
+                                        let _ = handoff.try_send(button);
+                                    } else if !applied {
                                         diagnostics.telegram_booking_stage("submission_unconfirmed", started);
                                     }
                                     let _ = request.result.send(applied);

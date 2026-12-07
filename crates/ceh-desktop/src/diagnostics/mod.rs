@@ -1,3 +1,4 @@
+pub mod app_events;
 pub mod crash_note;
 #[cfg(feature = "shell")]
 pub mod developer;
