@@ -966,6 +966,7 @@ fn reason_phrase(code: &str) -> Option<&'static str> {
         "browser_auth_entry_changed" => "страница входа изменилась до клика",
         "browser_auth_entry_unconfirmed" | "browser_auth_entry_unavailable" => "не удалось нажать «Войти с Cl@ve»",
         "browser_unsupported" => "этот браузер пока не поддерживается",
+        "repeat_request_unsafe" => "повторить запрос на этой странице небезопасно",
         "statistics_unavailable" | "search_control_failed" | "appointment_budget_unavailable" | "budget_in_use" | "profile_invalid" | "profile_not_found"
         | "notification_secrets_unavailable" | "notification_transport_unavailable" => "внутренняя ошибка приложения",
         _ => return None,

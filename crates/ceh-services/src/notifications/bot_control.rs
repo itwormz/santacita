@@ -114,8 +114,11 @@ impl StatusDetails {
         if let Some((left, target)) = self.attempts {
             lines.push(fill("Попыток сегодня: осталось {left} из {target}", &[("left", left.to_string()), ("target", target.to_string())]));
         }
-        if let Some(reason) = self.stop_reason.as_deref().and_then(super::reason_phrase) {
-            let reason = super::with_browser_name(&tr(reason, language), self.browser.unwrap_or("Camoufox"));
+        if let Some(code) = self.stop_reason.as_deref() {
+            // A stop code without a phrase is shown as it is rather than dropped.
+            let reason = super::reason_phrase(code).map_or_else(|| code.to_owned(), |phrase| {
+                super::with_browser_name(&tr(phrase, language), self.browser.unwrap_or("Camoufox"))
+            });
             lines.push(fill("Причина: {reason}", &[("reason", reason)]));
         }
         lines
@@ -518,6 +521,10 @@ mod tests {
         let stopped = StatusDetails { browser: Some("Chrome"), stop_reason: Some("browser_profile_busy".into()), ..Default::default() };
         assert_eq!(stopped.lines("ru").last().unwrap(), "Причина: браузер прежнего поиска ещё открыт");
         assert!(StatusDetails::default().lines("ru").is_empty());
+        let repeat = StatusDetails { stop_reason: Some("repeat_request_unsafe".into()), ..Default::default() };
+        assert_eq!(repeat.lines("ru"), ["Причина: повторить запрос на этой странице небезопасно"]);
+        let unknown = StatusDetails { stop_reason: Some("some_new_code".into()), ..Default::default() };
+        assert_eq!(unknown.lines("ru"), ["Причина: some_new_code"], "a code without a phrase is shown, not dropped");
     }
 
     #[test]
