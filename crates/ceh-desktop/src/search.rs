@@ -307,6 +307,9 @@ impl SearchController {
         let gate = Arc::new(Mutex::new(None));
         let cancelled = Arc::new(AtomicBool::new(false));
         let revision = self.snapshot()?.revision.wrapping_add(1);
+        // The previous search's steps are forgotten together with its snapshot: a report copied before the new worker
+        // reaches its first page shows the new search's state, never with the old one's settings and steps.
+        crate::session_report::begin();
         *self.state.lock().map_err(|_| "search_unavailable")? = SearchSnapshot {
             profile: Some(id.into()),
             active: true,
