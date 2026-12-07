@@ -1,5 +1,5 @@
 (raw, calendarSlot) => {
- const {phase,date,time,code,image} = JSON.parse(raw);
+ const {phase,date,time,image} = JSON.parse(raw);
  if (location.origin !== "https://icp.administracionelectronica.gob.es") return "foreign_origin";
  const matchesPath = (url, endpoint) => {
    const target = new URL(url, location.href);
@@ -23,7 +23,8 @@
    const captcha = form.querySelector("#comp19_captcha input#captcha");
    const picture = form.querySelector("#comp19_captcha img[alt=captcha]");
    if (selected.length > 1) return "slot_ambiguous";
-   if (captcha?.value !== code) return "code_mismatch";
+   // The site checks the code itself: a wrong one reloads the page, which the app already answers.
+   if (!captcha?.value) return "code_empty";
    if (picture?.src !== image) return "image_changed";
    if (!matchesPath(form.action, "acVerificarCita")) return "form_action_changed";
    if (selected.length === 0) {

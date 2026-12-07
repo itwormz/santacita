@@ -125,7 +125,7 @@ fn returned_node(reply: &serde_json::Value) -> Option<&str> {
 /// The reasons `booking-submit.js` gives for not naming an element, as fixed stage names for the report.
 fn submit_refusal(value: &str) -> Option<&'static str> {
     const REASONS: [&str; 22] = [
-        "foreign_origin", "no_form", "slot_ambiguous", "code_mismatch", "image_changed", "form_action_changed",
+        "foreign_origin", "no_form", "slot_ambiguous", "code_empty", "image_changed", "form_action_changed",
         "no_calendar_cell", "slot_mismatch", "no_next_button", "next_hidden", "no_reserve_dialog",
         "reserve_title_changed", "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
         "no_confirm_box", "box_hidden", "box_unchecked", "no_confirm_button", "confirm_hidden", "target_unread",
@@ -620,7 +620,6 @@ impl SessionDriver {
             refused.set("target_unread");
             let target = realm.map_or_else(|| json!({"context":context,"sandbox":"ceh"}), |realm| json!({"realm":realm}));
             let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,
-                "code":if realm == Some(document) { code } else { "" },
                 "image":if realm == Some(document) { image } else { "" }});
             let reply = connection.call_before("script.callFunction", json!({
                 "target":target,"awaitPromise":false,
