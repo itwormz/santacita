@@ -58,12 +58,16 @@
    return yes.length === 1 ? point(yes[0]) || "yes_hidden" : "no_yes_button";
  }
  if (!matchesPath(location.href, "acVerificarCita") || !matchesPath(form.action, "acGrabarCita")) return "not_review_page";
+ // A label is read without case, accents, extra spaces or a closing colon; the date and time must still match.
+ const plain = value => (value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+   .replace(/[\s:]+$/, "").replace(/\s+/g, " ").trim().toLowerCase();
  const read = label => {
    const fields = [...form.querySelectorAll(".fld")].filter(field =>
-     field.querySelector(".label")?.innerText.trim() === label);
-   return fields.length === 1 ? one(".mf-psdinput",fields[0])?.innerText.trim() : null;
+     plain(field.querySelector(".label")?.innerText) === label);
+   return fields.length === 1 ? one(".mf-psdinput",fields[0])?.innerText.replace(/\s+/g, "") : null;
  };
- if (read("Día de la cita") !== dateText || read("Hora cita") !== time) return "review_slot_mismatch";
+ const hour = value => value?.replace(/^(\d):/, "0$1:");
+ if (read("dia de la cita") !== dateText || hour(read("hora cita")) !== time) return "review_slot_mismatch";
  // Every box of the review: the confirmation (required), the e-mail copy and the data-protection consent.
  const boxes = ["chkTotal", "enviarCorreo", "aceptaRgpd"]
    .map(id => one("input#" + id + "[type=checkbox]", form)).filter(Boolean);
