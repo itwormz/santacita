@@ -110,11 +110,12 @@ pub fn save_session_stop(root: &Path, home: &str, report: Value, now: chrono::Da
 /// The report a person copies, built now: the app's version and system, what the search is doing (`search`: fixed
 /// names, codes and counts), the app's own recent events, and the newest search's settings and steps. A report saved
 /// earlier by some other run or version of the app is never what is copied.
-pub fn live_text(root: &Path, home: &str, search: Value, now: chrono::DateTime<chrono::Utc>) -> Result<String, &'static str> {
+/// `revision` is the `start_revision` of the snapshot `search` was read from: only that search's steps are included.
+pub fn live_text(root: &Path, home: &str, search: Value, revision: u64, now: chrono::DateTime<chrono::Utc>) -> Result<String, &'static str> {
     let version = env!("CARGO_PKG_VERSION");
     let stamp = crate::session_timeline::madrid_text(Some(now.timestamp_millis()));
     let state = search["state"].clone();
-    let mut report = crate::session_report::shared_report(version, &stamp, json!({"reason": state, "summary": "copied by the person"}))
+    let mut report = crate::session_report::shared_report(version, &stamp, json!({"reason": state, "summary": "copied by the person"}), revision)
         .unwrap_or_else(|| json!({"version": version, "time": stamp, "system": std::env::consts::OS, "architecture": std::env::consts::ARCH}));
     report["phase"] = json!("live");
     report["error_type"] = search["error"].clone();

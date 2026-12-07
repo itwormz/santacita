@@ -4,39 +4,52 @@ use std::{fs::{self, File, OpenOptions}, path::{Path, PathBuf}};
 #[cfg(unix)]
 use std::process::Stdio;
 
-/// The program running as `pid`, lowercased (`Ok(None)` when there is no such process, `Err` when `ps` could not
-/// run). A browser's lock file names the process that held the profile; after the browser is gone the system can
-/// give that number to another program.
+/// The program running as `pid`, lowercased; `None` when it cannot be read (no such process, or `ps` failed).
 #[cfg(unix)]
-fn process_name(pid: u32) -> Result<Option<String>, ()> {
+fn process_name(pid: u32) -> Option<String> {
     let output = std::process::Command::new("ps")
         .args(["-p", &pid.to_string(), "-o", "comm="])
         .stderr(Stdio::null())
         .output()
-        .map_err(|_| ())?;
+        .ok()?;
     let name = String::from_utf8_lossy(&output.stdout).trim().to_lowercase();
-    Ok((output.status.success() && !name.is_empty()).then_some(name))
+    (output.status.success() && !name.is_empty()).then_some(name)
 }
-/// Whether a process `pid` exists at all (signal 0 only checks that).
 #[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+#[derive(Debug, PartialEq, Eq)]
+enum Liveness {
+    Dead,
+    Alive,
+    Unknown,
 }
-/// Whether `pid` is a live browser of one of `names`: a lock left by a browser that is gone, whose number now belongs
-/// to another program, does not make the profile busy.
+/// Whether process `pid` exists, asked of the system itself (signal 0 delivers nothing): a process of another user
+/// is alive too; anything the system does not answer plainly is unknown.
+#[cfg(unix)]
+fn process_liveness(pid: u32) -> Liveness {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return Liveness::Unknown };
+    if pid <= 0 {
+        // 0 and negative numbers name process groups, not one process.
+        return Liveness::Unknown;
+    }
+    // SAFETY: signal 0 only checks that the process exists and may be signalled; nothing is sent.
+    if unsafe { libc::kill(pid, 0) } == 0 {
+        return Liveness::Alive;
+    }
+    match std::io::Error::last_os_error().raw_os_error() {
+        Some(libc::ESRCH) => Liveness::Dead,
+        Some(libc::EPERM) => Liveness::Alive,
+        _ => Liveness::Unknown,
+    }
+}
+/// Whether `pid` is a live browser of one of `names`. A lock left by a browser that is gone, whose number now belongs
+/// to another program, does not make the profile busy. A process that cannot be identified does: a profile it may
+/// use is never reset.
 #[cfg(unix)]
 fn browser_process(pid: u32, names: &[&str]) -> bool {
-    let name = match process_name(pid) {
-        Ok(Some(name)) => name,
-        Ok(None) => return false,
-        // Without the name, a live process is taken for the browser: a profile it may use is never reset.
-        Err(()) => return process_alive(pid),
-    };
+    if process_liveness(pid) == Liveness::Dead {
+        return false;
+    }
+    let Some(name) = process_name(pid) else { return true };
     let browser = browser_name_matches(&name, names);
     if browser {
         // The report of the refused start names the program that held the profile (its file name only).
@@ -270,7 +283,18 @@ mod tests {
     #[test]
     fn a_live_process_that_is_not_a_browser_is_not_busy() {
         assert!(!super::browser_process(std::process::id(), &["firefox"]));
-        assert!(matches!(super::process_name(std::process::id()), Ok(Some(_))));
-        assert!(super::process_alive(std::process::id()), "a failed name lookup still sees the live process");
+        assert!(super::process_name(std::process::id()).is_some());
+        assert_eq!(super::process_liveness(std::process::id()), super::Liveness::Alive);
+        assert_eq!(super::process_liveness(0), super::Liveness::Unknown, "0 is a process group");
+        assert!(super::browser_process(0, &["firefox"]), "a holder that cannot be identified keeps the profile busy");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_is_gone_frees_the_profile() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert_eq!(super::process_liveness(pid), super::Liveness::Dead);
+        assert!(!super::browser_process(pid, &["firefox"]));
     }
 }
