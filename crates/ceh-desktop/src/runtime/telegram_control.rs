@@ -99,7 +99,8 @@ fn details(state: &SearchSnapshot) -> StatusDetails {
         checks: Some(state.counters.checks),
         last_action_seconds: last_action.and_then(ago),
         page: state.page.and_then(|page| serde_json::to_value(page).ok()).and_then(|page| page.as_str().map(str::to_owned)),
-        next_check_seconds: state.deadline.zip(now).map(|(due, now)| (due - now).max(0) as u64 / 1000),
+        // A paused search runs no check: a deadline left from before the pause is not a countdown.
+        next_check_seconds: state.deadline.zip(now).filter(|_| !state.paused).map(|(due, now)| (due - now).max(0) as u64 / 1000),
         attempts: state.appointment_budget.as_ref().filter(|budget| !budget.disabled).map(|budget| (budget.remaining, budget.target)),
         stop_reason: None,
     }
