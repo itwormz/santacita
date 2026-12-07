@@ -122,6 +122,17 @@ fn returned_node(reply: &serde_json::Value) -> Option<&str> {
         .filter(|shared| !shared.is_empty() && shared.len() <= 1024)
 }
 
+/// The reasons `booking-submit.js` gives for not naming an element, as fixed stage names for the report.
+fn submit_refusal(value: &str) -> Option<&'static str> {
+    const REASONS: [&str; 22] = [
+        "foreign_origin", "no_form", "slot_ambiguous", "code_mismatch", "image_changed", "form_action_changed",
+        "no_calendar_cell", "slot_mismatch", "no_next_button", "next_hidden", "no_reserve_dialog",
+        "reserve_title_changed", "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
+        "no_confirm_box", "box_hidden", "box_unchecked", "no_confirm_button", "confirm_hidden", "target_unread",
+    ];
+    REASONS.into_iter().find(|reason| *reason == value)
+}
+
 fn booking_slot_script(script: &str) -> String {
     format!("raw => ({script})(raw, ({}))", include_str!("observation/booking-calendar-slot.js"))
 }
@@ -599,11 +610,14 @@ impl SessionDriver {
             return false;
         }
         progress("code_input_dispatched");
+        // Why the page last refused a phase: the stage recorded when the wait for that phase runs out.
+        let refused = std::cell::Cell::new("target_unread");
         // The element a phase names on the current page (or "checked" for a ticked review), while it is current.
         let target = |connection: &mut BidiConnection, phase: &str, realm: Option<&str>| {
             if !current() || Instant::now() >= deadline {
                 return None;
             }
+            refused.set("target_unread");
             let target = realm.map_or_else(|| json!({"context":context,"sandbox":"ceh"}), |realm| json!({"realm":realm}));
             let payload = json!({"phase":phase,"date":offer.date,"time":offer.time,
                 "code":if realm == Some(document) { code } else { "" },
@@ -614,8 +628,12 @@ impl SessionDriver {
                 "arguments":[{"type":"string","value":payload.to_string()}]
             }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()?;
             let seen = reply["realm"].as_str()?.to_owned();
+            let value = reply["result"]["value"].as_str();
+            if let Some(reason) = value.and_then(submit_refusal) {
+                refused.set(reason);
+            }
             let found = returned_node(&reply).map(str::to_owned)
-                .or_else(|| reply["result"]["value"].as_str().filter(|value| *value == "checked").map(str::to_owned))?;
+                .or_else(|| value.filter(|value| *value == "checked").map(str::to_owned))?;
             Some((seen, found))
         };
         let wait_target = |connection: &mut BidiConnection, phase, realm| {
@@ -636,13 +654,19 @@ impl SessionDriver {
             self.think();
             crate::trusted_input::person_click(connection, context, &realm, shared)
         };
-        let Some((_, next)) = wait_target(connection, "next", Some(document)) else { return false };
+        let Some((_, next)) = wait_target(connection, "next", Some(document)) else {
+            progress(refused.get());
+            return false;
+        };
         progress("filled_field_verified");
         if !click(connection, document, &next) {
             return false;
         }
         progress("next_click_dispatched");
-        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else { return false };
+        let Some((_, reserve)) = wait_target(connection, "reserve", Some(document)) else {
+            progress(refused.get());
+            return false;
+        };
         progress("reserve_dialog_verified");
         if !click(connection, document, &reserve) {
             return false;
@@ -666,6 +690,7 @@ impl SessionDriver {
         for _ in 0..4 {
             let (seen, found) = loop {
                 if !current() || Instant::now() >= deadline {
+                    progress(refused.get());
                     return false;
                 }
                 if let Some(found) = target(connection, "review", None) {
@@ -703,7 +728,10 @@ impl SessionDriver {
         }
         let Some(review) = review else { return false };
         progress("review_slot_verified");
-        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else { return false };
+        let Some((_, confirm)) = wait_target(connection, "confirm", Some(&review)) else {
+            progress(refused.get());
+            return false;
+        };
         if ceh_core::booking::FINAL_CLICK_WITHHELD {
             // A test build: everything is filled and ticked, the final click is left to the person.
             progress("final_click_withheld");
@@ -1338,5 +1366,25 @@ mod fresh_pass_tests {
         assert!(!fresh_pass_applicable(true, PageKind::Booking), "a booking screen belongs to the person");
         assert!(!fresh_pass_applicable(false, PageKind::AuthWait), "the Cl@ve provider page is not the site");
         assert!(!fresh_pass_applicable(false, PageKind::Applicant));
+    }
+}
+
+#[cfg(test)]
+mod submit_refusal_tests {
+    #[test]
+    fn every_refusal_of_the_submit_script_reaches_the_report() {
+        let script = include_str!("observation/booking-submit.js");
+        let mut named = 0;
+        for piece in script.split('"').skip(1).step_by(2).filter(|piece| !piece.is_empty()) {
+            let before = script.split(&format!("\"{piece}\"")).next().unwrap_or_default().trim_end();
+            if (before.ends_with("return") || before.ends_with("||") || before.ends_with(':')) && piece != "checked"
+                && piece.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            {
+                named += 1;
+                assert!(super::submit_refusal(piece).is_some(), "{piece} is missing from submit_refusal");
+            }
+        }
+        assert!(named >= 15, "the script names its refusals: {named}");
+        assert_eq!(super::submit_refusal("checked"), None);
     }
 }
