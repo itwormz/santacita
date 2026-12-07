@@ -37,6 +37,9 @@ pub struct SearchSnapshot {
     pub appointment_budget: Option<ceh_core::appointment_budget::BudgetSummary>,
     pub revision: u64,
     pub worker_idle_ms: Option<u64>,
+    /// When this search started (Unix ms) and its browser (`firefox`, `chrome`, …): the Telegram menu shows them.
+    pub started_at: Option<i64>,
+    pub browser: Option<String>,
     #[serde(skip)]
     worker_tick: Option<Instant>,
     #[serde(skip)]
@@ -308,6 +311,8 @@ impl SearchController {
             profile: Some(id.into()),
             active: true,
             worker_tick: Some(Instant::now()),
+            started_at: crate::current_time().ok().map(|now| now.timestamp_millis()),
+            browser: Some(profile.browser.clone()),
             start_revision: revision,
             revision,
             ..Default::default()

@@ -360,7 +360,7 @@
     "Истёкшая сессия: паузы попыток, с": "Expired session: retry pauses, s",
     "Кнопка ошибки: паузы попыток, с": "Error button: retry pauses, s",
     "Ошибка сервера без кнопки: паузы, с": "Server error without button: pauses, s",
-        "Клик не отправлен: паузы повторов, с": "Click not sent: retry pauses, s",
+    "Клик не отправлен: паузы повторов, с": "Click not sent: retry pauses, s",
     "Клик отправлен: ожидание результата, с": "Click sent: wait for result, s",
     "Таймаут действия: пауза перезапуска, с": "Action timeout: restart pause, s",
     "Паузы попыток: введите числа через запятую.": "Retry pauses: enter comma-separated numbers.",
@@ -891,7 +891,6 @@
     "Слишком большая конфигурация уведомлений": "Notification configuration is too large",
     "Меню": "Menu",
     "Здесь я напишу, когда понадобится ваше участие:\n\n🔐 вход через Cl@ve — ссылка и проверочный код;\n\n🏢 выбор офиса — кнопки с офисами, которые предложил сайт;\n\n📅 найденная сита — выберите время прямо здесь;\n\n🧩 CAPTCHA — ответьте кодом с картинки, остальное я заполню сам;\n\n⚠️ остановка или ошибка — сразу сообщу.\n\n☰ «Меню» или /menu — статус, пауза, остановка и перезапуск поиска.": "I will write here when you are needed:\n\n🔐 Cl@ve sign-in: a link and the verification code;\n\n🏢 office choice: buttons with the offices the site offered;\n\n📅 an appointment found: pick the time right here;\n\n🧩 CAPTCHA: reply with the code from the picture, I fill in the rest;\n\n⚠️ a stop or an error: I tell you at once.\n\n☰ “Menu” or /menu: status, pause, stop and restart of the search.",
-    "Поиск запущен": "Search started",
     "Меню при старте поиска": "Show menu when search starts",
     "Все важные события": "All important events",
     "Настроить": "Customize",
@@ -1229,7 +1228,12 @@
     "Когда страница станет боту знакомой, он сам продолжит поиск, запускать ничего не нужно.": "When the bot recognizes the page, it will continue the search by itself; there is nothing to start.",
     "Бот остановился и ждёт вас": "The bot has stopped and is waiting for you",
     "Открыть окно Camoufox и выполнить шаг на странице вручную. Когда страница станет боту знакомой, он продолжит сам.": "Open the Camoufox window and do the step on the page by hand. When the bot recognizes the page, it will continue by itself.",
-    "Сайт недоступен": "Site unavailable"
+    "Сайт недоступен": "Site unavailable",
+    "{browser} · работает {duration}": "{browser} · running for {duration}",
+    "Последнее действие: {ago} назад": "Last action: {ago} ago",
+    "Сейчас: {page}, следующая проверка через {in}": "Now: {page}, next check in {in}",
+    "Сейчас: {page}": "Now: {page}",
+    "Попыток сегодня: осталось {left} из {target}": "Attempts today: {left} of {target} left"
   },
   "es": {
     "Нужна ваша помощь: страница не отвечает": "Se necesita su ayuda: la página no responde",
@@ -1592,7 +1596,7 @@
     "Истёкшая сессия: паузы попыток, с": "Sesión caducada: pausas de reintento, s",
     "Кнопка ошибки: паузы попыток, с": "Botón de error: pausas de reintento, s",
     "Ошибка сервера без кнопки: паузы, с": "Error sin botón: pausas, s",
-        "Клик не отправлен: паузы повторов, с": "Clic no enviado: pausas de reintento, s",
+    "Клик не отправлен: паузы повторов, с": "Clic no enviado: pausas de reintento, s",
     "Клик отправлен: ожидание результата, с": "Clic enviado: espera del resultado, s",
     "Таймаут действия: пауза перезапуска, с": "Acción agotada: pausa de reinicio, s",
     "Паузы попыток: введите числа через запятую.": "Pausas: introduzca números separados por comas.",
@@ -2123,7 +2127,6 @@
     "Слишком большая конфигурация уведомлений": "La configuración de notificaciones es demasiado grande",
     "Меню": "Menú",
     "Здесь я напишу, когда понадобится ваше участие:\n\n🔐 вход через Cl@ve — ссылка и проверочный код;\n\n🏢 выбор офиса — кнопки с офисами, которые предложил сайт;\n\n📅 найденная сита — выберите время прямо здесь;\n\n🧩 CAPTCHA — ответьте кодом с картинки, остальное я заполню сам;\n\n⚠️ остановка или ошибка — сразу сообщу.\n\n☰ «Меню» или /menu — статус, пауза, остановка и перезапуск поиска.": "Te escribiré aquí cuando te necesite:\n\n🔐 acceso con Cl@ve: un enlace y el código de verificación;\n\n🏢 elección de oficina: botones con las oficinas que ofreció la web;\n\n📅 cita encontrada: elige la hora aquí mismo;\n\n🧩 CAPTCHA: responde con el código de la imagen, yo relleno el resto;\n\n⚠️ parada o error: te aviso enseguida.\n\n☰ «Menú» o /menu: estado, pausa, parada y reinicio de la búsqueda.",
-    "Поиск запущен": "Búsqueda iniciada",
     "Меню при старте поиска": "Mostrar menú al iniciar la búsqueda",
     "Все важные события": "Todos los eventos importantes",
     "Настроить": "Personalizar",
@@ -2461,6 +2464,11 @@
     "Когда страница станет боту знакомой, он сам продолжит поиск, запускать ничего не нужно.": "Cuando el bot reconozca la página, continuará la búsqueda por sí solo; no hay que iniciar nada.",
     "Бот остановился и ждёт вас": "El bot se detuvo y le espera",
     "Открыть окно Camoufox и выполнить шаг на странице вручную. Когда страница станет боту знакомой, он продолжит сам.": "Abra la ventana de Camoufox y haga el paso en la página a mano. Cuando el bot reconozca la página, continuará solo.",
-    "Сайт недоступен": "Sitio no disponible"
+    "Сайт недоступен": "Sitio no disponible",
+    "{browser} · работает {duration}": "{browser} · en marcha desde hace {duration}",
+    "Последнее действие: {ago} назад": "Última acción: hace {ago}",
+    "Сейчас: {page}, следующая проверка через {in}": "Ahora: {page}, próxima comprobación en {in}",
+    "Сейчас: {page}": "Ahora: {page}",
+    "Попыток сегодня: осталось {left} из {target}": "Intentos hoy: quedan {left} de {target}"
   }
 }

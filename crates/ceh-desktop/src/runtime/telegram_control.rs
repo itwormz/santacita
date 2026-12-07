@@ -5,7 +5,7 @@ use ceh_desktop::search::{Control, SearchSnapshot};
 use ceh_services::{
     notifications::{
         HttpDelivery,
-        bot_control::{Action, ControlChannel, MenuProfile, Status},
+        bot_control::{Action, ControlChannel, MenuProfile, Status, StatusDetails},
     },
     secrets::{Vault, native::NativeBackend},
 };
@@ -26,6 +26,7 @@ fn status(snapshot: Option<&SearchSnapshot>, profile: &str, valid: bool) -> Stat
         return Status {
             label: "Статус недоступен.",
             actions: vec![],
+            details: StatusDetails::default(),
         };
     };
     let (label, actions) = if !state.active {
@@ -78,7 +79,30 @@ fn status(snapshot: Option<&SearchSnapshot>, profile: &str, valid: bool) -> Stat
         }
         ("В работе", actions)
     };
-    Status { label, actions }
+    let details = if state.profile.as_deref() == Some(profile) { details(state) } else { StatusDetails::default() };
+    Status { label, actions, details }
+}
+
+/// The numbers under the status: how long the search runs, its checks, where it is and today's attempts.
+fn details(state: &SearchSnapshot) -> StatusDetails {
+    let now = ceh_desktop::current_time().map(|now| now.timestamp_millis()).ok();
+    let ago = |at: i64| now.map(|now| (now - at).max(0) as u64 / 1000);
+    let last_action = state.rows.last().map(|row| row.ended_at.unwrap_or(row.time));
+    let browser = state.browser.as_deref().map(ceh_desktop::notification_worker::browser_label);
+    if !state.active {
+        // A stopped search says why, in words that name its browser.
+        return StatusDetails { browser: state.error.and(browser), stop_reason: state.error.map(str::to_owned), ..Default::default() };
+    }
+    StatusDetails {
+        browser,
+        running_seconds: state.started_at.and_then(ago),
+        checks: Some(state.counters.checks),
+        last_action_seconds: last_action.and_then(ago),
+        page: state.page.and_then(|page| serde_json::to_value(page).ok()).and_then(|page| page.as_str().map(str::to_owned)),
+        next_check_seconds: state.deadline.zip(now).map(|(due, now)| (due - now).max(0) as u64 / 1000),
+        attempts: state.appointment_budget.as_ref().filter(|budget| !budget.disabled).map(|budget| (budget.remaining, budget.target)),
+        stop_reason: None,
+    }
 }
 
 fn execute(runtime: &DesktopRuntime, window: &WebviewWindow, id: &str, action: Action) -> bool {
