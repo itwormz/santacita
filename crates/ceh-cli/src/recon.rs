@@ -2,108 +2,69 @@
 //! No browser session, no network: every function is driven by explicit timestamps and by
 //! page structures already recorded on disk (`ceh_browser::learning::LearningPage` data).
 
-use std::collections::VecDeque;
-
 use ceh_browser::learning::LearningControl;
 use ceh_core::model::PageKind;
 use serde::{Deserialize, Serialize};
 
-/// Rolling-window limiter: at most `max` page loads in any `window_ms`.
-#[derive(Debug, Clone)]
-pub struct LoadLimiter {
-    window_ms: u64,
-    max: usize,
-    stamps: VecDeque<u64>,
+/// The pause between page loads, learned from the site's answers (one IP, so it carries over between
+/// provinces). It starts at the base (12 s, five loads a minute). A 429 waits ten minutes and then
+/// slows the pace by half again (up to 120 s); a long run without a 429 speeds it up a little, never
+/// below the base. A 429 never stops the run: the pace only looks for the speed the site accepts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pace {
+    pub interval_ms: u64,
+    #[serde(skip)]
+    last_load_ms: Option<u64>,
+    #[serde(skip)]
+    clean_loads: u32,
 }
 
-impl Default for LoadLimiter {
+pub const BASE_INTERVAL_MS: u64 = 12_000;
+pub const MAX_INTERVAL_MS: u64 = 120_000;
+pub const RATE_LIMIT_PAUSE_SECS: u64 = 600;
+const SPEED_UP_AFTER_LOADS: u32 = 50;
+
+impl Default for Pace {
     fn default() -> Self {
-        Self::new(5, 60_000)
+        Self::starting_at(BASE_INTERVAL_MS)
     }
 }
 
-impl LoadLimiter {
-    pub fn new(max: usize, window_ms: u64) -> Self {
+impl Pace {
+    /// A pace that starts from an interval learned earlier (clamped to the allowed range).
+    pub fn starting_at(interval_ms: u64) -> Self {
         Self {
-            window_ms,
-            max,
-            stamps: VecDeque::new(),
+            interval_ms: interval_ms.clamp(BASE_INTERVAL_MS, MAX_INTERVAL_MS),
+            last_load_ms: None,
+            clean_loads: 0,
         }
     }
 
-    /// Milliseconds to wait before the next load is allowed at `now_ms`
-    /// (0 when a load may happen immediately).
-    pub fn wait_needed(&self, now_ms: u64) -> u64 {
-        let fresh: Vec<u64> = self
-            .stamps
-            .iter()
-            .filter(|t| now_ms.saturating_sub(**t) < self.window_ms)
-            .copied()
-            .collect();
-        if fresh.len() < self.max {
-            return 0;
-        }
-        // `stamps` is chronological, so `fresh[0]` is the oldest in-window load.
-        (fresh[0] + self.window_ms).saturating_sub(now_ms)
+    /// Milliseconds to wait at `now_ms` before the next load. `unit` in `0..1` spreads the interval by
+    /// ±20 % so the loads are not evenly spaced; the spread never goes below the base interval.
+    pub fn wait_needed(&self, now_ms: u64, unit: f64) -> u64 {
+        let Some(last) = self.last_load_ms else { return 0 };
+        let spread = 0.8 + 0.4 * unit.clamp(0.0, 1.0);
+        let interval = ((self.interval_ms as f64 * spread) as u64).max(BASE_INTERVAL_MS);
+        (last + interval).saturating_sub(now_ms)
     }
 
-    /// Register that a load happened at `now_ms`.
-    pub fn record(&mut self, now_ms: u64) {
-        while let Some(front) = self.stamps.front() {
-            if now_ms.saturating_sub(*front) >= self.window_ms {
-                self.stamps.pop_front();
-            } else {
-                break;
-            }
+    /// A page loaded at `now_ms` without a 429.
+    pub fn on_load(&mut self, now_ms: u64) {
+        self.last_load_ms = Some(now_ms);
+        self.clean_loads += 1;
+        if self.clean_loads >= SPEED_UP_AFTER_LOADS {
+            self.clean_loads = 0;
+            self.interval_ms = (self.interval_ms * 9 / 10).max(BASE_INTERVAL_MS);
         }
-        self.stamps.push_back(now_ms);
-    }
-}
-
-/// What the 429 backoff wants to do next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Next {
-    /// Sleep this many seconds, then continue.
-    Wait(u64),
-    /// Give up on the whole run.
-    StopRun,
-}
-
-const BACKOFF_STEPS_SECS: [u64; 4] = [60, 120, 240, 600];
-const MAX_CEILING_HITS: usize = 3;
-
-/// Escalating pause for HTTP 429 responses: 60, 120, 240, 600, 600… seconds.
-/// Three consecutive waits at the 600 s ceiling stop the run.
-#[derive(Debug, Clone, Default)]
-pub struct Backoff429 {
-    step: usize,
-    ceiling_hits: usize,
-}
-
-impl Backoff429 {
-    pub fn new() -> Self {
-        Self::default()
     }
 
-    pub fn on_rate_limited(&mut self) -> Next {
-        let last = BACKOFF_STEPS_SECS.len() - 1;
-        let secs = BACKOFF_STEPS_SECS[self.step.min(last)];
-        if self.step < last {
-            self.step += 1;
-        }
-        if secs == BACKOFF_STEPS_SECS[last] {
-            self.ceiling_hits += 1;
-            if self.ceiling_hits >= MAX_CEILING_HITS {
-                return Next::StopRun;
-            }
-        }
-        Next::Wait(secs)
-    }
-
-    /// A successful load resets both the step and the ceiling counter.
-    pub fn on_success(&mut self) {
-        self.step = 0;
-        self.ceiling_hits = 0;
+    /// The site answered 429 at `now_ms`: the seconds to pause before going on at the slower pace.
+    pub fn on_rate_limited(&mut self, now_ms: u64) -> u64 {
+        self.last_load_ms = Some(now_ms);
+        self.clean_loads = 0;
+        self.interval_ms = (self.interval_ms * 3 / 2).min(MAX_INTERVAL_MS);
+        RATE_LIMIT_PAUSE_SECS
     }
 }
 
@@ -424,60 +385,61 @@ mod tests {
     use ceh_core::model::PageKind;
 
     #[test]
-    fn load_limiter_allows_five_then_waits_until_first_expires() {
-        let mut limiter = LoadLimiter::default();
-        for _ in 0..5 {
-            assert_eq!(limiter.wait_needed(0), 0);
-            limiter.record(0);
-        }
-        // 6th load must wait the full window from the first recorded load.
-        assert_eq!(limiter.wait_needed(0), 60_000);
-        assert_eq!(limiter.wait_needed(59_999), 1);
-        assert_eq!(limiter.wait_needed(60_000), 0);
+    fn the_first_load_goes_at_once_and_the_next_waits_the_interval() {
+        let mut pace = Pace::default();
+        assert_eq!(pace.wait_needed(0, 0.5), 0);
+        pace.on_load(1_000);
+        assert_eq!(pace.wait_needed(1_000, 0.5), 12_000);
+        assert_eq!(pace.wait_needed(7_000, 0.5), 6_000);
+        assert_eq!(pace.wait_needed(13_000, 0.5), 0);
+        // The spread never goes below the base: at most five loads a minute.
+        assert_eq!(pace.wait_needed(1_000, 0.0), 12_000);
+        assert_eq!(pace.wait_needed(1_000, 1.0), 14_400);
     }
 
     #[test]
-    fn load_limiter_window_slides() {
-        let mut limiter = LoadLimiter::default();
-        for secs in [0, 10, 20, 30, 40] {
-            assert_eq!(limiter.wait_needed(secs * 1_000), 0);
-            limiter.record(secs * 1_000);
-        }
-        // At t=45s the oldest in-window load is t=0 → wait until t=60s.
-        assert_eq!(limiter.wait_needed(45_000), 15_000);
-        // Once t=0 falls out, the window holds t=10..40 → one slot free.
-        assert_eq!(limiter.wait_needed(60_000), 0);
-        limiter.record(60_000);
-        // Now the oldest in-window load is t=10s → next allowed at t=70s.
-        assert_eq!(limiter.wait_needed(65_000), 5_000);
+    fn a_429_waits_ten_minutes_and_slows_the_pace_by_half() {
+        let mut pace = Pace::default();
+        pace.on_load(0);
+        assert_eq!(pace.on_rate_limited(1_000), 600);
+        assert_eq!(pace.interval_ms, 18_000);
+        pace.on_load(700_000);
+        assert_eq!(pace.on_rate_limited(720_000), 600);
+        assert_eq!(pace.interval_ms, 27_000);
     }
 
     #[test]
-    fn backoff_escalates_to_ceiling_and_stops_after_three_hits() {
-        let mut backoff = Backoff429::new();
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(60));
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(120));
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(240));
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(600));
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(600));
-        assert_eq!(backoff.on_rate_limited(), Next::StopRun);
+    fn repeated_429s_never_stop_the_run_and_the_pace_stays_at_two_minutes() {
+        let mut pace = Pace::default();
+        for at in 0..10 {
+            assert_eq!(pace.on_rate_limited(at), 600, "a 429 only pauses");
+        }
+        assert_eq!(pace.interval_ms, MAX_INTERVAL_MS);
     }
 
     #[test]
-    fn backoff_success_resets_escalation_and_ceiling_hits() {
-        let mut backoff = Backoff429::new();
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(60));
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(120));
-        backoff.on_success();
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(60));
-        // Ceiling hits reset too: two more waits at 600 are still allowed.
-        let mut backoff = Backoff429::new();
-        for _ in 0..3 {
-            backoff.on_rate_limited();
+    fn a_long_clean_run_speeds_up_a_little_but_never_below_the_base() {
+        let mut pace = Pace::starting_at(40_000);
+        for at in 0..50 {
+            pace.on_load(at);
         }
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(600));
-        backoff.on_success();
-        assert_eq!(backoff.on_rate_limited(), Next::Wait(60));
+        assert_eq!(pace.interval_ms, 36_000);
+        let mut pace = Pace::default();
+        for at in 0..200 {
+            pace.on_load(at);
+        }
+        assert_eq!(pace.interval_ms, BASE_INTERVAL_MS);
+        assert_eq!(Pace::starting_at(1_000).interval_ms, BASE_INTERVAL_MS);
+    }
+
+    #[test]
+    fn the_learned_pace_is_kept_between_runs() {
+        let mut pace = Pace::default();
+        pace.on_rate_limited(0);
+        let saved = serde_json::to_string(&pace).unwrap();
+        assert_eq!(saved, r#"{"interval_ms":18000}"#);
+        let restored: Pace = serde_json::from_str(&saved).unwrap();
+        assert_eq!(Pace::starting_at(restored.interval_ms).interval_ms, 18_000);
     }
 
     #[test]

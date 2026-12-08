@@ -25,7 +25,7 @@ use ceh_browser::{
     session_driver::{DriverUpdate, SessionDriver, SessionSamples},
 };
 use ceh_cli::recon::{
-    self, Backoff429, BlockNext, BlockPolicy, Browser, LoadLimiter, Next, OfficeResult, Progress,
+    self, BlockNext, BlockPolicy, Browser, OfficeResult, Pace, Progress,
     RetryNext, RetryPolicy, may_execute, office_targets, parse_offices, recorded_prefilter_options,
     service_signature,
 };
@@ -48,6 +48,8 @@ use std::{
 const START_URL: &str = "https://icp.administracionelectronica.gob.es/icpplus/index.html";
 const RUNTIME_DIR: &str = ".local/builds/work/recon-probe";
 const PASS_TIMEOUT_SECS: u64 = 240;
+/// The structural pass met a 429: wait and start it again (never the end of the run).
+const RATE_LIMITED: &str = "rate_limited";
 
 struct Args {
     province: String,
@@ -173,8 +175,7 @@ struct Structure {
 /// The shared pacing state of a run: load window, 429 backoff, block escalation, per-office
 /// retry policy and the monotonic load counter written into `path.jsonl`.
 struct Pacing {
-    limiter: LoadLimiter,
-    backoff: Backoff429,
+    pace: Pace,
     block: BlockPolicy,
     retry: RetryPolicy,
     load_no: u64,
@@ -184,9 +185,28 @@ fn hold_reason(update: &DriverUpdate) -> Option<&str> {
     update.report["flow"]["hold_reason"].as_str()
 }
 
-/// Wait until the load window allows one more page load, then count it.
+/// How long one pass may take: the fixed budget plus a dozen loads at the current pace.
+fn pass_budget(pacing: &Pacing) -> Duration {
+    Duration::from_secs(PASS_TIMEOUT_SECS) + Duration::from_millis(pacing.pace.interval_ms * 12)
+}
+
+/// Where the learned pace is kept between runs (one IP: the next province starts from it).
+const PACE_FILE: &str = ".local/recon/pace.json";
+
+fn load_pace() -> Pace {
+    std::fs::read(PACE_FILE).ok()
+        .and_then(|raw| serde_json::from_slice::<Pace>(&raw).ok())
+        .map_or_else(Pace::default, |saved| Pace::starting_at(saved.interval_ms))
+}
+
+fn save_pace(pace: &Pace) -> Result<(), String> {
+    ensure_dir(Path::new(PACE_FILE).parent().unwrap_or(Path::new(".")))?;
+    save_json(Path::new(PACE_FILE), pace)
+}
+
+/// Wait until the learned pace allows one more page load.
 fn pace(pacing: &mut Pacing) {
-    let wait = pacing.limiter.wait_needed(wall_ms());
+    let wait = pacing.pace.wait_needed(wall_ms(), unit());
     if wait > 0 {
         std::thread::sleep(Duration::from_millis(wait));
     }
@@ -288,13 +308,13 @@ impl Session {
     }
     /// One driver pass from the start page until the flow stops on a page the recon may not act on.
     fn pass(&mut self, dir: &Path, pacing: &mut Pacing, index: &mut u32) -> Result<PassOutcome, String> {
-        let deadline = Instant::now() + Duration::from_secs(PASS_TIMEOUT_SECS);
+        let deadline = Instant::now() + pass_budget(pacing);
         let mut seen: Option<String> = None;
         let mut recorded: Option<String> = None;
         let mut last_trace = String::new();
         let outcome = loop {
             if Instant::now() > deadline {
-                return Err(format!("pass timeout after {PASS_TIMEOUT_SECS}s at {}", dir.display()));
+                return Err(format!("pass timeout after {}s at {}", pass_budget(pacing).as_secs(), dir.display()));
             }
             let mono = self.mono();
             let driver = &mut self.driver;
@@ -312,14 +332,13 @@ impl Session {
             if seen.as_deref() != Some(document.as_str()) {
                 seen = Some(document.clone());
                 pacing.load_no += 1;
-                pacing.limiter.record(wall_ms());
-                if !matches!(kind, PageKind::RateLimited) {
-                    pacing.backoff.on_success();
-                }
             }
             // Recorded once the page has loaded: a page read while loading is empty.
             if kind != PageKind::Loading && recorded.as_deref() != Some(document.as_str()) {
                 recorded = Some(document);
+                if kind != PageKind::RateLimited {
+                    pacing.pace.on_load(wall_ms());
+                }
                 let page = self.record(dir, *index, pacing.load_no, kind)?;
                 *index += 1;
                 // `acInfo` follows a service the office offers and shows its last lot: the office is
@@ -357,13 +376,13 @@ impl Session {
     fn structural(province: &str, dir: &Path, pacing: &mut Pacing) -> Result<Structure, String> {
         let mut session = Self::open(province, "", pacing)?;
         let mut index = 0u32;
-        let deadline = Instant::now() + Duration::from_secs(PASS_TIMEOUT_SECS);
+        let deadline = Instant::now() + pass_budget(pacing);
         let mut seen: Option<String> = None;
         let mut recorded: Option<String> = None;
         let mut last_trace = String::new();
         let result = loop {
             if Instant::now() > deadline {
-                return Err(format!("structural pass timeout after {PASS_TIMEOUT_SECS}s"));
+                return Err(format!("structural pass timeout after {}s", pass_budget(pacing).as_secs()));
             }
             let mono = session.mono();
             let driver = &mut session.driver;
@@ -381,10 +400,12 @@ impl Session {
             if seen.as_deref() != Some(document.as_str()) {
                 seen = Some(document.clone());
                 pacing.load_no += 1;
-                pacing.limiter.record(wall_ms());
             }
             if kind != PageKind::Loading && recorded.as_deref() != Some(document.as_str()) {
                 recorded = Some(document);
+                if kind != PageKind::RateLimited {
+                    pacing.pace.on_load(wall_ms());
+                }
                 let page = session.record(dir, index, pacing.load_no, kind)?;
                 index += 1;
                 if kind == PageKind::Procedure
@@ -401,9 +422,12 @@ impl Session {
                     break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None });
                 }
             }
-            // A block or a rate limit before the service page: stop the run, nothing to walk yet.
-            if matches!(kind, PageKind::Blocked | PageKind::RateLimited) {
-                break Err(format!("structural pass stopped: the site answered {kind:?}"));
+            // A rate limit before the service page: the caller waits and starts again, slower.
+            if kind == PageKind::RateLimited {
+                break Err(RATE_LIMITED.to_owned());
+            }
+            if kind == PageKind::Blocked {
+                break Err("structural pass stopped: the site answered Blocked".to_owned());
             }
             if !may_execute(kind) {
                 break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None });
@@ -432,18 +456,17 @@ fn office_pass(
     let (service, lot) = loop {
         match session.pass(office_dir, pacing, &mut index) {
             Ok((Some(service), lot, _)) => break (service.to_owned(), lot),
-            Ok((None, _lot, Some(PageKind::RateLimited))) => match pacing.backoff.on_rate_limited() {
-                Next::Wait(secs) => {
-                    println!("{office}: rate limited, waiting {secs}s");
-                    std::thread::sleep(Duration::from_secs(secs));
-                    index = 0;
-                    continue;
-                }
-                Next::StopRun => {
-                    save_progress(&args.out, progress)?;
-                    return Ok(false);
-                }
-            },
+            Ok((None, _lot, Some(PageKind::RateLimited))) => {
+                // A 429 never stops the run: wait, go on slower, and keep the slower pace for later runs.
+                let secs = pacing.pace.on_rate_limited(wall_ms());
+                save_pace(&pacing.pace)?;
+                println!("{office}: rate limited (429), waiting {secs}s, then one load every {} s", pacing.pace.interval_ms / 1000);
+                session.close();
+                std::thread::sleep(Duration::from_secs(secs));
+                // The 429 page stays in the old window: start again from the start page.
+                session = Session::open(&args.province, office, pacing)?;
+                continue;
+            }
             Ok((None, _lot, Some(PageKind::Blocked))) => match pacing.block.on_blocked(office) {
                 BlockNext::StopRun => {
                     save_progress(&args.out, progress)?;
@@ -456,13 +479,11 @@ fn office_pass(
                         return Ok(false);
                     }
                     session = Session::open(&args.province, office, pacing)?;
-                    index = 0;
                     continue;
                 }
             },
             Ok((None, _lot, Some(kind))) => match pacing.retry.on_error(&format!("{kind:?}").to_lowercase()) {
                 RetryNext::Retry => {
-                    index = 0;
                     continue;
                 }
                 RetryNext::Fail(service) => break (service, None),
@@ -475,6 +496,7 @@ fn office_pass(
     progress.offices.push(OfficeResult { office: office.to_owned(), service, lot });
     pacing.block.on_office_done();
     pacing.retry.reset();
+    save_pace(&pacing.pace)?;
     save_progress(&args.out, progress)?;
     Ok(true)
 }
@@ -507,14 +529,23 @@ fn run(args: &Args) -> Result<(), String> {
         Progress { province: args.province.clone(), layout: None, offices: Vec::new() }
     };
     let mut pacing = Pacing {
-        limiter: LoadLimiter::default(),
-        backoff: Backoff429::new(),
+        pace: load_pace(),
         block: BlockPolicy::new(args.browser),
         retry: RetryPolicy::new(),
         load_no: 0,
     };
 
-    let structure = Session::structural(&args.province, &structure_dir, &mut pacing)?;
+    let structure = loop {
+        match Session::structural(&args.province, &structure_dir, &mut pacing) {
+            Err(reason) if reason == RATE_LIMITED => {
+                let secs = pacing.pace.on_rate_limited(wall_ms());
+                save_pace(&pacing.pace)?;
+                println!("structure: rate limited (429), waiting {secs}s, then one load every {} s", pacing.pace.interval_ms / 1000);
+                std::thread::sleep(Duration::from_secs(secs));
+            }
+            other => break other?,
+        }
+    };
     progress.layout = Some(structure.layout.clone());
     save_progress(&args.out, &progress)?;
     println!("{}: layout {} ({} offices)", args.province, structure.layout, structure.targets.len());
@@ -570,7 +601,7 @@ fn main() {
         println!("  browser:  {browser}");
         println!("  out:      {}", args.out.display());
         println!("  resume:   {}", args.resume);
-        println!("  pacing:   5 page loads per 60 s window; 429 backoff 60/120/240/600 s, stop after 3 at the ceiling");
+        println!("  pacing:   one page load every {} s (±20 %, learned in {PACE_FILE}); a 429 waits 10 min and slows it by half (max 120 s); 50 clean loads speed it up 10 % (min 12 s); a 429 never stops the run", load_pace().interval_ms / 1000);
         println!("  blocks:   a block stops the run (Camoufox is not started from recon_probe yet); captcha/server/expired: one retry per office");
         println!("  stops:    never acts on the applicant form or later (recon::may_execute); no headless");
         return;
