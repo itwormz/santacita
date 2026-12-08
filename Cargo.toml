@@ -16,13 +16,14 @@ url = "=2.5.9"
 sha2 = "0.11"
 hex = "=0.4.3"
 regex = "1"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+# `tzdb-bundle-always`: chrono-tz shipped compiled zone data, so hosts without
+# a system tzdata (minimal AppImage runners) still resolve Europe/Madrid.
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 
 yaml-rust2 = { version = "=0.13.2", default-features = false }
 num-bigint = "=0.5.1"
 
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "backup", "functions"] }
-chrono-tz = "=0.10.4"
 
 # Native distributions: optimized code without debug/symbol payloads.
 [profile.release]

@@ -3,6 +3,7 @@
 use ceh_core::{
     model::{ProfileId, SessionId},
     statistics::EventScope,
+    time::{parse_rfc3339, rfc3339_micros, SignedDuration, Timestamp},
 };
 use ceh_store::{periods::Period, statistics::StatisticsReader, writer::StatisticsWriter};
 
@@ -24,7 +25,7 @@ fn total(db: &rusqlite::Connection) -> f64 {
 }
 fn counted(db: &rusqlite::Connection, at: i64) -> f64 {
     StatisticsReader::new(db)
-        .active_seconds("fixture", Period::All, chrono::DateTime::from_timestamp_millis(at).unwrap())
+        .active_seconds("fixture", Period::All, Timestamp::from_millis(at).unwrap())
         .unwrap()
 }
 
@@ -86,7 +87,7 @@ fn worst_drift(db: &rusqlite::Connection) -> f64 {
         .unwrap()
         .map(|row| {
             let (start, end, seconds) = row.unwrap();
-            let span = chrono::DateTime::parse_from_rfc3339(&end).unwrap() - chrono::DateTime::parse_from_rfc3339(&start).unwrap();
+            let span = parse_rfc3339(&end).unwrap() - parse_rfc3339(&start).unwrap();
             (span.num_microseconds().unwrap() as f64 / 1e6 - seconds).abs()
         })
         .fold(0.0, f64::max)
@@ -109,18 +110,18 @@ fn small_gaps_do_not_add_up_inside_a_row() {
 #[test]
 fn merging_old_rows_keeps_the_same_bound_on_the_gaps() {
     let mut db = database();
-    let mut start = chrono::DateTime::from_timestamp_millis(BASE).unwrap();
+    let mut start = Timestamp::from_millis(BASE).unwrap();
     for _ in 0..500 {
-        let end = start + chrono::Duration::seconds(5);
+        let end = start + SignedDuration::seconds(5).expect("constant duration");
         db.execute(
             "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','s',?1,?2,5.0)",
             rusqlite::params![
-                start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                rfc3339_micros(&start),
+                rfc3339_micros(&end)
             ],
         )
         .unwrap();
-        start = end + chrono::Duration::milliseconds(2);
+        start = end + SignedDuration::milliseconds(2).expect("constant duration");
     }
     let before = total(&db);
     ceh_store::writer::compact_active(&mut db).unwrap();
@@ -132,18 +133,18 @@ fn merging_old_rows_keeps_the_same_bound_on_the_gaps() {
 /// Raw heartbeats the way the review modelled them: seven gaps of 3 ms, then six overlaps of 3 ms. The whole-row
 /// drift of all of them is 3 ms, but a moment in the middle would carry 21 ms of gaps.
 fn insert_gap_then_overlap(db: &rusqlite::Connection) {
-    let mut start = chrono::DateTime::from_timestamp_millis(BASE).unwrap();
+    let mut start = Timestamp::from_millis(BASE).unwrap();
     for beat in 0..13 {
-        let end = start + chrono::Duration::seconds(5);
+        let end = start + SignedDuration::seconds(5).expect("constant duration");
         db.execute(
             "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','s',?1,?2,5.0)",
             rusqlite::params![
-                start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                rfc3339_micros(&start),
+                rfc3339_micros(&end)
             ],
         )
         .unwrap();
-        start = if beat < 7 { end + chrono::Duration::milliseconds(3) } else { end - chrono::Duration::milliseconds(3) };
+        start = if beat < 7 { end + SignedDuration::milliseconds(3).expect("constant duration") } else { end - SignedDuration::milliseconds(3).expect("constant duration") };
     }
 }
 
@@ -231,18 +232,18 @@ fn a_file_that_is_marked_when_the_merge_looks_is_left_alone() {
 fn old_one_row_per_heartbeat_data_is_merged_without_losing_time() {
     let mut db = database();
     // The way every earlier version wrote it: a row per heartbeat, with the small overlap of two clocks.
-    let mut start = chrono::DateTime::from_timestamp_millis(BASE).unwrap();
+    let mut start = Timestamp::from_millis(BASE).unwrap();
     for _ in 0..1_000 {
-        let end = start + chrono::Duration::microseconds(5_016_000);
+        let end = start + SignedDuration::microseconds(5_016_000).expect("constant duration");
         db.execute(
             "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','s',?1,?2,5.016)",
             rusqlite::params![
-                start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                rfc3339_micros(&start),
+                rfc3339_micros(&end)
             ],
         )
         .unwrap();
-        start = end - chrono::Duration::microseconds(35);
+        start = end - SignedDuration::microseconds(35).expect("constant duration");
     }
     db.execute(
         "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','later','2026-11-02T08:00:00+00:00','2026-11-02T08:30:00+00:00',1800)",

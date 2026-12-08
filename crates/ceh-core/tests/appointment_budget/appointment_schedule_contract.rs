@@ -1,8 +1,12 @@
 use ceh_core::appointment_schedule::{attempt_windows, earliest_submission};
-use chrono::{DateTime, Duration, Utc};
+use ceh_core::time::{parse_rfc3339, SignedDuration, Timestamp};
 
-fn utc(text: &str) -> DateTime<Utc> {
-    text.parse().unwrap()
+fn utc(text: &str) -> Timestamp {
+    parse_rfc3339(text).expect("RFC 3339")
+}
+
+fn minutes(value: i64) -> SignedDuration {
+    SignedDuration::seconds(value * 60).expect("minutes in range")
 }
 
 #[test]
@@ -25,14 +29,14 @@ fn daytime_and_evening_windows_follow_madrid_clock() {
 #[test]
 fn takes_the_later_of_minimum_interval_and_restriction() {
     let now = utc("2026-11-04T11:00:00Z");
-    let restriction = now + Duration::minutes(30);
+    let restriction = now + minutes(30);
     assert_eq!(
-        earliest_submission(Some(now), Some(restriction), Duration::minutes(15)),
+        earliest_submission(Some(now), Some(restriction), minutes(15)),
         Some(restriction)
     );
     assert_eq!(
-        earliest_submission(Some(now), None, Duration::minutes(15)),
-        Some(now + Duration::minutes(15))
+        earliest_submission(Some(now), None, minutes(15)),
+        Some(now + minutes(15))
     );
 }
 
@@ -45,8 +49,8 @@ fn cod_oper_adds_no_cooldown_but_the_adaptive_target_still_crosses_madrid_midnig
     let mut budget = AppointmentBudget::default();
     let now = utc("2026-11-04T22:40:00Z");
     budget.submitted(now, &policy);
-    budget.submitted(now + Duration::minutes(1), &policy);
-    budget.cod_oper(now + Duration::minutes(2), &policy);
+    budget.submitted(now + minutes(1), &policy);
+    budget.cod_oper(now + minutes(2), &policy);
     let tomorrow = utc("2026-11-04T23:00:00Z");
     // Only the ordinary 15-minute pause (long over by midnight) applies.
     assert_eq!(budget.next_submission(tomorrow, &policy, true), tomorrow);
@@ -55,9 +59,9 @@ fn cod_oper_adds_no_cooldown_but_the_adaptive_target_still_crosses_madrid_midnig
     assert_eq!(budget.remaining(&policy), 5);
     let submitted = tomorrow;
     budget.submitted(submitted, &policy);
-    assert_eq!(budget.next_submission(submitted, &policy, true), submitted + Duration::minutes(15));
+    assert_eq!(budget.next_submission(submitted, &policy, true), submitted + minutes(15));
     budget.ordinary_result(submitted);
-    assert_eq!(budget.next_submission(submitted, &policy, true), submitted + Duration::minutes(15));
+    assert_eq!(budget.next_submission(submitted, &policy, true), submitted + minutes(15));
 }
 
 #[test]

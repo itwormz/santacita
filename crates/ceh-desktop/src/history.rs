@@ -1,9 +1,9 @@
 //! Profile-scoped read-only history with explicit civil-day selection.
+use ceh_core::time::{TimeZone, Timestamp, civil::Date, parse_naive_date};
 use ceh_store::{
     periods::{Bounds, Period},
     statistics::HistorySnapshot,
 };
-use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Utc};
 use std::path::Path;
 #[derive(Clone, Debug, serde::Deserialize)]
 #[serde(tag = "period", rename_all = "snake_case", deny_unknown_fields)]
@@ -14,7 +14,7 @@ pub enum HistoryRange {
 }
 pub fn selection_bounds(
     selection: &HistoryRange,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Bounds, &'static str> {
     match selection {
         HistoryRange::All {} => {
@@ -25,12 +25,11 @@ pub fn selection_bounds(
         }
         HistoryRange::Range { start, end } => {
             let parse = |text: &str| {
-                NaiveDate::parse_from_str(text, "%Y-%m-%d")
-                    .ok()
+                parse_naive_date(text, "%Y-%m-%d")
                     .filter(|date| {
                         date.year() > 0
                             && date.year() < 9999
-                            && date.format("%Y-%m-%d").to_string() == text
+                            && date.to_string() == text
                     })
                     .ok_or("invalid_period")
             };
@@ -39,11 +38,9 @@ pub fn selection_bounds(
             if start > end {
                 return Err("invalid_period");
             }
-            let midnight = |date: NaiveDate| {
-                chrono_tz::Europe::Madrid
-                    .from_local_datetime(&date.and_time(NaiveTime::MIN))
-                    .single()
-                    .map(|date| date.to_utc())
+            let midnight = |date: Date| {
+                TimeZone::madrid()
+                    .to_local(date.and_time(ceh_core::time::civil::Time::MIN))
                     .ok_or("invalid_period")
             };
             Ok(Bounds {

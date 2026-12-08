@@ -1,5 +1,10 @@
 //! Python 0.3.0-compatible local budget files, keyed by a private HMAC.
-use ceh_core::{appointment_budget::AppointmentBudget, model::ProfileId, profiles::ProfileDraft};
+use ceh_core::{
+    appointment_budget::AppointmentBudget,
+    model::ProfileId,
+    profiles::ProfileDraft,
+    time::{parse_rfc3339, Timestamp},
+};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use std::{fs::{self, File, OpenOptions}, io::{self, Read, Write}, path::{Path, PathBuf}};
@@ -256,8 +261,8 @@ fn merge_observations(current:&mut serde_json::Value,incoming:&serde_json::Value
         current[key]=restriction[key].clone();
     }
 }
-fn budget_time(value:&serde_json::Value)->Option<chrono::DateTime<chrono::Utc>> {
-    value.as_str().and_then(|text|chrono::DateTime::parse_from_rfc3339(text).ok()).map(|at|at.to_utc())
+fn budget_time(value:&serde_json::Value)->Option<Timestamp> {
+    value.as_str().and_then(parse_rfc3339)
 }
 fn merged_restriction(current:&serde_json::Value,incoming:&serde_json::Value)->serde_json::Value {
     let mut merged=current.clone();

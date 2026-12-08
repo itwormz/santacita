@@ -199,7 +199,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
     let summary = ceh_store::statistics::StatisticsReader::new(&db).summary(
         "fixture",
         ceh_store::periods::Period::All,
-        chrono::DateTime::from_timestamp_millis(1793592300000).ok_or("fixture clock")?,
+        ceh_core::time::Timestamp::from_millis(1793592300000).ok_or("fixture clock")?,
     )?;
     if summary["checks"] != 2
         || summary["booking_screens"] != 2

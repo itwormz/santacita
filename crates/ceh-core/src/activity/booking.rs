@@ -1,6 +1,6 @@
 //! Bounded public offer parsing. No form values, filters, CAPTCHA or tokens.
 use crate::python_unicode::{decimal, is_space};
-use chrono::{Datelike, NaiveDate, Weekday};
+use crate::time::civil::{Date, Weekday};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
@@ -64,7 +64,7 @@ fn digits(value: &str) -> Option<u32> {
         decimal(c).map(|digit| number * 10 + digit)
     })
 }
-fn date_string(date: NaiveDate) -> String {
+fn date_string(date: Date) -> String {
     format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
 }
 
@@ -117,7 +117,8 @@ fn parse_offer_labels(raw: &Value, input_limit: usize, output_limit: usize) -> V
         if year == 0 || hour > 23 || minute > 59 {
             continue;
         }
-        let Some(date) = NaiveDate::from_ymd_opt(year as i32, month, day) else {
+        // `day_alphabet` bounds day to 01..=31 and month to two digits, so both fit `i8`.
+        let Some(date) = Date::from_ymd_opt(year as i32, month as i8, day as i8) else {
             continue;
         };
         let offer = Offer {
@@ -134,7 +135,7 @@ fn parse_offer_labels(raw: &Value, input_limit: usize, output_limit: usize) -> V
     offers
 }
 
-fn iso_date(value: &str) -> Option<NaiveDate> {
+fn iso_date(value: &str) -> Option<Date> {
     if !value.is_ascii() {
         return None;
     }
@@ -151,7 +152,7 @@ fn iso_date(value: &str) -> Option<NaiveDate> {
         if year == 0 {
             return None;
         }
-        return NaiveDate::from_ymd_opt(
+        return Date::from_ymd_opt(
             year,
             value[5..7].parse().ok()?,
             value[8..10].parse().ok()?,
@@ -162,7 +163,7 @@ fn iso_date(value: &str) -> Option<NaiveDate> {
         if year == 0 {
             return None;
         }
-        return NaiveDate::from_ymd_opt(year, value[4..6].parse().ok()?, value[6..8].parse().ok()?);
+        return Date::from_ymd_opt(year, value[4..6].parse().ok()?, value[6..8].parse().ok()?);
     }
     let (week, weekday) = match b.len() {
         7 if b[4] == b'W' => (&value[5..7], 1),
@@ -181,16 +182,16 @@ fn iso_date(value: &str) -> Option<NaiveDate> {
         return None;
     }
     let day = match weekday {
-        1 => Weekday::Mon,
-        2 => Weekday::Tue,
-        3 => Weekday::Wed,
-        4 => Weekday::Thu,
-        5 => Weekday::Fri,
-        6 => Weekday::Sat,
-        7 => Weekday::Sun,
+        1 => Weekday::MON,
+        2 => Weekday::TUE,
+        3 => Weekday::WED,
+        4 => Weekday::THU,
+        5 => Weekday::FRI,
+        6 => Weekday::SAT,
+        7 => Weekday::SUN,
         _ => return None,
     };
-    NaiveDate::from_isoywd_opt(year, week.parse().ok()?, day)
+    Date::from_isoywd_opt(year, week.parse().ok()?, day)
 }
 fn valid_hour(value: &str) -> bool {
     let c: Vec<_> = value.chars().collect();

@@ -3,10 +3,10 @@ use crate::{
     statistics_format::{StoreError, parse_time},
     periods::{Bounds, union_seconds},
 };
-use chrono::{DateTime, Utc};
+use ceh_core::time::Timestamp;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-type Time = DateTime<Utc>;
+type Time = Timestamp;
 fn text<'a>(row: &'a Value, key: &str) -> &'a str {
     row[key].as_str().unwrap_or("")
 }

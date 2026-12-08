@@ -3,7 +3,7 @@ use crate::budget_replay;
 
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy};
 use ceh_core::budget_observer::{BudgetObserver, ObservedPage};
-use chrono::{DateTime, Utc};
+use ceh_core::time::parse_rfc3339;
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -29,7 +29,7 @@ fn observation_scenarios_match_python() {
         let mut observer = BudgetObserver::default();
         let mut cod_seen = false;
         for (index, step) in scenario["steps"].as_array().unwrap().iter().enumerate() {
-            let at: DateTime<Utc> = step["at"].as_str().unwrap().parse().unwrap();
+            let at = parse_rfc3339(step["at"].as_str().unwrap()).unwrap();
             cod_seen |= step["op"] == "observe" && step["operation_code"] == true;
             let label = format!("{name} step {index} ({})", step["op"]);
             match step["op"].as_str().unwrap() {

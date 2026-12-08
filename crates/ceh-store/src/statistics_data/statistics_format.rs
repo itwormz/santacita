@@ -1,5 +1,5 @@
 //! Errors and timestamp encoding shared by statistics readers, writers and migration.
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Timelike, Utc};
+use ceh_core::time::{parse_naive_date, parse_naive_datetime, parse_rfc3339, Timestamp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreError {
@@ -42,29 +42,28 @@ impl From<std::io::Error> for StoreError {
     }
 }
 
-pub(crate) fn parse_time(value: &str) -> Result<DateTime<Utc>, StoreError> {
-    let time = if let Ok(v) = DateTime::parse_from_rfc3339(value) {
-        v.with_timezone(&Utc)
-    } else if let Ok(v) = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
-        .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f"))
+pub(crate) fn parse_time(value: &str) -> Result<Timestamp, StoreError> {
+    let time = if let Some(v) = parse_rfc3339(value) {
+        v
+    } else if let Some(v) = parse_naive_datetime(value, "%Y-%m-%dT%H:%M:%S%.f")
+        .or_else(|| parse_naive_datetime(value, "%Y-%m-%d %H:%M:%S%.f"))
     {
-        v.and_utc()
-    } else if let Ok(v) = NaiveDate::parse_from_str(value, "%Y-%m-%d") {
-        v.and_hms_opt(0, 0, 0)
-            .ok_or(StoreError::InvalidTimestamp)?
-            .and_utc()
+        Timestamp::from_utc(v).ok_or(StoreError::InvalidTimestamp)?
+    } else if let Some(v) = parse_naive_date(value, "%Y-%m-%d").and_then(|d| d.and_hms_opt(0, 0, 0)) {
+        Timestamp::from_utc(v).ok_or(StoreError::InvalidTimestamp)?
     } else {
         return Err(StoreError::InvalidTimestamp);
     };
-    if time.year() < 1 || time.year() > 9999 || time.nanosecond() >= 1_000_000_000 {
+    let year = time.to_utc_datetime().year();
+    if !(1..=9999).contains(&year) || time.subsec_nanos() >= 1_000_000_000 {
         return Err(StoreError::InvalidTimestamp);
     }
-    time.with_nanosecond(time.nanosecond() / 1000 * 1000)
-        .ok_or(StoreError::InvalidTimestamp)
+    // `with_nanosecond(nanosecond() / 1000 * 1000)`: drop sub-microsecond digits.
+    Timestamp::from_micros(time.as_micros()).ok_or(StoreError::InvalidTimestamp)
 }
-pub(crate) fn stamp(time: DateTime<Utc>) -> String {
-    let mut text = time.format("%Y-%m-%dT%H:%M:%S").to_string();
-    let micros = time.nanosecond() / 1000;
+pub(crate) fn stamp(time: Timestamp) -> String {
+    let mut text = time.to_utc_datetime().to_string();
+    let micros = time.subsec_micros();
     if micros != 0 {
         text.push_str(&format!(".{micros:06}"));
     }

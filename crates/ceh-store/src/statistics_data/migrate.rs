@@ -1,8 +1,7 @@
 //! Transactional migration of the existing statistics schema. Paths are explicitly selected.
 pub use crate::statistics_format::StoreError;
 use crate::statistics_format::{parse_time, stamp};
-use chrono::{DateTime, Datelike, Duration as TimeDelta, Utc};
-use chrono_tz::Europe::Madrid;
+use ceh_core::time::{SignedDuration, TimeZone, Timestamp};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
@@ -385,9 +384,9 @@ fn activity_days(db: &Connection) -> Result<(), StoreError> {
     let mut stmt=db.prepare("SELECT profile,time FROM events WHERE kind NOT IN ('finish','start','pause','resume','handoff','manual_required','fatal_error')")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (profile, time) = row?;
-        let day = parse_time(&time)?
-            .with_timezone(&Madrid)
-            .date_naive()
+        let day = TimeZone::madrid()
+            .to_local_datetime(parse_time(&time)?)
+            .date()
             .to_string();
         db.execute(
             "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
@@ -408,10 +407,10 @@ fn activity_days(db: &Connection) -> Result<(), StoreError> {
         if start >= end {
             continue;
         }
-        let mut day = start.with_timezone(&Madrid).date_naive();
-        let last = (end - TimeDelta::microseconds(1))
-            .with_timezone(&Madrid)
-            .date_naive();
+        let mut day = TimeZone::madrid().to_local_datetime(start).date();
+        let last = TimeZone::madrid()
+            .to_local_datetime(end - SignedDuration::microseconds(1).expect("constant duration"))
+            .date();
         while day <= last {
             db.execute(
                 "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
@@ -475,9 +474,9 @@ pub fn migrate_paths(
     options: &MigrationOptions,
     now_millis: i64,
 ) -> Result<MigrationResult, StoreError> {
-    let now =
-        DateTime::<Utc>::from_timestamp_millis(now_millis).ok_or(StoreError::InvalidTimestamp)?;
-    if now.year() < 1 || now.year() > 9999 {
+    let now = Timestamp::from_millis(now_millis).ok_or(StoreError::InvalidTimestamp)?;
+    let year = now.to_utc_datetime().year();
+    if !(1..=9999).contains(&year) {
         return Err(StoreError::InvalidTimestamp);
     }
     if let Some(parent) = options.database.parent() {
@@ -500,9 +499,9 @@ fn migrate_connection(
     db: &mut Connection,
     existed: bool,
 ) -> Result<MigrationResult, StoreError> {
-    let now =
-        DateTime::<Utc>::from_timestamp_millis(now_millis).ok_or(StoreError::InvalidTimestamp)?;
-    if now.year() < 1 || now.year() > 9999 {
+    let now = Timestamp::from_millis(now_millis).ok_or(StoreError::InvalidTimestamp)?;
+    let year = now.to_utc_datetime().year();
+    if !(1..=9999).contains(&year) {
         return Err(StoreError::InvalidTimestamp);
     }
     let now = stamp(now);
@@ -671,6 +670,7 @@ fn migrate_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ceh_core::time::rfc3339_micros;
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
     struct Scratch(PathBuf);
     impl Scratch {
@@ -716,18 +716,18 @@ mod tests {
         options.legacy_json = None;
         migrate_paths(&options, 1_793_361_600_000).unwrap();
         let db = Connection::open(&options.database).unwrap();
-        let mut start = DateTime::<Utc>::from_timestamp_millis(1_793_361_600_000).unwrap();
+        let mut start = Timestamp::from_millis(1_793_361_600_000).unwrap();
         for _ in 0..600 {
-            let end = start + chrono::Duration::microseconds(5_016_000);
+            let end = start + SignedDuration::microseconds(5_016_000).expect("constant duration");
             db.execute(
                 "INSERT INTO active(profile,session,start,end,seconds) VALUES ('p','s',?1,?2,5.016)",
                 params![
-                    start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                    end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                    rfc3339_micros(&start),
+                    rfc3339_micros(&end)
                 ],
             )
             .unwrap();
-            start = end - chrono::Duration::microseconds(35);
+            start = end - SignedDuration::microseconds(35).expect("constant duration");
         }
         let seconds = |db: &Connection| -> f64 { db.query_row("SELECT SUM(seconds) FROM active", [], |r| r.get(0)).unwrap() };
         let rows = |db: &Connection| -> i64 { db.query_row("SELECT COUNT(*) FROM active", [], |r| r.get(0)).unwrap() };
@@ -754,14 +754,14 @@ mod tests {
         assert!(!options.database.exists(), "a database that is not there is not created");
         migrate_paths(&options, 1_793_361_600_000).unwrap();
         let db = Connection::open(&options.database).unwrap();
-        let mut start = DateTime::<Utc>::from_timestamp_millis(1_793_361_600_000).unwrap();
+        let mut start = Timestamp::from_millis(1_793_361_600_000).unwrap();
         for _ in 0..300 {
-            let end = start + chrono::Duration::microseconds(5_000_000);
+            let end = start + SignedDuration::microseconds(5_000_000).expect("constant duration");
             db.execute(
                 "INSERT INTO active(profile,session,start,end,seconds) VALUES ('p','s',?1,?2,5)",
                 params![
-                    start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                    end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                    rfc3339_micros(&start),
+                    rfc3339_micros(&end)
                 ],
             )
             .unwrap();
@@ -788,15 +788,15 @@ mod tests {
         options.legacy_json = None;
         migrate_paths(&options, 1_793_361_600_000).unwrap();
         let db = Connection::open(&options.database).unwrap();
-        let mut start = DateTime::<Utc>::from_timestamp_millis(1_793_361_600_000).unwrap();
+        let mut start = Timestamp::from_millis(1_793_361_600_000).unwrap();
         db.execute_batch("BEGIN").unwrap();
         for _ in 0..20_000 {
-            let end = start + chrono::Duration::seconds(5);
+            let end = start + SignedDuration::seconds(5).expect("constant duration");
             db.execute(
                 "INSERT INTO active(profile,session,start,end,seconds) VALUES ('p','s',?1,?2,5)",
                 params![
-                    start.to_rfc3339_opts(chrono::SecondsFormat::Micros, false),
-                    end.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+                    rfc3339_micros(&start),
+                    rfc3339_micros(&end)
                 ],
             )
             .unwrap();

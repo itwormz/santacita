@@ -43,10 +43,10 @@ pub fn settings_summary(profile: &ProfileDraft) -> Value {
 }
 
 /// The report of a stop, built from what the search remembers right now; `None` when it never got as far as a page.
-pub(crate) fn stop_snapshot(reason: &str, summary: &str, now: chrono::DateTime<chrono::Utc>) -> Option<serde_json::Value> {
+pub(crate) fn stop_snapshot(reason: &str, summary: &str, now: ceh_core::time::Timestamp) -> Option<serde_json::Value> {
     with(|recorder| {
         (!recorder.is_empty()).then(|| {
-            recorder.report(env!("CARGO_PKG_VERSION"), &now.to_rfc3339(), serde_json::json!({"reason": reason, "summary": summary}))
+            recorder.report(env!("CARGO_PKG_VERSION"), &ceh_core::time::rfc3339_auto(&now), serde_json::json!({"reason": reason, "summary": summary}))
         })
     })
 }

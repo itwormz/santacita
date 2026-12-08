@@ -1,6 +1,6 @@
 //! User and settings commands that change a running search's appointment budget.
 use crate::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError};
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BudgetCommand {
@@ -19,7 +19,7 @@ pub fn apply_budget_command(
     budget: &mut AppointmentBudget,
     policy: &mut AppointmentPolicy,
     command: BudgetCommand,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), BudgetError> {
     match command {
         BudgetCommand::SetDailyTarget(target) => budget.set_daily_target(target, now, policy),

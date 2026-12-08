@@ -85,7 +85,7 @@ fn status(snapshot: Option<&SearchSnapshot>, profile: &str, valid: bool) -> Stat
 
 /// The numbers under the status: how long the search runs, its checks, where it is and today's attempts.
 fn details(state: &SearchSnapshot) -> StatusDetails {
-    let now = ceh_desktop::current_time().map(|now| now.timestamp_millis()).ok();
+    let now = ceh_desktop::current_time().map(|now| now.as_millis()).ok();
     let ago = |at: i64| now.map(|now| (now - at).max(0) as u64 / 1000);
     let last_action = state.rows.last().map(|row| row.ended_at.unwrap_or(row.time));
     let browser = state.browser.as_deref().map(ceh_desktop::notification_worker::browser_label);

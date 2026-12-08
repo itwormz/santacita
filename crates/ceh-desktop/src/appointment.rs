@@ -1,5 +1,5 @@
 //! Validated local appointment note. No browser access and no public export here.
-use chrono::{Datelike, NaiveDate, NaiveTime};
+use ceh_core::time::{TimeZone, Timestamp, parse_naive_date, parse_naive_time, parse_rfc3339};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 #[derive(Deserialize)]
@@ -24,21 +24,19 @@ pub enum AppointmentError {
 impl AppointmentDraft {
     /// The trusted profile/store supplies timezone; it is never accepted from the UI draft.
     pub fn validated(&self, timezone: &str) -> Result<Value, AppointmentError> {
-        let date = NaiveDate::parse_from_str(&self.date, "%Y-%m-%d")
-            .ok()
+        let date = parse_naive_date(&self.date, "%Y-%m-%d")
             .filter(|value| {
                 value.year() > 0
                     && value.year() <= 9999
-                    && value.format("%Y-%m-%d").to_string() == self.date
+                    && value.to_string() == self.date
             })
             .ok_or(AppointmentError::Date)?;
-        let time = NaiveTime::parse_from_str(&self.time, "%H:%M")
-            .ok()
-            .filter(|value| value.format("%H:%M").to_string() == self.time)
+        let time = parse_naive_time(&self.time, "%H:%M")
+            .filter(|value| value.to_string() == self.time)
             .ok_or(AppointmentError::Time)?;
-        timezone
-            .parse::<chrono_tz::Tz>()
-            .map_err(|_| AppointmentError::Timezone)?;
+        if TimeZone::get(timezone).is_none() {
+            return Err(AppointmentError::Timezone);
+        }
         let field = |text: &str, limit: usize| {
             let value = text.trim();
             if value.chars().count() > limit || value.chars().any(char::is_control) {
@@ -48,7 +46,7 @@ impl AppointmentDraft {
             }
         };
         Ok(
-            json!({"date":date.format("%Y-%m-%d").to_string(),"time":time.format("%H:%M").to_string(),"office":field(&self.office,2048)?,"address":field(&self.address,4096)?,"confirmation":field(&self.confirmation,512)?,"timezone":timezone}),
+            json!({"date":date.to_string(),"time":time.to_string(),"office":field(&self.office,2048)?,"address":field(&self.address,4096)?,"confirmation":field(&self.confirmation,512)?,"timezone":timezone}),
         )
     }
 }
@@ -59,7 +57,7 @@ pub fn record_at(
     root: &std::path::Path,
     profile_id: &str,
     draft: &AppointmentDraft,
-    at: chrono::DateTime<chrono::Utc>,
+    at: Timestamp,
 ) -> Result<Value, &'static str> {
     let profiles =
         ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
@@ -129,7 +127,7 @@ fn records(root: &std::path::Path, id: &str) -> Result<Vec<Value>, &'static str>
         .list(id)
         .map_err(|_| "achievements_unavailable")?;
     rows.into_iter().map(|r|{
-  if !r["id"].as_str().is_some_and(|s|!s.is_empty()&&s.len()<=128)||!r["recorded_at"].as_str().is_some_and(|s|chrono::DateTime::parse_from_rfc3339(s).is_ok())||!r["statistics"].is_object()||!r["appointment"].is_object(){return Err("achievements_unavailable");}
+  if !r["id"].as_str().is_some_and(|s|!s.is_empty()&&s.len()<=128)||!r["recorded_at"].as_str().is_some_and(|s|parse_rfc3339(s).is_some())||!r["statistics"].is_object()||!r["appointment"].is_object(){return Err("achievements_unavailable");}
   let mut value=json!({"id":r["id"],"recorded_at":r["recorded_at"],"statistics":r["statistics"],"appointment":ceh_services::exports::appointment_data(&r["appointment"])});
   if let Some(quality)=r.get("statistics_provenance"){value["statistics_provenance"]=quality.clone();}
   Ok(value)
@@ -139,13 +137,11 @@ fn records(root: &std::path::Path, id: &str) -> Result<Vec<Value>, &'static str>
 pub fn context_at(
     root: &std::path::Path,
     id: &str,
-    at: chrono::DateTime<chrono::Utc>,
+    at: Timestamp,
 ) -> Result<AppointmentContext, &'static str> {
     let profile = profile(root, id)?;
-    let zone = profile
-        .timezone
-        .parse::<chrono_tz::Tz>()
-        .map_err(|_| "appointment_timezone_invalid")?;
+    let zone =
+        TimeZone::get(&profile.timezone).ok_or("appointment_timezone_invalid")?;
     let (labels, last) = ceh_store::statistics::appointment_offices_file(
         &root.join("data/profile-statistics.sqlite3"),
         id,
@@ -166,7 +162,7 @@ pub fn context_at(
         records: records(root, id)?,
         offices,
         selected_office,
-        today: at.with_timezone(&zone).format("%Y-%m-%d").to_string(),
+        today: zone.to_local_datetime(at).date().to_string(),
     })
 }
 pub fn update(

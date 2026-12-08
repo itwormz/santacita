@@ -96,9 +96,8 @@ fn startup_report_is_private_bounded_and_scrubbed_again_on_copy() {
     let mut sanitizer = Sanitizer::default();
     sanitizer.register(["FICTITIOUS_PRIVATE".into()]);
     let reports = StartupReports::new(directory.path(), sanitizer, "/Users/Fictional");
-    let at = chrono::DateTime::parse_from_rfc3339("2026-10-30T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let at = ceh_core::time::parse_rfc3339("2026-10-30T12:00:00Z")
+        .unwrap();
     let mut last = String::new();
     for _ in 0..12 {
         last=reports.save(serde_json::json!({"message":"FICTITIOUS_PRIVATE password=demo /Users/Fictional/app user@example.test","phase":"browser_launch","profile":"never copy raw profile","environment":{"token":"never copy"}}),at).unwrap();

@@ -2,6 +2,7 @@ use ceh_core::{
     control::ControlMode,
     model::*,
     statistics::{CounterKind, EventScope},
+    time::Timestamp,
 };
 use ceh_store::{live::LiveStatistics, periods::Period, statistics::StatisticsReader};
 use serde_json::json;
@@ -80,7 +81,7 @@ fn live_sessions_accumulate_without_debug_and_deduplicate_pages_operations_and_b
             .finish(&mut db, at + 10000, 10000, "completed")
             .unwrap();
     }
-    let now = chrono::DateTime::from_timestamp_millis(AT + 200000).unwrap();
+    let now = Timestamp::from_millis(AT + 200000).unwrap();
     let summary = StatisticsReader::new(&db)
         .summary("fixture", Period::All, now)
         .unwrap();

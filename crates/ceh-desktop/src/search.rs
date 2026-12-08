@@ -315,7 +315,7 @@ impl SearchController {
             profile: Some(id.into()),
             active: true,
             worker_tick: Some(Instant::now()),
-            started_at: crate::current_time().ok().map(|now| now.timestamp_millis()),
+            started_at: crate::current_time().ok().map(|now| now.as_millis()),
             browser: Some(profile.browser.clone()),
             start_revision: revision,
             revision,

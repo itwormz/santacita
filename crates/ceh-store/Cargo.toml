@@ -13,11 +13,9 @@ serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
 regex.workspace = true
-chrono.workspace = true
 yaml-rust2.workspace = true
 num-bigint.workspace = true
 rusqlite.workspace = true
-chrono-tz.workspace = true
 tempfile = "=3.27.0"
 fs2 = "=0.4.3"
 uuid = { version = "=1.29.3", features = ["v4"] }
