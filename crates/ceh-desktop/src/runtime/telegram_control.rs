@@ -83,10 +83,14 @@ fn status(snapshot: Option<&SearchSnapshot>, profile: &str, valid: bool) -> Stat
     Status { label, actions, details }
 }
 
+/// Whole seconds between `now` and an earlier moment, never negative.
+fn seconds_since(now: i64, at: i64) -> u64 {
+    (now - at).max(0) as u64 / 1000
+}
+
 /// The numbers under the status: how long the search runs, its checks, where it is and today's attempts.
 fn details(state: &SearchSnapshot) -> StatusDetails {
     let now = ceh_desktop::current_time().map(|now| now.as_millis()).ok();
-    let ago = |at: i64| now.map(|now| (now - at).max(0) as u64 / 1000);
     let last_action = state.rows.last().map(|row| row.ended_at.unwrap_or(row.time));
     let browser = state.browser.as_deref().map(ceh_desktop::notification_worker::browser_label);
     if !state.active {
@@ -95,9 +99,9 @@ fn details(state: &SearchSnapshot) -> StatusDetails {
     }
     StatusDetails {
         browser,
-        running_seconds: state.started_at.and_then(ago),
+        running_seconds: state.started_at.zip(now).map(|(at, now)| seconds_since(now, at)),
         checks: Some(state.counters.checks),
-        last_action_seconds: last_action.and_then(ago),
+        last_action_seconds: last_action.zip(now).map(|(at, now)| seconds_since(now, at)),
         page: state.page.and_then(|page| serde_json::to_value(page).ok()).and_then(|page| page.as_str().map(str::to_owned)),
         // A paused search runs no check: a deadline left from before the pause is not a countdown.
         next_check_seconds: state.deadline.zip(now).filter(|_| !state.paused).map(|(due, now)| (due - now).max(0) as u64 / 1000),
