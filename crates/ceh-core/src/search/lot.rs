@@ -18,7 +18,7 @@ fn fold(text: &str) -> String {
 
 const PHRASE: &str = "ultimo lote recibido en la oficina seleccionada es el ";
 
-/// Extract the lot number (`<year>/<number>`) from the phrase
+/// Extract the lot (`<year>/<number>`, or a bare `<number>` where the office writes no year) from the phrase
 /// "último lote recibido en la oficina seleccionada es el 2026/209".
 ///
 /// Matching is case- and accent-insensitive and tolerates any amount of
@@ -30,12 +30,16 @@ pub fn last_lot(text: &str) -> Option<String> {
     words.match_indices(PHRASE).find_map(|(at, _)| lot_at(&words[at + PHRASE.len()..]))
 }
 
-/// `<digits>/<digits>` at the start of `rest`, without what follows.
+/// The lot at the start of `rest`, without what follows: `<year>/<number>` (most offices) or a bare
+/// `<number>` (some offices, such as Alcobendas, write no year).
 fn lot_at(rest: &str) -> Option<String> {
-    let (year, tail) = rest.split_once('/')?;
-    let number: String = tail.chars().take_while(char::is_ascii_digit).collect();
-    (!year.is_empty() && year.chars().all(|c| c.is_ascii_digit()) && !number.is_empty())
-        .then(|| format!("{year}/{number}"))
+    let first: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    if first.is_empty() {
+        return None;
+    }
+    let tail = &rest[first.len()..];
+    let second: String = tail.strip_prefix('/').map(|t| t.chars().take_while(char::is_ascii_digit).collect()).unwrap_or_default();
+    Some(if second.is_empty() { first } else { format!("{first}/{second}") })
 }
 
 #[cfg(test)]
@@ -84,6 +88,14 @@ mod tests {
         let text = "«Atención» — façade €; EL ÚLTIMO LOTE RECIBIDO EN LA OFICINA SELECCIONADA ES EL 2026/7 «fin»";
         assert_eq!(last_lot(text).as_deref(), Some("2026/7"));
         assert_eq!(last_lot("ç«»€ ultimo lote recibido en la oficina seleccionada es el x/1"), None);
+    }
+
+    #[test]
+    fn a_lot_without_a_year_is_read_as_written() {
+        // Alcobendas (Madrid), 2026-12-09.
+        assert_eq!(last_lot("EL ÚLTIMO LOTE RECIBIDO EN LA OFICINA SELECCIONADA ES EL 451").as_deref(), Some("451"));
+        assert_eq!(last_lot("... es el 451. IMPORTANTE").as_deref(), None, "the phrase is required");
+        assert_eq!(last_lot("ultimo lote recibido en la oficina seleccionada es el 2026/").as_deref(), Some("2026"));
     }
 
     #[test]
