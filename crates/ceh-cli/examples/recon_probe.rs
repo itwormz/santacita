@@ -7,9 +7,9 @@
 //! pure ones in `ceh_cli::recon`; this file is only the browser, driver-loop and file-writing glue.
 //!
 //! Hard limits:
-//! - It never types into the applicant form and never presses "Aceptar"/"Solicitar" there: before every
-//!   page effect the current page must pass `recon::may_execute`, so the pass stops at the applicant form
-//!   and the driver never reaches `acEntrada`'s booking steps.
+//! - An office pass ends on `acInfo` (the page after the service, which shows the last lot): "Entrar" is never
+//!   pressed, so the applicant form is never reached. As a second guard, before every page effect the page must
+//!   pass `recon::may_execute`, which refuses the applicant form and everything after it.
 //! - No headless mode is supported.
 //! - Without `--i-am-the-owner-run` nothing is opened: the plan is printed and the process exits.
 //!
@@ -192,14 +192,28 @@ fn pace(pacing: &mut Pacing) {
     }
 }
 
+/// One line per change of what the driver sees and plans (page kind, hold reason, effects): the
+/// trail that explains where a pass waited or stopped. Names only, never page text or values.
+fn trace(dir: &Path, last: &mut String, update: &DriverUpdate) -> Result<(), String> {
+    let effects: Vec<String> = update.effects.iter().map(|effect| format!("{effect:?}").split(['{', '(', ' ']).next().unwrap_or_default().to_owned()).collect();
+    let row = serde_json::json!({
+        "kind": format!("{:?}", update.observation.kind),
+        "hold": hold_reason(update),
+        "phase": update.report["flow"]["phase"],
+        "effects": effects,
+    });
+    let key = row.to_string();
+    if *last != key {
+        ensure_dir(dir)?;
+        append_jsonl(&dir.join("trace.jsonl"), &serde_json::json!({"unix_ms": wall_ms(), "step": row}))?;
+        *last = key;
+    }
+    Ok(())
+}
+
 /// The last path segment of a recorded page (`acInfo`, `acEntrada`, ...).
 fn endpoint_of(page: &LearningPage) -> &str {
     page.path.rsplit('/').next().unwrap_or_default()
-}
-
-/// The lot announced on the last `acInfo` page of a pass, if that page was seen.
-fn lot_of(text: &Option<String>) -> Option<String> {
-    text.as_deref().and_then(last_lot)
 }
 
 /// One browser session with its driver; a fresh temporary profile every time it is opened.
@@ -217,7 +231,7 @@ impl Session {
         let runtime = Path::new(RUNTIME_DIR).canonicalize().map_err(|e| e.to_string())?;
         let lease = ProfileLease::temporary(&runtime).map_err(|e| format!("{e:?}"))?;
         let mut browser = OwnedFirefox::start(&installation, lease, false, &AtomicBool::new(false))
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| format!("{e:?} {:?}", ceh_browser::firefox::take_start_detail()))?;
         let context = browser.context().to_owned();
         let session = SessionId::new(format!("recon-{}", uuid_like()[0])).map_err(|e| format!("{e:?}"))?;
         let gate = DispatchGate::new(session.clone());
@@ -231,11 +245,20 @@ impl Session {
         .map_err(|e| format!("{e:?}"))?;
         // The start page is a load like any other.
         pace(pacing);
-        browser.connection().call(
+        // A fresh browser may refuse the first navigation; the app tries again too. No request
+        // reaches the site while the browser refuses.
+        let mut attempt = 0;
+        while let Err(error) = browser.connection().call(
             "browsingContext.navigate",
             serde_json::json!({"context": context, "url": START_URL, "wait": "none"}),
-        )
-        .map_err(|e| format!("navigate {e:?}"))?;
+        ) {
+            attempt += 1;
+            eprintln!("navigate attempt {attempt}: {error:?}");
+            if attempt >= 10 {
+                return Err(format!("navigate {error:?}"));
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
         Ok(Self { browser, context, driver, clock: Instant::now() })
     }
 
@@ -267,7 +290,8 @@ impl Session {
     fn pass(&mut self, dir: &Path, pacing: &mut Pacing, index: &mut u32) -> Result<PassOutcome, String> {
         let deadline = Instant::now() + Duration::from_secs(PASS_TIMEOUT_SECS);
         let mut seen: Option<String> = None;
-        let mut lot_text: Option<String> = None;
+        let mut recorded: Option<String> = None;
+        let mut last_trace = String::new();
         let outcome = loop {
             if Instant::now() > deadline {
                 return Err(format!("pass timeout after {PASS_TIMEOUT_SECS}s at {}", dir.display()));
@@ -284,36 +308,43 @@ impl Session {
             };
             let kind = step.update().observation.kind;
             let document = step.update().observation.document.as_str().to_owned();
+            trace(dir, &mut last_trace, step.update())?;
             if seen.as_deref() != Some(document.as_str()) {
-                seen = Some(document);
+                seen = Some(document.clone());
                 pacing.load_no += 1;
                 pacing.limiter.record(wall_ms());
                 if !matches!(kind, PageKind::RateLimited) {
                     pacing.backoff.on_success();
                 }
+            }
+            // Recorded once the page has loaded: a page read while loading is empty.
+            if kind != PageKind::Loading && recorded.as_deref() != Some(document.as_str()) {
+                recorded = Some(document);
                 let page = self.record(dir, *index, pacing.load_no, kind)?;
                 *index += 1;
+                // `acInfo` follows a service the office offers and shows its last lot: the office is
+                // settled here, and "Entrar" (the way to the applicant form) is never pressed.
                 if endpoint_of(&page) == "acInfo" {
-                    lot_text = Some(page.text.join(" "));
+                    break (Some("yes"), last_lot(&page.text.join(" ")), None);
                 }
             }
             if let Some(outcome) = recon::office_outcome(kind, hold_reason(step.update())) {
-                break (Some(outcome), lot_of(&lot_text), None);
+                break (Some(outcome), None, None);
             }
             if matches!(kind, PageKind::Blocked | PageKind::RateLimited) {
-                break (None, lot_of(&lot_text), Some(kind));
+                break (None, None, Some(kind));
             }
             // The stop boundary: never act on the applicant form or anything after it.
             if !may_execute(kind) {
-                break (None, lot_of(&lot_text), Some(kind));
+                break (None, None, Some(kind));
             }
             pace(pacing);
             let update = self.driver.execute(self.browser.connection(), step).map_err(|e| format!("execute {kind:?}: {e:?}"))?;
             if let Some(outcome) = recon::office_outcome(update.observation.kind, hold_reason(&update)) {
-                break (Some(outcome), lot_of(&lot_text), None);
+                break (Some(outcome), None, None);
             }
             if matches!(update.observation.kind, PageKind::Blocked | PageKind::RateLimited) {
-                break (None, lot_of(&lot_text), Some(update.observation.kind));
+                break (None, None, Some(update.observation.kind));
             }
             std::thread::sleep(Duration::from_millis(200));
         };
@@ -328,6 +359,8 @@ impl Session {
         let mut index = 0u32;
         let deadline = Instant::now() + Duration::from_secs(PASS_TIMEOUT_SECS);
         let mut seen: Option<String> = None;
+        let mut recorded: Option<String> = None;
+        let mut last_trace = String::new();
         let result = loop {
             if Instant::now() > deadline {
                 return Err(format!("structural pass timeout after {PASS_TIMEOUT_SECS}s"));
@@ -344,10 +377,14 @@ impl Session {
             };
             let kind = step.update().observation.kind;
             let document = step.update().observation.document.as_str().to_owned();
+            trace(dir, &mut last_trace, step.update())?;
             if seen.as_deref() != Some(document.as_str()) {
-                seen = Some(document);
+                seen = Some(document.clone());
                 pacing.load_no += 1;
                 pacing.limiter.record(wall_ms());
+            }
+            if kind != PageKind::Loading && recorded.as_deref() != Some(document.as_str()) {
+                recorded = Some(document);
                 let page = session.record(dir, index, pacing.load_no, kind)?;
                 index += 1;
                 if kind == PageKind::Procedure
@@ -358,6 +395,10 @@ impl Session {
                         targets: office_targets(&offices),
                         service_label: service_signature(&services),
                     });
+                }
+                // Past the service page without an office select in its form: the office comes later.
+                if endpoint_of(&page) == "acInfo" {
+                    break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None });
                 }
             }
             // A block or a rate limit before the service page: stop the run, nothing to walk yet.
