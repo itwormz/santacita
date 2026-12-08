@@ -15,45 +15,39 @@ fn process_name(pid: u32) -> Option<String> {
     let name = String::from_utf8_lossy(&output.stdout).trim().to_lowercase();
     (output.status.success() && !name.is_empty()).then_some(name)
 }
-#[cfg(unix)]
-#[derive(Debug, PartialEq, Eq)]
-enum Liveness {
-    Dead,
-    Alive,
-    Unknown,
+/// The file name of a program path, without its directories.
+#[cfg(any(unix, test))]
+fn basename(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
 }
-/// Whether process `pid` exists, asked of the system itself (signal 0 delivers nothing): a process of another user
-/// is alive too; anything the system does not answer plainly is unknown.
+/// Whether process `pid` is gone, asked of the system itself (signal 0 delivers nothing): a process of another user
+/// is alive too; anything the system does not answer plainly is not dead.
 #[cfg(unix)]
-fn process_liveness(pid: u32) -> Liveness {
-    let Ok(pid) = libc::pid_t::try_from(pid) else { return Liveness::Unknown };
+fn process_dead(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
     if pid <= 0 {
         // 0 and negative numbers name process groups, not one process.
-        return Liveness::Unknown;
+        return false;
     }
     // SAFETY: signal 0 only checks that the process exists and may be signalled; nothing is sent.
     if unsafe { libc::kill(pid, 0) } == 0 {
-        return Liveness::Alive;
+        return false;
     }
-    match std::io::Error::last_os_error().raw_os_error() {
-        Some(libc::ESRCH) => Liveness::Dead,
-        Some(libc::EPERM) => Liveness::Alive,
-        _ => Liveness::Unknown,
-    }
+    matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH))
 }
 /// Whether `pid` is a live browser of one of `names`. A lock left by a browser that is gone, whose number now belongs
 /// to another program, does not make the profile busy. A process that cannot be identified does: a profile it may
 /// use is never reset.
 #[cfg(unix)]
 fn browser_process(pid: u32, names: &[&str]) -> bool {
-    if process_liveness(pid) == Liveness::Dead {
+    if process_dead(pid) {
         return false;
     }
     let Some(name) = process_name(pid) else { return true };
     let browser = browser_name_matches(&name, names);
     if browser {
         // The report of the refused start names the program that held the profile (its file name only).
-        BUSY_HOLDER.with(|holder| *holder.borrow_mut() = Some(name.rsplit('/').next().unwrap_or(&name).to_owned()));
+        BUSY_HOLDER.with(|holder| *holder.borrow_mut() = Some(basename(&name).to_owned()));
     }
     browser
 }
@@ -66,7 +60,7 @@ pub fn take_busy_holder() -> Option<String> {
 }
 #[cfg(any(unix, test))]
 fn browser_name_matches(name: &str, names: &[&str]) -> bool {
-    let program = name.rsplit('/').next().unwrap_or(name);
+    let program = basename(name);
     names.iter().any(|browser| program.contains(browser))
 }
 /// Which browser an owned profile directory belongs to; the directory name and marker differ so a profile of one
@@ -284,8 +278,8 @@ mod tests {
     fn a_live_process_that_is_not_a_browser_is_not_busy() {
         assert!(!super::browser_process(std::process::id(), &["firefox"]));
         assert!(super::process_name(std::process::id()).is_some());
-        assert_eq!(super::process_liveness(std::process::id()), super::Liveness::Alive);
-        assert_eq!(super::process_liveness(0), super::Liveness::Unknown, "0 is a process group");
+        assert!(!super::process_dead(std::process::id()));
+        assert!(!super::process_dead(0), "0 is a process group");
         assert!(super::browser_process(0, &["firefox"]), "a holder that cannot be identified keeps the profile busy");
     }
     #[cfg(unix)]
@@ -294,7 +288,7 @@ mod tests {
         let mut child = std::process::Command::new("true").spawn().unwrap();
         let pid = child.id();
         child.wait().unwrap();
-        assert_eq!(super::process_liveness(pid), super::Liveness::Dead);
+        assert!(super::process_dead(pid));
         assert!(!super::browser_process(pid, &["firefox"]));
     }
 }
