@@ -1,5 +1,5 @@
 //! Notification data and transport. Never drives or inspects the browser.
-use ceh_core::time::{self as ctime, wire::parse_date};
+use ceh_core::{time as ctime, wire::parse_date};
 use regex::Regex;
 use reqwest::{
     Url,
@@ -778,7 +778,7 @@ pub fn make_event(
         province,
         language,
         &uuid::Uuid::new_v4().to_string(),
-        &ctime::wire::rfc3339_auto(&now),
+        &ceh_core::wire::rfc3339_auto(&now),
     )
 }
 pub fn make_event_with_metadata(

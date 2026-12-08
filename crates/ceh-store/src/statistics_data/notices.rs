@@ -1,7 +1,7 @@
 //! Recovering applicant "no appointments" notices from presentation journals (Python 0.3.3+
 //! `ProfileStatistics.restore_applicant_notices`). Journals are append-only JSON lines under
 //! `<root>/sessions/<profile>-*/journal.jsonl`; documents are kept only as SHA-256 digests.
-use ceh_core::time::wire;
+use ceh_core::wire;
 use crate::statistics_format::StoreError;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;

@@ -1,5 +1,5 @@
 //! Replays scenarios recorded from Python 0.3.6 (tests/contracts/budget_reference.py).
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError};
 use ceh_core::time::{Timestamp};
 use serde_json::Value;

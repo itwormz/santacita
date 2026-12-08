@@ -7,13 +7,13 @@
 //! left the same "seconds unless micros" rule reimplemented in six places.
 //!
 //! Nothing here is a general-purpose time API: instant arithmetic, calendar
-//! values and zones live in the parent module. See `crates/ceh-core/tests/
+//! values and zones live in [`crate::time`]. See `crates/ceh-core/tests/
 //! time_compat.rs` for the golden wire formats this module must keep.
 use jiff::{Timestamp as JTimestamp, tz};
 use std::borrow::Cow;
 use std::str::FromStr;
 
-use super::{civil, Timestamp, TimeZone};
+use crate::time::{civil, Timestamp, TimeZone};
 
 /// The stored timestamp: UTC, `+00:00`, seconds when the instant has no
 /// fractional second and exactly six digits otherwise. This is the form the

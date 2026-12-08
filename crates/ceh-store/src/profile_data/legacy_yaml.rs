@@ -1,5 +1,5 @@
 //! Bounded YAML syntax with the legacy PyYAML scalar schema. No source snippets in errors.
-use ceh_core::time::{civil, wire};
+use ceh_core::{time::civil, wire};
 use num_bigint::BigInt;
 use regex::Regex;
 use sha2::{Digest, Sha256};

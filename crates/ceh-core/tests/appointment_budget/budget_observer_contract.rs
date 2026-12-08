@@ -1,5 +1,5 @@
 //! Python 0.3.6 budget observation parity. Scenarios: tests/contracts/budget_observer_reference.py.
-use ceh_core::time::wire;
+use ceh_core::wire;
 use crate::budget_replay;
 
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy};

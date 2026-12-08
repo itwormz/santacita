@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_core::time::{Timestamp };
 use ceh_desktop::history::{HistoryRange, selection_bounds};
 fn now() -> Timestamp {

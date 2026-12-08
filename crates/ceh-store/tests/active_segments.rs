@@ -1,6 +1,6 @@
 //! Active time is stored as a few long segments, not one row for every heartbeat: a search that runs for weeks
 //! must not grow the database by a row every five seconds, and every statistics call reads all the rows.
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_core::{
     model::{ProfileId, SessionId},
     statistics::EventScope,

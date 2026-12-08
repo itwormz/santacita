@@ -1,9 +1,7 @@
 //! Instants, spans, calendar values and zones over `jiff`, with the arithmetic
 //! SantaCita needs. The exact text forms it stores and exchanges live one layer
-//! up in [`wire`], so this module never asks a caller to pick a precision.
+//! up in [`crate::wire`], so this module never asks a caller to pick a precision.
 //! See `tests/time_compat.rs` for the golden wire formats.
-pub mod wire;
-
 use jiff::{SignedDuration as JSignedDuration, Timestamp as JTimestamp, tz};
 use std::ops::{Add, Sub};
 use std::sync::OnceLock;
@@ -541,11 +539,11 @@ mod tests {
         );
         assert_eq!(
             TimeZone::madrid().instant_at(noon),
-            LocalInstant::Unique(crate::time::wire::parse_rfc3339("2026-06-15T12:00:00Z").unwrap())
+            LocalInstant::Unique(crate::wire::parse_rfc3339("2026-06-15T12:00:00Z").unwrap())
         );
         assert_eq!(
             TimeZone::madrid()
-                .to_local_datetime(crate::time::wire::parse_rfc3339("2026-12-07T00:30:00Z").unwrap())
+                .to_local_datetime(crate::wire::parse_rfc3339("2026-12-07T00:30:00Z").unwrap())
                 .to_string(),
             "2026-12-07T01:30:00"
         );
@@ -566,7 +564,7 @@ mod tests {
         // Europe/Madrid fold: 02:30 occurs twice; earliest is CEST (+02:00).
         assert_eq!(
             TimeZone::madrid().instant_at(fold),
-            LocalInstant::Fold(crate::time::wire::parse_rfc3339("2026-10-25T00:30:00Z").unwrap())
+            LocalInstant::Fold(crate::wire::parse_rfc3339("2026-10-25T00:30:00Z").unwrap())
         );
     }
 

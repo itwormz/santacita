@@ -1,6 +1,6 @@
 //! Pure projection. Original observations are never rewritten to imply durations.
 use crate::statistics_format::{StoreError, parse_time};
-use ceh_core::time::{wire, Timestamp};
+use ceh_core::{time::Timestamp, wire};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};

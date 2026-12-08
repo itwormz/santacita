@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError, TargetSource};
 use ceh_core::budget_commands::{BudgetCommand, apply_budget_command};
 use ceh_core::time::{SignedDuration, Timestamp};

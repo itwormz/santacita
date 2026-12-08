@@ -1,6 +1,6 @@
 //! A panic on the window's own thread aborts the whole app without any message a person could read, so the
 //! place of the panic is kept for the next start (one test per process: the panic hook is global).
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_desktop::crash_note::{class_of, install, report_previous, short_location};
 use ceh_desktop::startup_report::{clipboard_text, latest_id};
 

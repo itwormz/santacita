@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_desktop::startup_report::{clipboard_text, phase_of, save_failure};
 
 fn at(minute: u32) -> ceh_core::time::Timestamp {
@@ -207,7 +207,7 @@ fn the_stages_of_a_telegram_booking_reach_the_report_without_the_code() {
 }
 
 mod start_failure_reason {
-    use ceh_core::time::wire;
+    use ceh_core::wire;
     use ceh_desktop::startup_report::{StartFacts, clipboard_text, note_start_failure, save_failure, save_failure_with, take_start_failure};
 
     fn at(minute: u32) -> ceh_core::time::Timestamp {
