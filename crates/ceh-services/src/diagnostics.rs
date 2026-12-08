@@ -713,12 +713,12 @@ impl StartupReports {
         let dt = when.to_utc_datetime();
         let mut stamp = format!(
             "{:04}{:02}{:02}T{:02}{:02}{:02}",
-            dt.year(),
-            dt.month(),
-            dt.day(),
-            dt.hour(),
-            dt.minute(),
-            dt.second()
+            dt.date().year(),
+            dt.date().month(),
+            dt.date().day(),
+            dt.time().hour(),
+            dt.time().minute(),
+            dt.time().second()
         );
         let mut ids = Vec::new();
         for entry in fs::read_dir(&self.root)? {

@@ -19,11 +19,14 @@ pub fn bounds(period: Period, now: Timestamp) -> Result<Bounds, StoreError> {
         });
     }
     let date = TimeZone::madrid().to_local_datetime(now).date();
-    let next = date.succ_opt().ok_or(StoreError::InvalidTimestamp)?;
+    let next = date.add_days(1).ok_or(StoreError::InvalidTimestamp)?;
     let midnight = |day: civil::Date| {
-        TimeZone::madrid()
-            .to_local(day.and_time(civil::Time::MIN))
-            .ok_or(StoreError::InvalidTimestamp)
+        match TimeZone::madrid().instant_at(civil::DateTime::from_parts(day, civil::Time::MIN)) {
+            ceh_core::time::LocalInstant::Unique(at) => Ok(at),
+            ceh_core::time::LocalInstant::Fold(_) | ceh_core::time::LocalInstant::Gap(_) => {
+                Err(StoreError::InvalidTimestamp)
+            }
+        }
     };
     Ok(Bounds {
         start: Some(midnight(date)?),

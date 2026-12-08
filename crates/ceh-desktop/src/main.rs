@@ -865,12 +865,12 @@ async fn developer_export(window: WebviewWindow, runtime: State<'_, DesktopRunti
             let at = t.to_utc_datetime();
             format!(
                 "{:04}{:02}{:02}-{:02}{:02}{:02}",
-                at.year(),
-                at.month(),
-                at.day(),
-                at.hour(),
-                at.minute(),
-                at.second()
+                at.date().year(),
+                at.date().month(),
+                at.date().day(),
+                at.time().hour(),
+                at.time().minute(),
+                at.time().second()
             )
         }).unwrap_or_else(|_| "now".into());
         let file = ceh_desktop::developer::export_last_session(&root, &home, &downloads, &stamp)?;

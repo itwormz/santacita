@@ -1,5 +1,5 @@
 //! Notification data and transport. Never drives or inspects the browser.
-use ceh_core::time::{self as ctime, parse_naive_date};
+use ceh_core::time::{self as ctime, wire::parse_date};
 use regex::Regex;
 use reqwest::{
     Url,
@@ -778,7 +778,7 @@ pub fn make_event(
         province,
         language,
         &uuid::Uuid::new_v4().to_string(),
-        &ctime::rfc3339_auto(&now),
+        &ctime::wire::rfc3339_auto(&now),
     )
 }
 pub fn make_event_with_metadata(
@@ -884,7 +884,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
     let offers = details["offers"].as_array().map(Vec::as_slice).unwrap_or_default();
     if offers.len() > 8 || days.iter().any(|(_, times)| times.len() > 3) {
         for (day, mut times) in days {
-            let Some(day) = parse_naive_date(&day, "%Y-%m-%d") else { continue };
+            let Some(day) = parse_date(&day) else { continue };
             if times.len() > 3 {
                 times = vec![times[0].clone(), times[(times.len() - 1) / 2].clone(), times[times.len() - 1].clone()];
             }
@@ -894,7 +894,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
         for offer in offers {
             let normalized = ceh_core::booking::normalize_booking_details(&json!({"offers":[offer]}));
             if let Some(offer) = normalized.offers.first()
-                && let Some(day) = parse_naive_date(&offer.date, "%Y-%m-%d")
+                && let Some(day) = parse_date(&offer.date)
             {
                 rows.push(format!("• {:02}.{:02}.{:04} — {}", day.day(), day.month(), day.year(), offer.time));
             }

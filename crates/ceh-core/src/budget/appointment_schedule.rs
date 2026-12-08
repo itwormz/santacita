@@ -1,5 +1,5 @@
 //! Civil-time scheduling for the appointment submission policy.
-use crate::time::{civil, SignedDuration, TimeZone, Timestamp};
+use crate::time::{civil, LocalInstant, SignedDuration, TimeZone, Timestamp};
 
 /// Half-width of each attempt window, in whole seconds.
 const WINDOW_RADIUS_SECS: i64 = 30 * 60;
@@ -19,13 +19,17 @@ pub fn attempt_windows(
     let radius = SignedDuration::seconds(WINDOW_RADIUS_SECS)?;
     let local = TimeZone::madrid().to_local_datetime(now);
     let date = local.date();
-    let morning = date.and_hms_opt(9, 0, 0)?;
-    let evening = date.and_hms_opt(18, 0, 0)?;
-    let midnight = date.succ_opt()?.and_hms_opt(0, 0, 0)?;
+    let morning = civil::DateTime::from_parts(date, civil::Time::from_hms_opt(9, 0, 0)?);
+    let evening = civil::DateTime::from_parts(date, civil::Time::from_hms_opt(18, 0, 0)?);
+    let midnight = civil::DateTime::from_parts(date.add_days(1)?, civil::Time::MIN);
     let start = local.max(morning);
     let end = if local < evening { evening } else { midnight };
     let span = (end - start).num_microseconds()?;
-    let to_utc = |local: civil::DateTime| TimeZone::madrid().to_local(local);
+    // Only an unambiguous local time converts, as the `single()` call did.
+    let to_utc = |local: civil::DateTime| match TimeZone::madrid().instant_at(local) {
+        LocalInstant::Unique(at) => Some(at),
+        LocalInstant::Fold(_) | LocalInstant::Gap(_) => None,
+    };
     (1..=remaining.min(MAX_WINDOWS))
         .map(|index| {
             let center = start

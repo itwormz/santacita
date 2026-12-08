@@ -1,8 +1,9 @@
+use ceh_core::time::wire;
 use ceh_core::appointment_schedule::{attempt_windows, earliest_submission};
-use ceh_core::time::{parse_rfc3339, SignedDuration, Timestamp};
+use ceh_core::time::{SignedDuration, Timestamp};
 
 fn utc(text: &str) -> Timestamp {
-    parse_rfc3339(text).expect("RFC 3339")
+    wire::parse_rfc3339(text).expect("RFC 3339")
 }
 
 fn minutes(value: i64) -> SignedDuration {

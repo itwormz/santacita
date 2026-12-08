@@ -1,5 +1,5 @@
+use ceh_core::time::wire;
 use ceh_store::migrate::*;
-use ceh_core::time::parse_rfc3339;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -119,7 +119,7 @@ fn migration_matches_current_python_schema_and_legacy_provenance() {
         if let Some(source) = case["source"].as_str() {
             std::fs::write(options.legacy_json.as_ref().unwrap(), source).unwrap();
         }
-        let at = parse_rfc3339("2026-10-29T12:00:00+00:00").unwrap().as_millis();
+        let at = wire::parse_rfc3339("2026-10-29T12:00:00+00:00").unwrap().as_millis();
         let result = migrate_paths(&options, at);
         if case["expected"]["error"] == true {
             assert!(result.is_err(), "{}", case["id"]);

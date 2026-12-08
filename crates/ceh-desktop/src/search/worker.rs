@@ -1834,7 +1834,7 @@ mod certificate_restart_tests {
 #[cfg(test)]
 mod budget_snapshot_tests {
     use super::*;
-    use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, time::parse_rfc3339};
+    use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, time::wire::parse_rfc3339};
 
     #[test]
     fn snapshot_carries_the_budget_summary_and_clears_it_when_the_search_ends() {
