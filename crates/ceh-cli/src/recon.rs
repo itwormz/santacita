@@ -1,8 +1,10 @@
 //! Pure pacing, retry and stop logic for the offline `recon_probe` tool.
-//! No browser, no network: every function is driven by explicit timestamps.
+//! No browser session, no network: every function is driven by explicit timestamps and by
+//! page structures already recorded on disk (`ceh_browser::learning::LearningPage` data).
 
 use std::collections::VecDeque;
 
+use ceh_browser::learning::LearningControl;
 use ceh_core::model::PageKind;
 use serde::{Deserialize, Serialize};
 
@@ -293,6 +295,129 @@ impl Progress {
     }
 }
 
+/// The office outcome fixed by the observed page kind and the driver's hold reason:
+/// `Some("yes")` once the applicant form is reached (slots offered or not), `Some("no")`
+/// when the selected office does not offer the service, `Some("office_not_found")` when
+/// the office is absent from the page. `None` while neither fact is settled.
+pub fn office_outcome(kind: PageKind, hold_reason: Option<&str>) -> Option<&'static str> {
+    match kind {
+        PageKind::Applicant | PageKind::ApplicantNoSlots => Some("yes"),
+        _ => match hold_reason {
+            Some("service_not_offered") => Some("no"),
+            Some("office_not_found") => Some("office_not_found"),
+            _ => None,
+        },
+    }
+}
+
+/// The file name of the `index`-th recorded page inside a folder (`0000.json`, `0001.json`, …).
+pub fn page_file_name(index: u32) -> String {
+    format!("{index:04}.json")
+}
+
+/// The UTC `YYYY-MM-DD` folder name for the default output directory, from a wall-clock stamp.
+pub fn date_folder(unix_ms: u64) -> String {
+    let (year, month, day) = civil_from_days((unix_ms / 86_400_000) as i64);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Howard Hinnant's `civil_from_days`: days since 1970-01-01 to a proleptic Gregorian date.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
+}
+
+/// `--offices`: `all` (case- and space-tolerant) means every office on the page (`None`);
+/// otherwise the `;`-separated exact labels, trimmed, empty entries dropped. An entry list
+/// that ends up empty also means `all`.
+pub fn parse_offices(raw: &str) -> Option<Vec<String>> {
+    if raw.trim().eq_ignore_ascii_case("all") {
+        return None;
+    }
+    let list: Vec<String> = raw
+        .split(';')
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned)
+        .collect();
+    (!list.is_empty()).then_some(list)
+}
+
+/// The two service labels the site shows for `recoger` (with and without the accent).
+const RECOGER_LABELS: [&str; 2] = [
+    "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+    "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+];
+
+/// The exact service option text as the site shows it for the `recoger` procedure: the first
+/// `options` entry whose normalised label (case, Spanish diacritics, spacing around `-`,
+/// repeated and edge spaces — the same rules the page script applies) equals one of the known
+/// labels. `None` when the service select is not visible on the recorded page.
+pub fn service_signature(options: &[String]) -> Option<String> {
+    options.iter().find(|option| {
+        RECOGER_LABELS
+            .iter()
+            .any(|label| normalise_label(label) == normalise_label(option))
+    })
+    .cloned()
+}
+
+/// Mirrors `ceh_browser::interaction::selection::normalise_label` (private there): strip the
+/// Spanish diacritics, lowercase, trim the parts around `-` and collapse whitespace.
+fn normalise_label(label: &str) -> String {
+    let stripped: String = label
+        .chars()
+        .map(|c| match c {
+            'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'È' | 'É' | 'Ê' | 'Ë' | 'è' | 'é' | 'ê' | 'ë' => 'e',
+            'Ì' | 'Í' | 'Î' | 'Ï' | 'ì' | 'í' | 'î' | 'ï' => 'i',
+            'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'Ù' | 'Ú' | 'Û' | 'Ü' | 'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'Ñ' | 'ñ' => 'n',
+            'Ç' | 'ç' => 'c',
+            other => other,
+        })
+        .collect();
+    stripped
+        .to_lowercase()
+        .split('-')
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("-")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The office `<select>` that shares the service form (the `prefilter` of the recognition
+/// snapshot), read back from the controls recorded by `learning::read_page`: the first
+/// non-disabled `sede`/`idSede` select whose form (by action) also holds a `tramiteGrupo[`
+/// service select. Returns the office labels and the service labels in page order, `None`
+/// when the page has no such select (the separate-office layout).
+pub fn recorded_prefilter_options(controls: &[LearningControl]) -> Option<(Vec<String>, Vec<String>)> {
+    let service = controls
+        .iter()
+        .find(|control| control.tag == "select" && control.id.starts_with("tramiteGrupo["))?;
+    let office = controls.iter().find(|control| {
+        control.tag == "select"
+            && !control.disabled
+            && control.form == service.form
+            && (control.id == "sede" || control.id == "idSede" || control.name == "sede" || control.name == "idSede")
+    })?;
+    let labels = |control: &LearningControl| {
+        control.options.iter().map(|option| option.label.clone()).collect::<Vec<_>>()
+    };
+    Some((labels(office), labels(service)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +565,118 @@ mod tests {
                 "Barcelona - Sant Adrià de Besòs".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn office_outcome_reads_the_fixed_page_facts() {
+        assert_eq!(office_outcome(PageKind::Applicant, None), Some("yes"));
+        assert_eq!(office_outcome(PageKind::ApplicantNoSlots, None), Some("yes"));
+        // A hold reason names the fact even while the flow still shows an earlier page kind.
+        assert_eq!(
+            office_outcome(PageKind::Procedure, Some("service_not_offered")),
+            Some("no")
+        );
+        assert_eq!(
+            office_outcome(PageKind::Procedure, Some("office_not_found")),
+            Some("office_not_found")
+        );
+        // Nothing settled yet: neither the form nor one of the two fixed facts.
+        assert_eq!(office_outcome(PageKind::Procedure, None), None);
+        assert_eq!(office_outcome(PageKind::Loading, Some("office_count_zero")), None);
+    }
+
+    #[test]
+    fn page_file_name_zero_pads() {
+        assert_eq!(page_file_name(0), "0000.json");
+        assert_eq!(page_file_name(42), "0042.json");
+    }
+
+    #[test]
+    fn date_folder_is_the_utc_day() {
+        assert_eq!(date_folder(0), "1970-01-01");
+        assert_eq!(date_folder(86_399_999), "1970-01-01");
+        assert_eq!(date_folder(86_400_000), "1970-01-02");
+        assert_eq!(date_folder(1_700_000_000_000), "2023-11-14");
+        // First day after the leap day of a leap year.
+        assert_eq!(date_folder(1_709_251_200_000), "2024-03-01");
+    }
+
+    #[test]
+    fn parse_offices_all_and_semicolon_list() {
+        assert_eq!(parse_offices("all"), None);
+        assert_eq!(parse_offices(" All "), None);
+        assert_eq!(parse_offices(""), None);
+        assert_eq!(parse_offices(" ; "), None);
+        assert_eq!(
+            parse_offices("Madrid - Alcobendas; Getafe ;"),
+            Some(vec![
+                "Madrid - Alcobendas".to_string(),
+                "Getafe".to_string(),
+            ])
+        );
+    }
+
+    #[test]
+    fn service_signature_matches_both_site_spellings_after_normalising() {
+        let options = [
+            "Seleccionar".to_string(),
+            "POLICÍA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO  (TIE)".to_string(),
+        ];
+        // The accented site spelling with extra spaces around `-` and inside the label.
+        assert_eq!(
+            service_signature(&options).as_deref(),
+            Some("POLICÍA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO  (TIE)")
+        );
+        let plain = ["policia-recogida de tarjeta de identidad de extranjero (tie)".to_string()];
+        assert_eq!(service_signature(&plain), plain.first().cloned());
+        assert_eq!(service_signature(&["Otra".to_string()]), None);
+        assert_eq!(service_signature(&[]), None);
+    }
+
+    fn control(tag: &str, id: &str, name: &str, form: &str, disabled: bool, labels: &[&str]) -> LearningControl {
+        LearningControl {
+            tag: tag.into(),
+            kind: tag.into(),
+            id: id.into(),
+            name: name.into(),
+            label: String::new(),
+            form: form.into(),
+            disabled,
+            options: labels
+                .iter()
+                .map(|label| ceh_browser::learning::LearningOption {
+                    value: (*label).into(),
+                    label: (*label).into(),
+                    selected: false,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn recorded_prefilter_options_finds_the_same_form_office_select() {
+        let controls = [
+            control("select", "idProvincia", "", "/icpplus/acEntrada", false, &["Madrid"]),
+            control("select", "selectSede", "sede", "/icpplus/acInfo", false, &["", "Selecciona una sede", "Madrid - Alcobendas"]),
+            control("select", "tramiteGrupo[0]", "", "/icpplus/acInfo", false, &["POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"]),
+        ];
+        let (offices, services) = recorded_prefilter_options(&controls).expect("same form");
+        assert_eq!(offices, ["", "Selecciona una sede", "Madrid - Alcobendas"]);
+        assert_eq!(services, ["POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"]);
+        assert_eq!(office_targets(&offices), ["Madrid - Alcobendas"]);
+    }
+
+    #[test]
+    fn recorded_prefilter_options_is_none_for_the_separate_office_page() {
+        // The `#idSede` select sits in another form than the service select.
+        let controls = [
+            control("select", "tramiteGrupo[0]", "", "/icpplus/acInfo", false, &["Otra"]),
+            control("select", "idSede", "", "/icpplus/acOpcDirect", false, &["Getafe"]),
+            // A disabled sede select in the service form does not count either.
+            control("select", "sede", "", "/icpplus/acInfo", true, &["Alcobendas"]),
+        ];
+        assert_eq!(recorded_prefilter_options(&controls), None);
+        assert_eq!(recorded_prefilter_options(&[]), None);
     }
 
     #[test]
