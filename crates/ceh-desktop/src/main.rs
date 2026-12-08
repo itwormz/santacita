@@ -798,8 +798,7 @@ async fn diagnostic_report_copy(window: WebviewWindow, runtime: State<'_, Deskto
     let revision = snapshot.start_revision;
     tauri::async_runtime::spawn_blocking(move || {
         let home = ceh_desktop::home_dir();
-        let now = ceh_desktop::current_time()?;
-        let text = ceh_desktop::startup_report::live_text(&root, &home, search, revision, now)?;
+        let text = ceh_desktop::startup_report::live_text(&root, &home, search, revision)?;
         arboard::Clipboard::new()
             .and_then(|mut c| c.set_text(text))
             .map_err(|_| "clipboard_unavailable")

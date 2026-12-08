@@ -111,9 +111,9 @@ pub fn save_session_stop(root: &Path, home: &str, report: Value, now: ceh_core::
 /// names, codes and counts), the app's own recent events, and the newest search's settings and steps. A report saved
 /// earlier by some other run or version of the app is never what is copied.
 /// `revision` is the `start_revision` of the snapshot `search` was read from: only that search's steps are included.
-pub fn live_text(root: &Path, home: &str, search: Value, revision: u64, now: ceh_core::time::Timestamp) -> Result<String, &'static str> {
+pub fn live_text(root: &Path, home: &str, search: Value, revision: u64) -> Result<String, &'static str> {
     let version = env!("CARGO_PKG_VERSION");
-    let stamp = crate::session_timeline::madrid_text(Some(now.as_millis()));
+    let stamp = crate::session_timeline::madrid_text(None);
     let state = search["state"].clone();
     let mut report = crate::session_report::shared_report(version, &stamp, json!({"reason": state, "summary": "copied by the person"}), revision)
         .unwrap_or_else(|| json!({"version": version, "time": stamp, "system": std::env::consts::OS, "architecture": std::env::consts::ARCH}));
