@@ -60,6 +60,7 @@ identifier!(OperationId, opaque_id_valid);
 pub enum Procedure {
     Huellas,
     Regreso,
+    Recoger,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -177,8 +177,11 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     {
         reject("request.office is not present in Barcelona catalog");
     }
-    if !matches!(value.procedure.as_str(), "huellas" | "regreso") {
-        reject("request.procedure must be TIE fingerprints or autorización de regreso");
+    if !matches!(value.procedure.as_str(), "huellas" | "regreso" | "recoger") {
+        reject("request.procedure must be TIE fingerprints, autorización de regreso or Recoger TIE");
+    }
+    if value.procedure == "recoger" && value.office.is_empty() {
+        reject("request.office is required for recoger");
     }
     if value.subprocedure.as_ref().is_some_and(|s| !s.is_empty()) {
         reject("request.subprocedure must be null in the supported flows");
@@ -186,6 +189,10 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     if value.procedure == "regreso" {
         if !matches!(value.document_type.as_str(), "NIE" | "DNI" | "PASSPORT") {
             reject("applicant.document_type must be NIE, DNI or PASSPORT for regreso");
+        }
+    } else if value.procedure == "recoger" {
+        if value.document_type != "NIE" {
+            reject("applicant.document_type must be NIE for recoger");
         }
     } else if value.document_type != "NIE" {
         reject("applicant.document_type must be NIE");
@@ -217,7 +224,9 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
             reject("applicant.full_name must be 1-50 characters without digits");
         }
     }
-    if value.procedure != "regreso" && !catalog.nationalities.contains(&value.nationality) {
+    if !matches!(value.procedure.as_str(), "regreso" | "recoger")
+        && !catalog.nationalities.contains(&value.nationality)
+    {
         reject("applicant.nationality is not present in catalog");
     }
     if !catalog.timezones.contains(&value.timezone) {

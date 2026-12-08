@@ -1099,7 +1099,7 @@
           "browser_session": "fresh"
         },
         "errors": [
-          "request.procedure must be TIE fingerprints or autorización de regreso"
+          "request.procedure must be TIE fingerprints, autorización de regreso or Recoger TIE"
         ]
       }
     },

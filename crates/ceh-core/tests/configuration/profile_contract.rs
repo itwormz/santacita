@@ -36,3 +36,62 @@ fn every_supported_browser_is_accepted_and_an_unknown_one_is_not() {
     let report = serde_json::to_value(validate_profile(draft, &catalog)).unwrap();
     assert!(report["errors"].to_string().contains("browser must be"), "{report}");
 }
+
+fn recoger_draft(corpus: &Value) -> ProfileDraft {
+    let valid = corpus["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "huellas_valid")
+        .expect("huellas_valid fixture");
+    let mut draft: ProfileDraft = serde_json::from_value(valid["draft"].clone()).unwrap();
+    draft.procedure = "recoger".into();
+    draft.office = "Fixture office".into();
+    draft
+}
+
+#[test]
+fn a_recoger_profile_needs_an_office() {
+    let corpus: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json")).unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(corpus["catalog"].clone()).unwrap();
+    let mut draft = recoger_draft(&corpus);
+    draft.office = String::new();
+    let report = serde_json::to_value(validate_profile(draft, &catalog)).unwrap();
+    assert!(
+        report["errors"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::String("request.office is required for recoger".into())),
+        "{report}"
+    );
+    let report = serde_json::to_value(validate_profile(recoger_draft(&corpus), &catalog)).unwrap();
+    assert!(report["errors"].as_array().unwrap().is_empty(), "{report}");
+}
+
+#[test]
+fn a_recoger_profile_needs_no_nationality() {
+    let corpus: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json")).unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(corpus["catalog"].clone()).unwrap();
+    let mut draft = recoger_draft(&corpus);
+    draft.nationality = String::new();
+    let report = serde_json::to_value(validate_profile(draft, &catalog)).unwrap();
+    assert!(report["errors"].as_array().unwrap().is_empty(), "{report}");
+}
+
+#[test]
+fn recoger_needs_a_nie() {
+    let corpus: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json")).unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(corpus["catalog"].clone()).unwrap();
+    for document_type in ["DNI", "PASSPORT"] {
+        let mut draft = recoger_draft(&corpus);
+        draft.document_type = document_type.into();
+        let report = serde_json::to_value(validate_profile(draft, &catalog)).unwrap();
+        assert!(
+            report["errors"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::String("applicant.document_type must be NIE for recoger".into())),
+            "{document_type}: {report}"
+        );
+    }
+}
