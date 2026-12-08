@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixes
+
+- Replaced the unmaintained date libraries chrono and chrono-tz with jiff (security advisories RUSTSEC-2026-0543 and RUSTSEC-2026-0555). Saved history, statistics, profiles and calendar exports keep exactly the same format.
+
+### Refactoring
+
+- Time handling has one home: `ceh_core::time` holds moments, dates, zones and their arithmetic, and the new `ceh_core::wire` is the only place that writes and reads them as text. Before, every crate chose the stored timestamp form on its own: the same rule existed in six places, the parse with legacy fallbacks in three. The formats themselves are unchanged and stay pinned by the compatibility tests.
+- Dates and times are built from parts (`date()`, `time()`, `add_days`) instead of a copy of every chrono accessor, and a zone answers one question for a local time: one moment, two moments (clock moved back) or none (clock moved forward). The calendar export no longer searches minute by minute for the offset before a clock change.
+- Simplified the booking page checks, browser profile locks, the session recorder and the Telegram status details without changing what they do.
+
 ## 0.4.15
 
 ### New
