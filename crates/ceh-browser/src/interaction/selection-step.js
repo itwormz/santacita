@@ -6,11 +6,17 @@ step => {
       return style.visibility !== 'hidden' && style.visibility !== 'collapse' && box.width > 0 && box.height > 0;
     };
     const selectors = step.office ? '#idSede, select[name="idSede"]' : step.province ? '#form' : 'select[id^="tramiteGrupo["]';
+    // Service labels differ between provinces by case, accent and the spacing around '-'; the
+    // similar 4088 TIE-collection service keeps a different wording, so only these rules are ignored.
+    const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*-\s*/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
+    const matchesLabel = label => step.province || step.office
+      ? step.labels.includes(label)
+      : step.labels.some(expected => norm(expected) === norm(label));
     const choices = [];
     for (const select of document.querySelectorAll(selectors)) {
       if (select.tagName !== 'SELECT' || select.disabled || !shown(select)) continue;
       for (const option of select.options) {
-        if ((step.office ? (!['','0','-1'].includes(option.value.trim()) && !/selecci[oó]n|seleccione|seleccionar|elija|cualquier oficina/i.test(option.text)) : step.labels.includes(option.label)) && !option.disabled && !(option.parentElement.tagName === 'OPTGROUP' && option.parentElement.disabled)) choices.push({select,option});
+        if ((step.office ? (!['','0','-1'].includes(option.value.trim()) && !/selecci[oó]n|seleccione|seleccionar|elija|cualquier oficina/i.test(option.text)) : matchesLabel(option.label)) && !option.disabled && !(option.parentElement.tagName === 'OPTGROUP' && option.parentElement.disabled)) choices.push({select,option});
       }
     }
     let candidates = choices;

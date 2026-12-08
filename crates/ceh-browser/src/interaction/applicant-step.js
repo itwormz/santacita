@@ -29,7 +29,7 @@ step => {
     if (step.operation==='verify_copy') return nonempty(number) && nonempty(name) ? 'unchanged' : 'refused';
     if (step.field==='nationality') {
       const select=field('txtPaisNac');if (!select || select.tagName!=='SELECT' || select.disabled) return 'refused';
-      const options=Array.from(select.options).filter(option=>option.label===step.nationality && !option.disabled && !(option.parentElement.tagName==='OPTGROUP' && option.parentElement.disabled));
+      const options=Array.from(select.options).filter(option=>option.label===step.nationalityValue && !option.disabled && !(option.parentElement.tagName==='OPTGROUP' && option.parentElement.disabled));
       if (options.length!==1) return 'refused';
       // Python `_select_without_focus`: one input and one change event, no focus, no keyboard or pointer events.
       if (step.operation==='select') {
@@ -58,7 +58,7 @@ step => {
       if (!nonempty(number) || !nonempty(name)) return 'refused';
       if (!step.copy && (number.value.trim().toUpperCase()!==step.number.trim().toUpperCase() || name.value.trim().toUpperCase()!==step.name.trim().toUpperCase())) return 'refused';
       if (!step.copy) {const radio=radioId ? field(radioId) : null;if ((step.regreso && !radio) || (radio && !radio.checked)) return 'refused';}
-      if (!step.regreso) {const select=field('txtPaisNac');if (!select || select.selectedOptions.length!==1 || select.selectedOptions[0].label!==step.nationality) return 'refused';}
+      if (step.nationality) {const select=field('txtPaisNac');if (!select || select.selectedOptions.length!==1 || select.selectedOptions[0].label!==step.nationalityValue) return 'refused';}
       const button=field('btnEnviar');if (!button || button.disabled) return 'refused';
       return button;
     }

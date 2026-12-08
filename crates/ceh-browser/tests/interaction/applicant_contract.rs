@@ -35,6 +35,31 @@ fn applicant_data_respects_service_document_and_copy_contract() {
     ));
 }
 #[test]
+fn the_applicant_for_recoger_has_no_nationality() {
+    let mut p = profile();
+    p.procedure = "recoger".into();
+    p.nationality.clear();
+    assert!(ApplicantInput::from_profile(&p).is_ok());
+    p.document_type = "DNI".into();
+    assert!(matches!(
+        ApplicantInput::from_profile(&p),
+        Err(BrowserError::Unsupported)
+    ));
+    p = profile();
+    p.procedure = "recoger".into();
+    p.fill_mode = "copy".into();
+    p.access_mode = "certificate".into();
+    p.document_number.clear();
+    p.full_name.clear();
+    p.nationality.clear();
+    assert!(ApplicantInput::from_profile(&p).is_ok());
+    p.access_mode = "none".into();
+    assert!(matches!(
+        ApplicantInput::from_profile(&p),
+        Err(BrowserError::Unsupported)
+    ));
+}
+#[test]
 fn malformed_manual_data_is_rejected_before_protocol_use() {
     let mut p = profile();
     p.fill_mode = "manual".into();

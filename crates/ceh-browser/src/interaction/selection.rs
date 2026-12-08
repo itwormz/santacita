@@ -13,6 +13,10 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 const HUELLAS: &str =
     "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013";
+const RECOGER: [&str; 2] = [
+    "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+    "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+];
 const SCRIPT: &str = include_str!("selection-step.js");
 /// Data only, never executable selectors/scripts. No Debug: later profile steps are private.
 pub struct Selection {
@@ -38,6 +42,7 @@ impl Selection {
                 "AUTORIZACIÓN DE REGRESO".to_owned(),
                 "POLICIA-AUTORIZACIÓN DE REGRESO".to_owned(),
             ],
+            "recoger" => RECOGER.iter().map(|label| (*label).to_owned()).collect(),
             _ => return Err(BrowserError::Unsupported),
         };
         Ok(Self {
@@ -63,6 +68,11 @@ impl Selection {
 
     pub fn action(&self) -> ActionKind {
         self.action
+    }
+    /// The exact service or province signatures this step accepts; the page script compares the
+    /// service ones after normalising case, diacritics and `-`/space spacing.
+    pub fn labels(&self) -> &[String] {
+        &self.labels
     }
     fn payload(&self, operation: &str) -> serde_json::Value {
         json!({"operation":operation,"province":self.action==ActionKind::Province,"office":self.action==ActionKind::Office,"labels":self.labels,"officeOptions":self.office_options})
