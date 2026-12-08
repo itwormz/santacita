@@ -60,11 +60,11 @@
   // A label is read without case, accents, extra spaces or a closing colon; the date and time must still match.
   const read = label => {
     const fields = [...form.querySelectorAll(".fld")].filter(field =>
-      label.test((field.querySelector(".label")?.innerText || "").trim()));
+      label.test((field.querySelector(".label")?.innerText || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()));
     return fields.length === 1 ? one(".mf-psdinput",fields[0])?.innerText.replace(/\s+/g, "") : null;
   };
   const hour = value => value?.replace(/^(\d):/, "0$1:");
-  if (read(/^d[ií]a\s+de\s+la\s+cita:?$/i) !== dateText || hour(read(/^hora\s+cita:?$/i)) !== time) return "review_slot_mismatch";
+  if (read(/^dia\s+de\s+la\s+cita\s*:?$/i) !== dateText || hour(read(/^hora\s+cita\s*:?$/i)) !== time) return "review_slot_mismatch";
   // Every box of the review: the confirmation (required), the e-mail copy and the data-protection consent.
   const boxes = ["chkTotal", "enviarCorreo", "aceptaRgpd"]
     .map(id => one("input#" + id + "[type=checkbox]", form)).filter(Boolean);
