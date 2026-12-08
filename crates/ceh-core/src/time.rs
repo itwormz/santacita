@@ -27,9 +27,12 @@ impl Timestamp {
     pub fn as_millis(self) -> i64 {
         self.0.as_millisecond()
     }
-    /// Whole microseconds since the Unix epoch (truncating).
+    /// Whole microseconds since the Unix epoch (floor), like
+    /// `chrono::DateTime::timestamp_micros`.
     pub fn as_micros(self) -> i64 {
-        self.0.as_microsecond()
+        // jiff truncates `as_microsecond` toward zero; derive the floor from
+        // the floored seconds and the nonnegative sub-second nanoseconds.
+        self.as_seconds() * 1_000_000 + i64::from(self.subsec_nanos()) / 1_000
     }
     /// Whole seconds since the Unix epoch (floor), like `chrono::DateTime::timestamp`.
     pub fn as_seconds(self) -> i64 {
@@ -42,12 +45,9 @@ impl Timestamp {
     }
     /// Sub-second part in microseconds, `0..1_000_000`.
     pub fn subsec_micros(self) -> u32 {
-        let micros = self.0.subsec_microsecond();
-        if micros < 0 {
-            (1_000_000 + micros) as u32
-        } else {
-            micros as u32
-        }
+        // jiff's `subsec_microsecond` truncates a negative fraction toward
+        // zero; derive from the normalized nonnegative nanoseconds instead.
+        self.subsec_nanos() / 1_000
     }
     /// Sub-second part in nanoseconds, `0..1_000_000_000`.
     pub fn subsec_nanos(self) -> u32 {
@@ -70,12 +70,11 @@ impl Timestamp {
     pub fn to_utc_datetime(self) -> civil::DateTime {
         civil::DateTime(tz::Offset::UTC.to_datetime(self.0))
     }
-    /// `DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc)`: a UTC instant
-    /// for a calendar date and time already in UTC.
-    pub fn from_utc(local: civil::DateTime) -> Self {
-        // A `civil::DateTime` is always within the `Timestamp` range, so the
-        // UTC conversion cannot fail.
-        Self(tz::Offset::UTC.to_timestamp(local.0).expect("civil date time in timestamp range"))
+    /// `DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc)`: `None` when
+    /// the calendar date and time falls outside jiff's UTC timestamp range,
+    /// which is narrower than the `civil::DateTime` range near year 9999.
+    pub fn from_utc(local: civil::DateTime) -> Option<Self> {
+        tz::Offset::UTC.to_timestamp(local.0).ok().map(Self)
     }
 }
 
@@ -531,8 +530,8 @@ fn format_rfc3339(ts: JTimestamp, digits: usize, suffix: &str) -> String {
 
 fn format_rfc3339_civil(local: &jiff::civil::DateTime, digits: usize, suffix: &str) -> String {
     let mut text = format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-        local.year(),
+        "{}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        format_year(local.year()),
         local.month(),
         local.day(),
         local.hour(),
@@ -548,32 +547,63 @@ fn format_rfc3339_civil(local: &jiff::civil::DateTime, digits: usize, suffix: &s
     text
 }
 
-/// `chrono::FixedOffset`-style `±HH:MM` for a whole-minute offset.
-fn offset_string(seconds: i32) -> String {
-    let (sign, minutes) = if seconds < 0 {
-        ('-', -seconds / 60)
+/// chrono's `%Y`: four zero-padded digits for ordinary years and a signed
+/// extended year (`-0001`) outside `0..=9999`, where `{:04}` would emit `-001`.
+fn format_year(year: i16) -> String {
+    if (0..10_000).contains(&year) {
+        format!("{year:04}")
     } else {
-        ('+', seconds / 60)
-    };
+        format!("{year:+05}")
+    }
+}
+
+/// `chrono::FixedOffset`-style `±HH:MM`: the absolute offset rounded to the
+/// nearest minute (chrono's whole-minute representation), then signed.
+pub fn offset_string(seconds: i32) -> String {
+    let (sign, magnitude) = if seconds < 0 { ('-', -seconds) } else { ('+', seconds) };
+    let minutes = (magnitude + 30) / 60;
     format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
-/// `DateTime::parse_from_rfc3339(...).with_timezone(&Utc)`.
+/// chrono rejects a `:60` seconds field while jiff clamps it to `:59`, so the
+/// statistics parsers check the seconds component before normalizing.
+fn has_leap_second(value: &str) -> bool {
+    // The time component follows the date separator: `T`/`t` for RFC 3339 and
+    // either `T` or a space for the stored naive formats.
+    let Some((_, time)) = value.split_once(['T', 't', ' ']) else {
+        return false;
+    };
+    // `HH:MM:SS` is the first three colon-separated fields of the time part,
+    // ending at the fraction, offset or designator.
+    matches!(time.split([':', '.', '+', '-', 'Z', 'z']).nth(2), Some("60"))
+}
+
+/// `DateTime::parse_from_rfc3339(...).with_timezone(&Utc)`: strict RFC 3339,
+/// rejecting leap seconds and jiff's bracketed zone annotations.
 pub fn parse_rfc3339(value: &str) -> Option<Timestamp> {
+    if value.contains('[') || has_leap_second(value) {
+        return None;
+    }
     JTimestamp::from_str(value).ok().map(Timestamp)
 }
 
 /// `FixedOffset::from_offset(offset).from_local_datetime(&local).single().unwrap().with_timezone(&Utc)`:
-/// interprets a civil datetime as being at the given UTC offset in seconds.
-pub fn timestamp_from_offset(local: civil::DateTime, offset_secs: i32) -> Timestamp {
-    let offset = tz::Offset::from_seconds(offset_secs).expect("offset in range");
-    Timestamp(offset.to_timestamp(local.0).expect("civil date time in timestamp range"))
+/// interprets a civil datetime as being at the given UTC offset in seconds,
+/// `None` when the result falls outside the representable timestamp range.
+pub fn timestamp_from_offset(local: civil::DateTime, offset_secs: i32) -> Option<Timestamp> {
+    let offset = tz::Offset::from_seconds(offset_secs).ok()?;
+    offset.to_timestamp(local.0).ok().map(Timestamp)
 }
 
 /// `DateTime::<Utc>::from_str`: strict RFC 3339, like `"…Z".parse()`.
 impl FromStr for Timestamp {
     type Err = jiff::Error;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
+        // chrono rejected leap seconds and does not accept jiff's bracketed
+        // zone annotations in an RFC 3339 instant.
+        if value.contains('[') || has_leap_second(value) {
+            return Err(jiff::Error::from_args(format_args!("invalid RFC 3339 timestamp")));
+        }
         JTimestamp::from_str(value).map(Self)
     }
 }
@@ -583,14 +613,17 @@ impl FromStr for Timestamp {
 /// `%Y-%m-%d %H:%M`. jiff's `strptime` has no `%.f`, so the optional
 /// `.ddd` fraction (0-9 digits, right-padded to nanoseconds) is split off.
 pub fn parse_naive_datetime(value: &str, format: &str) -> Option<civil::DateTime> {
+    if has_leap_second(value) {
+        return None;
+    }
     let (head, fraction) = match format {
         "%Y-%m-%dT%H:%M:%S%.f" | "%Y-%m-%d %H:%M:%S%.f" => match value.split_once('.') {
             Some((head, digits)) => {
-                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || digits.len() > 9
-                {
+                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
                     return None;
                 }
-                (head, Some(digits))
+                // chrono read at most nine fractional digits and ignored the rest.
+                (head, Some(&digits[..digits.len().min(9)]))
             }
             None => (value, None),
         },
@@ -618,24 +651,27 @@ pub fn parse_naive_datetime(value: &str, format: &str) -> Option<civil::DateTime
     Some(civil::DateTime(parsed))
 }
 
-/// `NaiveDate::parse_from_str(value, "%Y-%m-%d")`: strict, no trailing input.
+/// `NaiveDate::parse_from_str(value, "%Y-%m-%d")`: chrono ignores padding, so
+/// month and day may have one or two digits, but no trailing input is allowed.
 pub fn parse_naive_date(value: &str, format: &str) -> Option<civil::Date> {
     if format != "%Y-%m-%d" {
         return None;
     }
-    // jiff's `FromStr` accepts unpadded month/day; chrono's `%Y-%m-%d` does not.
-    let bytes = value.as_bytes();
-    if bytes.len() != 10
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || !bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
-    {
+    // Separators are not at fixed byte offsets once month or day is unpadded,
+    // so split on the two `-` characters and require digits elsewhere.
+    let mut parts = value.split('-');
+    let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
         return None;
-    }
-    value.parse().ok()
+    };
+    let number = |text: &str, max_digits: usize| -> Option<i32> {
+        if text.is_empty() || text.len() > max_digits || !text.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        text.parse().ok()
+    };
+    civil::Date::from_ymd_opt(number(year, 4)?, number(month, 2)? as i8, number(day, 2)? as i8)
 }
 
 /// `NaiveTime::parse_from_str(value, "%H:%M")`: strict, no trailing input.
@@ -804,10 +840,10 @@ mod tests {
         assert_eq!(naive.minute(), 0);
         assert_eq!(naive.second(), 0);
         assert_eq!(naive.nanosecond(), 123_456_000);
-        assert_eq!(Timestamp::from_utc(naive), at);
+        assert_eq!(Timestamp::from_utc(naive), Some(at));
         assert_eq!(
             Timestamp::from_utc(civil::DateTime::from_ymd_hms_opt(1970, 1, 1, 0, 0, 0).unwrap()),
-            Timestamp::from_millis(0).unwrap()
+            Some(Timestamp::from_millis(0).unwrap())
         );
     }
 
@@ -896,7 +932,18 @@ mod tests {
     fn timestamp_from_offset_matches_chrono() {
         let local = civil::DateTime::from_ymd_hms_opt(2026, 3, 29, 2, 30, 0).unwrap();
         // +01:00 = 3600 seconds
-        let ts = timestamp_from_offset(local, 3600);
+        let ts = timestamp_from_offset(local, 3600).unwrap();
         assert_eq!(ts, parse_rfc3339("2026-03-29T01:30:00Z").unwrap());
+    }
+
+    #[test]
+    fn leap_second_check_reads_the_seconds_field_only() {
+        assert!(has_leap_second("2016-12-31T23:59:60Z"));
+        assert!(has_leap_second("2016-12-31 23:59:60"));
+        assert!(has_leap_second("2016-12-31T23:59:60.5+02:00"));
+        // `:60` in the minutes field is a different (also invalid) value.
+        assert!(!has_leap_second("2016-12-31T23:60:59Z"));
+        assert!(!has_leap_second("2016-12-31T23:59:59.60Z"));
+        assert!(!has_leap_second("2016-12-31"));
     }
 }

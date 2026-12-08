@@ -16,7 +16,9 @@ url = "=2.5.9"
 sha2 = "0.11"
 hex = "=0.4.3"
 regex = "1"
-jiff = { version = "1", features = ["serde"] }
+# `tzdb-bundle-always`: chrono-tz shipped compiled zone data, so hosts without
+# a system tzdata (minimal AppImage runners) still resolve Europe/Madrid.
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 
 yaml-rust2 = { version = "=0.13.2", default-features = false }
 num-bigint = "=0.5.1"

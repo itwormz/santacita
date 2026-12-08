@@ -687,9 +687,9 @@ pub async fn run(spec: ReplaySpec, db: &mut Connection) -> Result<Value, ReplayE
         .event(JournalEvent::Finish, None, None, false, last.unix_millis)
         .map_err(|_| ReplayError::InvalidSequence)?;
     state.planner.stop();
-    let now = Timestamp::from_millis(last.unix_millis).unwrap_or_else(|| {
-        Timestamp::from_millis(spec.wall_start_millis).expect("validated start")
-    });
+    // A final reading outside jiff's timestamp range is a corrupt trace, not
+    // a reason to silently fall back to the session start.
+    let now = Timestamp::from_millis(last.unix_millis).ok_or(ReplayError::InvalidSequence)?;
     let statistics = track(
         &mut state.errors,
         StatisticsReader::new(state.db).summary(state.scope.profile.as_str(), Period::All, now),

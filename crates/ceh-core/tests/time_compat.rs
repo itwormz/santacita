@@ -121,8 +121,13 @@ fn parse_naive_datetime_matches_chrono_strictness() {
 #[test]
 fn parse_naive_date_and_time_match_chrono_strictness() {
     assert!(time::parse_naive_date("2026-12-07", "%Y-%m-%d").is_some());
-    assert_eq!(time::parse_naive_date("2026-12-7", "%Y-%m-%d"), None);
+    // chrono's `%Y-%m-%d` ignores padding, so legacy YAML can omit zeros.
+    assert_eq!(
+        time::parse_naive_date("2026-12-7", "%Y-%m-%d"),
+        civil::Date::from_ymd_opt(2026, 12, 7)
+    );
     assert_eq!(time::parse_naive_date("2026-12-07x", "%Y-%m-%d"), None);
+    assert_eq!(time::parse_naive_date("2026-12-07 ", "%Y-%m-%d"), None);
     assert!(time::parse_naive_time("10:36", "%H:%M").is_some());
     assert_eq!(time::parse_naive_time("10:36:09", "%H:%M"), None);
 }
@@ -144,4 +149,102 @@ fn millis_roundtrip_and_negative_epoch() {
     assert_eq!(before_epoch.as_seconds(), -1);
     // chrono: -1 ms = -1 s + 999_000_000 ns (verified against chrono 0.4).
     assert_eq!(before_epoch.subsec_nanos(), 999_000_000);
+}
+
+#[test]
+fn pre_epoch_microseconds_match_chrono_floor() {
+    // chrono: 1969-12-31T23:59:59.999999999Z -> -1 µs (floor), 999_999 µs fraction.
+    let ts = at(-1, 999_999_999);
+    assert_eq!(ts.as_micros(), -1);
+    assert_eq!(ts.subsec_micros(), 999_999);
+    // Exact microsecond values keep their existing results.
+    let exact = Timestamp::from_micros(-1_000_000).unwrap();
+    assert_eq!(exact.as_micros(), -1_000_000);
+    assert_eq!(exact.subsec_micros(), 0);
+    assert_eq!(at(0, 123_456_789).as_micros(), 123_456);
+}
+
+#[test]
+fn from_utc_is_fallible_at_the_timestamp_limit() {
+    // jiff's UTC timestamp range ends before the civil range in year 9999.
+    let late = civil::DateTime::from_ymd_hms_opt(9999, 12, 31, 23, 59, 59).unwrap();
+    assert_eq!(Timestamp::from_utc(late), None);
+    let early = civil::DateTime::from_ymd_hms_opt(9999, 1, 1, 0, 0, 0).unwrap();
+    assert!(Timestamp::from_utc(early).is_some());
+}
+
+#[test]
+fn timestamp_from_offset_is_fallible_at_the_timestamp_limit() {
+    let late = civil::DateTime::from_ymd_hms_opt(9999, 12, 31, 3, 0, 0).unwrap();
+    // +02:00 pushes 03:00 past jiff's maximum timestamp (9999-12-30T22:00:00Z).
+    assert_eq!(time::timestamp_from_offset(late, 7_200), None);
+    let ok = civil::DateTime::from_ymd_hms_opt(2026, 3, 29, 2, 30, 0).unwrap();
+    assert_eq!(
+        time::timestamp_from_offset(ok, 3_600),
+        time::parse_rfc3339("2026-03-29T01:30:00Z")
+    );
+}
+
+#[test]
+fn rfc3339_uses_legacy_extended_year_for_negative_years() {
+    // chrono prints year -1 as `-0001`, not `-001`.
+    let naive = civil::DateTime::from_ymd_hms_opt(-1, 1, 1, 0, 0, 0).unwrap();
+    let ts = Timestamp::from_utc(naive).unwrap();
+    assert_eq!(time::rfc3339_auto(&ts), "-0001-01-01T00:00:00+00:00");
+    assert_eq!(ts.to_string(), "-0001-01-01T00:00:00Z");
+    assert_eq!(serde_json::to_string(&S(ts)).unwrap(), r#""-0001-01-01T00:00:00Z""#);
+    // Ordinary years keep the four-digit form.
+    assert_eq!(
+        time::rfc3339_auto(&Timestamp::from_millis(0).unwrap()),
+        "1970-01-01T00:00:00+00:00"
+    );
+}
+
+#[test]
+fn offset_string_rounds_to_nearest_minute_like_chrono() {
+    // Europe/Madrid's LMT offset -00:14:44 prints as -00:15, as chrono did.
+    assert_eq!(time::offset_string(-884), "-00:15");
+    assert_eq!(time::offset_string(884), "+00:15");
+    // Contemporary whole-minute offsets are unchanged.
+    assert_eq!(time::offset_string(7_200), "+02:00");
+    assert_eq!(time::offset_string(-3_600), "-01:00");
+    assert_eq!(time::offset_string(0), "+00:00");
+}
+
+#[test]
+fn statistics_parsers_reject_leap_seconds_and_annotations() {
+    // chrono rejected `:60`; jiff clamps it, so the boundary must not.
+    assert_eq!(time::parse_rfc3339("2016-12-31T23:59:60Z"), None);
+    assert_eq!(time::parse_rfc3339("2016-12-31T23:59:60+00:00"), None);
+    assert_eq!(
+        time::parse_naive_datetime("2016-12-31T23:59:60.5", "%Y-%m-%dT%H:%M:%S%.f"),
+        None
+    );
+    assert_eq!(
+        time::parse_naive_datetime("2016-12-31 23:59:60", "%Y-%m-%d %H:%M:%S%.f"),
+        None
+    );
+    assert!("2016-12-31T23:59:60Z".parse::<Timestamp>().is_err());
+    // Ordinary `:59` timestamps stay valid.
+    assert!(time::parse_rfc3339("2016-12-31T23:59:59Z").is_some());
+    // jiff's bracketed zone annotation is not part of strict RFC 3339.
+    assert_eq!(time::parse_rfc3339("2026-06-15T12:00:00Z[Europe/Madrid]"), None);
+    assert!("2026-06-15T12:00:00Z[Europe/Madrid]".parse::<Timestamp>().is_err());
+}
+
+#[test]
+fn naive_fraction_longer_than_nine_digits_is_truncated() {
+    // chrono read at most nine fractional digits and ignored the rest.
+    let dt =
+        time::parse_naive_datetime("2026-12-07T10:36:09.1234567890", "%Y-%m-%dT%H:%M:%S%.f")
+            .unwrap();
+    assert_eq!(dt.nanosecond(), 123_456_789);
+    assert_eq!(
+        time::parse_naive_datetime("2026-12-07T10:36:09.", "%Y-%m-%dT%H:%M:%S%.f"),
+        None
+    );
+    assert_eq!(
+        time::parse_naive_datetime("2026-12-07T10:36:09.1a2", "%Y-%m-%dT%H:%M:%S%.f"),
+        None
+    );
 }

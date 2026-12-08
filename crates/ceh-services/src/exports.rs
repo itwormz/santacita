@@ -132,7 +132,7 @@ fn normalized_time(value: &Value) -> Option<String> {
 fn instant(value: &Value) -> Option<Timestamp> {
     let normalized = normalized_time(value)?;
     parse_rfc3339(&normalized)
-        .or_else(|| parse_naive_datetime(&normalized, "%Y-%m-%dT%H:%M:%S%.f").map(Timestamp::from_utc))
+        .or_else(|| parse_naive_datetime(&normalized, "%Y-%m-%dT%H:%M:%S%.f").and_then(Timestamp::from_utc))
 }
 pub fn snapshot(statistics: &Value) -> Value {
     let mut result = serde_json::Map::new();
@@ -476,7 +476,8 @@ fn as_utc(local: civil::DateTime, zone: &TimeZone) -> Result<Timestamp, ExportEr
         };
         if let Some(before_ts) = zone.to_local_earliest(before) {
             let offset_secs = zone.offset_at(before_ts);
-            return Ok(timestamp_from_offset(local, offset_secs));
+            // The original midnight can still exceed jiff's timestamp range.
+            return timestamp_from_offset(local, offset_secs).ok_or(ExportError::InvalidAppointment);
         }
     }
     Err(ExportError::InvalidAppointment)

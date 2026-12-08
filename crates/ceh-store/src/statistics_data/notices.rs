@@ -19,7 +19,7 @@ fn digest(value: &str) -> String {
 /// Python `_stamp`: ISO 8601 (a trailing `Z` or a missing offset means UTC) as `isoformat()` in UTC.
 fn stamp(value: &str) -> Option<String> {
     let time = parse_rfc3339(value)
-        .or_else(|| parse_naive_datetime(value, "%Y-%m-%dT%H:%M:%S%.f").map(Timestamp::from_utc))?;
+        .or_else(|| parse_naive_datetime(value, "%Y-%m-%dT%H:%M:%S%.f").and_then(Timestamp::from_utc))?;
     Some(if time.subsec_micros() == 0 {
         rfc3339_secs(&time)
     } else {

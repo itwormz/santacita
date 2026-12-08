@@ -48,9 +48,9 @@ pub(crate) fn parse_time(value: &str) -> Result<Timestamp, StoreError> {
     } else if let Some(v) = parse_naive_datetime(value, "%Y-%m-%dT%H:%M:%S%.f")
         .or_else(|| parse_naive_datetime(value, "%Y-%m-%d %H:%M:%S%.f"))
     {
-        Timestamp::from_utc(v)
+        Timestamp::from_utc(v).ok_or(StoreError::InvalidTimestamp)?
     } else if let Some(v) = parse_naive_date(value, "%Y-%m-%d").and_then(|d| d.and_hms_opt(0, 0, 0)) {
-        Timestamp::from_utc(v)
+        Timestamp::from_utc(v).ok_or(StoreError::InvalidTimestamp)?
     } else {
         return Err(StoreError::InvalidTimestamp);
     };
