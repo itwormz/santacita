@@ -1,7 +1,8 @@
-use ceh_core::time::{Timestamp, parse_rfc3339, rfc3339_auto};
+use ceh_core::time::wire;
+use ceh_core::time::{Timestamp };
 use ceh_desktop::history::{HistoryRange, selection_bounds};
 fn now() -> Timestamp {
-    parse_rfc3339("2026-10-25T12:00:00Z").unwrap()
+    wire::parse_rfc3339("2026-10-25T12:00:00Z").unwrap()
 }
 #[test]
 fn range_is_inclusive_civil_days_and_handles_dst() {
@@ -11,7 +12,7 @@ fn range_is_inclusive_civil_days_and_handles_dst() {
     };
     let bounds = selection_bounds(&range, now()).unwrap();
     assert_eq!(
-        rfc3339_auto(&bounds.start.unwrap()),
+        wire::rfc3339_auto(&bounds.start.unwrap()),
         "2026-10-24T22:00:00+00:00"
     );
     assert_eq!(

@@ -1,6 +1,6 @@
 //! Pure projection. Original observations are never rewritten to imply durations.
 use crate::statistics_format::{StoreError, parse_time};
-use ceh_core::time::{rfc3339_micros, rfc3339_secs, Timestamp};
+use ceh_core::time::{wire, Timestamp};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,11 +55,7 @@ fn end(v: &Value) -> Result<Time, StoreError> {
     Ok(begin.max(parse_time(value)?))
 }
 fn stamp(v: Time) -> String {
-    if v.subsec_micros() == 0 {
-        rfc3339_secs(&v)
-    } else {
-        rfc3339_micros(&v)
-    }
+    wire::store_stamp(&v)
 }
 fn session(v: &Value) -> &str {
     if v.get("session_id").is_some() {

@@ -1,9 +1,10 @@
+use ceh_core::time::wire;
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError, TargetSource};
 use ceh_core::budget_commands::{BudgetCommand, apply_budget_command};
-use ceh_core::time::{SignedDuration, Timestamp, parse_rfc3339};
+use ceh_core::time::{SignedDuration, Timestamp};
 
 fn utc(text: &str) -> Timestamp {
-    parse_rfc3339(text).expect("RFC 3339")
+    wire::parse_rfc3339(text).expect("RFC 3339")
 }
 
 fn minutes(value: i64) -> SignedDuration {

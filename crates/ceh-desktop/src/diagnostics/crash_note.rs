@@ -77,7 +77,7 @@ pub fn report_previous(root: &Path, home: &str, now: ceh_core::time::Timestamp) 
     let summary = format!("{} in {} ({})", field("location"), field("thread"), field("class"));
     let report = json!({
         "version": field("version"),
-        "time": ceh_core::time::rfc3339_auto(&now),
+        "time": ceh_core::time::wire::rfc3339_auto(&now),
         "system": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
         "frozen": false,

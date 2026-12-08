@@ -46,7 +46,7 @@ pub fn settings_summary(profile: &ProfileDraft) -> Value {
 pub(crate) fn stop_snapshot(reason: &str, summary: &str, now: ceh_core::time::Timestamp) -> Option<serde_json::Value> {
     with(|recorder| {
         (!recorder.is_empty()).then(|| {
-            recorder.report(env!("CARGO_PKG_VERSION"), &ceh_core::time::rfc3339_auto(&now), serde_json::json!({"reason": reason, "summary": summary}))
+            recorder.report(env!("CARGO_PKG_VERSION"), &ceh_core::time::wire::rfc3339_auto(&now), serde_json::json!({"reason": reason, "summary": summary}))
         })
     })
 }

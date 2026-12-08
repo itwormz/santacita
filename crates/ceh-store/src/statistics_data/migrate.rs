@@ -416,7 +416,7 @@ fn activity_days(db: &Connection) -> Result<(), StoreError> {
                 "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
                 params![profile, day.to_string()],
             )?;
-            day = day.succ_opt().ok_or(StoreError::InvalidTimestamp)?;
+            day = day.add_days(1).ok_or(StoreError::InvalidTimestamp)?;
         }
     }
     Ok(())
@@ -475,7 +475,7 @@ pub fn migrate_paths(
     now_millis: i64,
 ) -> Result<MigrationResult, StoreError> {
     let now = Timestamp::from_millis(now_millis).ok_or(StoreError::InvalidTimestamp)?;
-    let year = now.to_utc_datetime().year();
+    let year = now.to_utc_datetime().date().year();
     if !(1..=9999).contains(&year) {
         return Err(StoreError::InvalidTimestamp);
     }
@@ -500,7 +500,7 @@ fn migrate_connection(
     existed: bool,
 ) -> Result<MigrationResult, StoreError> {
     let now = Timestamp::from_millis(now_millis).ok_or(StoreError::InvalidTimestamp)?;
-    let year = now.to_utc_datetime().year();
+    let year = now.to_utc_datetime().date().year();
     if !(1..=9999).contains(&year) {
         return Err(StoreError::InvalidTimestamp);
     }
@@ -670,7 +670,7 @@ fn migrate_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ceh_core::time::rfc3339_micros;
+    use ceh_core::time::wire;
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
     struct Scratch(PathBuf);
     impl Scratch {
@@ -722,8 +722,8 @@ mod tests {
             db.execute(
                 "INSERT INTO active(profile,session,start,end,seconds) VALUES ('p','s',?1,?2,5.016)",
                 params![
-                    rfc3339_micros(&start),
-                    rfc3339_micros(&end)
+                    wire::store_stamp(&start),
+                    wire::store_stamp(&end)
                 ],
             )
             .unwrap();
@@ -760,8 +760,8 @@ mod tests {
             db.execute(
                 "INSERT INTO active(profile,session,start,end,seconds) VALUES ('p','s',?1,?2,5)",
                 params![
-                    rfc3339_micros(&start),
-                    rfc3339_micros(&end)
+                    wire::store_stamp(&start),
+                    wire::store_stamp(&end)
                 ],
             )
             .unwrap();
@@ -795,8 +795,8 @@ mod tests {
             db.execute(
                 "INSERT INTO active(profile,session,start,end,seconds) VALUES ('p','s',?1,?2,5)",
                 params![
-                    rfc3339_micros(&start),
-                    rfc3339_micros(&end)
+                    wire::store_stamp(&start),
+                    wire::store_stamp(&end)
                 ],
             )
             .unwrap();

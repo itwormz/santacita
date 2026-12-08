@@ -1,9 +1,10 @@
 //! Active time is stored as a few long segments, not one row for every heartbeat: a search that runs for weeks
 //! must not grow the database by a row every five seconds, and every statistics call reads all the rows.
+use ceh_core::time::wire;
 use ceh_core::{
     model::{ProfileId, SessionId},
     statistics::EventScope,
-    time::{parse_rfc3339, rfc3339_micros, SignedDuration, Timestamp},
+    time::{SignedDuration, Timestamp},
 };
 use ceh_store::{periods::Period, statistics::StatisticsReader, writer::StatisticsWriter};
 
@@ -87,7 +88,7 @@ fn worst_drift(db: &rusqlite::Connection) -> f64 {
         .unwrap()
         .map(|row| {
             let (start, end, seconds) = row.unwrap();
-            let span = parse_rfc3339(&end).unwrap() - parse_rfc3339(&start).unwrap();
+            let span = wire::parse_rfc3339(&end).unwrap() - wire::parse_rfc3339(&start).unwrap();
             (span.num_microseconds().unwrap() as f64 / 1e6 - seconds).abs()
         })
         .fold(0.0, f64::max)
@@ -116,8 +117,8 @@ fn merging_old_rows_keeps_the_same_bound_on_the_gaps() {
         db.execute(
             "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','s',?1,?2,5.0)",
             rusqlite::params![
-                rfc3339_micros(&start),
-                rfc3339_micros(&end)
+                wire::store_stamp(&start),
+                wire::store_stamp(&end)
             ],
         )
         .unwrap();
@@ -139,8 +140,8 @@ fn insert_gap_then_overlap(db: &rusqlite::Connection) {
         db.execute(
             "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','s',?1,?2,5.0)",
             rusqlite::params![
-                rfc3339_micros(&start),
-                rfc3339_micros(&end)
+                wire::store_stamp(&start),
+                wire::store_stamp(&end)
             ],
         )
         .unwrap();
@@ -238,8 +239,8 @@ fn old_one_row_per_heartbeat_data_is_merged_without_losing_time() {
         db.execute(
             "INSERT INTO active(profile,session,start,end,seconds) VALUES ('fixture','s',?1,?2,5.016)",
             rusqlite::params![
-                rfc3339_micros(&start),
-                rfc3339_micros(&end)
+                wire::store_stamp(&start),
+                wire::store_stamp(&end)
             ],
         )
         .unwrap();

@@ -1,4 +1,4 @@
-use ceh_core::time::parse_rfc3339;
+use ceh_core::time::wire;
 use ceh_desktop::appointment::{AppointmentDraft, AppointmentError};
 fn draft() -> AppointmentDraft {
     serde_json::from_value(serde_json::json!({"date":"2028-02-29","time":"09:05","office":" Fixture office ","address":" Example address ","confirmation":" PRIVATE-FIXTURE-123 "})).unwrap()
@@ -71,7 +71,7 @@ fn optional_fields_are_empty_and_controls_or_oversized_values_never_reach_storag
 fn record_uses_trusted_profile_and_immutable_statistics_snapshot() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("tasks.yml"), "tasks:\n  - id: fixture\n    label: Fixture\n    schedule:\n      timezone: Atlantic/Canary\n").unwrap();
-    let now = parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
+    let now = wire::parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
     let result =
         ceh_desktop::appointment::record_at(root.path(), "fixture", &draft(), now).unwrap();
     assert_eq!(result["appointment"]["timezone"], "Atlantic/Canary");
@@ -124,7 +124,7 @@ fn fixture_root() -> tempfile::TempDir {
 #[test]
 fn context_is_read_only_and_edit_preserves_original_statistics_and_identity() {
     let root = fixture_root();
-    let at = parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
+    let at = wire::parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
     let empty = ceh_desktop::appointment::context_at(root.path(), "fixture", at).unwrap();
     assert!(empty.records.is_empty());
     assert!(empty.offices.is_empty());
@@ -165,7 +165,7 @@ fn malformed_achievements_are_not_overwritten_or_returned_as_empty() {
     std::fs::create_dir(root.path().join("data")).unwrap();
     let path = root.path().join("data/achievements.json");
     std::fs::write(&path, "PRIVATE BROKEN").unwrap();
-    let at = parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
+    let at = wire::parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
     assert!(ceh_desktop::appointment::context_at(root.path(), "fixture", at).is_err());
     assert!(ceh_desktop::appointment::record_at(root.path(), "fixture", &draft(), at).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "PRIVATE BROKEN");

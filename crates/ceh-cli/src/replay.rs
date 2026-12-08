@@ -7,7 +7,7 @@ use ceh_core::{
     model::*,
     ports::{Clock, ClockReading, ManualClock},
     statistics::*,
-    time::{Timestamp, rfc3339_auto},
+    time::{wire::rfc3339_auto, Timestamp},
 };
 use ceh_services::notifications::NotificationPlanner;
 use ceh_store::{
