@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, profiles::ProfileDraft };
 use ceh_store::appointment_budget::BudgetStore;
 

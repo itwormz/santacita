@@ -670,7 +670,7 @@ fn migrate_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ceh_core::time::wire;
+    use ceh_core::wire;
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
     struct Scratch(PathBuf);
     impl Scratch {

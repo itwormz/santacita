@@ -1,5 +1,5 @@
 //! Errors and timestamp encoding shared by statistics readers, writers and migration.
-use ceh_core::time::{wire, Timestamp};
+use ceh_core::{time::Timestamp, wire};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreError {

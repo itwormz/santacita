@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_store::migrate::*;
 use rusqlite::Connection;
 use serde_json::{Value, json};

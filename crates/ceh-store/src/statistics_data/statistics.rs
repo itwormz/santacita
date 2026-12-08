@@ -3,7 +3,7 @@ use crate::{
     statistics_format::StoreError,
     periods::{Period, bounds},
 };
-use ceh_core::time::{civil::Date, wire, TimeZone, Timestamp};
+use ceh_core::{time::{civil::Date, TimeZone, Timestamp}, wire};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;

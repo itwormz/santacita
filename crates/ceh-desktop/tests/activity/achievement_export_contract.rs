@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use serde_json::json;
 fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();

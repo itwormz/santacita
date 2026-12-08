@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_desktop::appointment::{AppointmentDraft, AppointmentError};
 fn draft() -> AppointmentDraft {
     serde_json::from_value(serde_json::json!({"date":"2028-02-29","time":"09:05","office":" Fixture office ","address":" Example address ","confirmation":" PRIVATE-FIXTURE-123 "})).unwrap()

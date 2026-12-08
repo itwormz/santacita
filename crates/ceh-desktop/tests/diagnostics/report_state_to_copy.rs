@@ -1,6 +1,6 @@
 //! The page state the browser adapter adds to a report must reach the copied text without any page-controlled value.
 #![cfg(feature = "shell")]
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_desktop::startup_report::{clipboard_text, save_session_stop};
 use serde_json::json;
 

@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_store::periods::{Period, bounds, clipped_seconds, union_seconds};
 use ceh_core::time::{Timestamp};
 fn at(s: &str) -> Timestamp {

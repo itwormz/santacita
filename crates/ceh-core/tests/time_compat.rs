@@ -6,7 +6,7 @@
 //! Formats are exercised through the verbs other crates use (`store_stamp`,
 //! `rfc3339_auto`, `zoned_stamp`, the parsers) rather than through precision
 //! helpers, so the golden strings pin the contract, not an internal detail.
-use ceh_core::time::{civil, wire, LocalInstant, SignedDuration, Timestamp, TimeZone};
+use ceh_core::{time::{civil, LocalInstant, SignedDuration, Timestamp, TimeZone}, wire};
 use serde::{Deserialize, Serialize};
 
 /// Helper mirroring `chrono::DateTime<Utc>`'s serde: an RFC 3339 string with

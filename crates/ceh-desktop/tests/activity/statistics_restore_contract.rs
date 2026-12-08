@@ -1,5 +1,5 @@
 //! The statistics command restores applicant notices from journals into an existing migrated database.
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_store::migrate::{MigrationOptions, migrate_paths};
 use std::{fs, path::Path};
 

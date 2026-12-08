@@ -23,6 +23,7 @@ pub mod ports;
 pub mod profiles;
 mod python_unicode;
 pub mod time;
+pub mod wire;
 pub mod timings;
 pub mod window_plan;
 

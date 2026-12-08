@@ -1,6 +1,6 @@
 //! The report a person copies is built at that moment: this app's version, what the search is doing and the app's
 //! own recent events, never a report some earlier run saved, and never a value the person typed.
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_desktop::{app_events, startup_report};
 use serde_json::json;
 

@@ -3,7 +3,8 @@ use crate::statistics_format::{StoreError, parse_time};
 use ceh_core::{
     model::{DocumentId, Observation},
     statistics::{EventScope, EvidenceId, PublicEvent},
-    time::{wire, SignedDuration, TimeZone, Timestamp},
+    time::{SignedDuration, TimeZone, Timestamp},
+    wire,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};

@@ -1,5 +1,5 @@
 //! Profile-scoped read-only history with explicit civil-day selection.
-use ceh_core::time::{TimeZone, Timestamp, civil::Date, wire::parse_date};
+use ceh_core::{time::{TimeZone, Timestamp, civil::Date}, wire::parse_date};
 use ceh_store::{
     periods::{Bounds, Period},
     statistics::HistorySnapshot,

@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_desktop::{bootstrap, trusted_origin};
 #[test]
 fn missing_preview_profile_is_empty_without_creating_files() {

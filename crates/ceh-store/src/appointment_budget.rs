@@ -3,7 +3,8 @@ use ceh_core::{
     appointment_budget::AppointmentBudget,
     model::ProfileId,
     profiles::ProfileDraft,
-    time::{wire::parse_rfc3339, Timestamp},
+    time::Timestamp,
+    wire::parse_rfc3339,
 };
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};

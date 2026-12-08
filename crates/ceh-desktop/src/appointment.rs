@@ -1,5 +1,5 @@
 //! Validated local appointment note. No browser access and no public export here.
-use ceh_core::time::{wire, TimeZone, Timestamp};
+use ceh_core::{time::{TimeZone, Timestamp}, wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 #[derive(Deserialize)]

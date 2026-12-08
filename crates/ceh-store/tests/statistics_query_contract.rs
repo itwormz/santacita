@@ -1,4 +1,4 @@
-use ceh_core::time::wire;
+use ceh_core::wire;
 use ceh_store::{periods::Period, statistics::StatisticsReader};
 use ceh_core::time::{Timestamp};
 use rusqlite::Connection;

@@ -40,7 +40,7 @@ pub mod journal_log;
 mod log_segments;
 pub mod update_job;
 use ceh_core::profiles::ProfileCatalog;
-use ceh_core::time::{wire::parse_rfc3339, Timestamp};
+use ceh_core::{time::Timestamp, wire::parse_rfc3339};
 use ceh_store::profiles::{DesktopPreferences, read_profiles};
 use serde::Serialize;
 use serde_json::Value;
