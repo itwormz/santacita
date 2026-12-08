@@ -104,6 +104,16 @@ fn parse_rfc3339_matches_chrono() {
         time::parse_rfc3339("2026-06-15T12:00:00Z")
     );
     assert_eq!(time::parse_rfc3339("1970-01-01T00:00:00.123456789Z").unwrap().subsec_nanos(), 123_456_789);
+    // chrono truncates fractions past nine digits; jiff would reject them.
+    assert_eq!(
+        time::parse_rfc3339("2026-10-30T12:00:00.1234567890+00:00").unwrap().subsec_nanos(),
+        123_456_789
+    );
+    // The legacy signed extended year this type serializes parses back.
+    assert_eq!(
+        time::parse_rfc3339("-0001-01-01T00:00:00Z"),
+        "-0001-01-01T00:00:00Z".parse::<Timestamp>().ok()
+    );
 }
 
 #[test]

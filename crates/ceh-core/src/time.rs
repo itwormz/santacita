@@ -1,6 +1,7 @@
 //! Narrow `jiff` shim reproducing the exact `chrono`/`chrono-tz` wire formats
 //! (SQLite/YAML/JSON/ICS) used across SantaCita. See `tests/time_compat.rs`.
 use jiff::{SignedDuration as JSignedDuration, Timestamp as JTimestamp, tz};
+use std::borrow::Cow;
 use std::ops::{Add, Sub};
 use std::str::FromStr;
 use std::sync::OnceLock;
@@ -180,6 +181,10 @@ pub mod civil {
     pub struct Date(pub(crate) jiff::civil::Date);
 
     impl Date {
+        /// `NaiveDate::MIN`: the first representable date.
+        pub const MIN: Self = Self(jiff::civil::Date::MIN);
+        /// `NaiveDate::MAX`: the last representable date.
+        pub const MAX: Self = Self(jiff::civil::Date::MAX);
         /// `NaiveDate::from_ymd_opt`: `None` for an invalid calendar date.
         pub fn from_ymd_opt(year: i32, month: i8, day: i8) -> Option<Self> {
             let year = i16::try_from(year).ok()?;
@@ -205,6 +210,10 @@ pub mod civil {
         /// The day of month, `1..=31`.
         pub fn day(self) -> i8 {
             self.0.day()
+        }
+        /// `NaiveDate::pred_opt`: the previous day, or `None` at the range start.
+        pub fn pred_opt(self) -> Option<Self> {
+            self.0.yesterday().ok().map(Self)
         }
         /// `NaiveDate::succ_opt`: the next day, or `None` at the range end.
         pub fn succ_opt(self) -> Option<Self> {
@@ -372,11 +381,11 @@ pub mod civil {
     impl std::ops::Sub<DateTime> for DateTime {
         type Output = SignedDuration;
         fn sub(self, other: Self) -> SignedDuration {
-            // A civil difference is a day-time span; resolving days against
-            // midnight gives exact 24-hour seconds, like chrono's naive diff.
+            // A civil difference is a day-time span; days resolve as fixed
+            // 24-hour seconds without an anchor date, like chrono's naive diff.
             SignedDuration(
                 (self.0 - other.0)
-                    .to_duration(jiff::civil::Date::MIN)
+                    .to_duration(jiff::SpanRelativeTo::days_are_24_hours())
                     .expect("civil date time difference in range"),
             )
         }
@@ -403,17 +412,29 @@ pub struct TimeZone(tz::TimeZone);
 
 impl TimeZone {
     /// `timezone.parse::<chrono_tz::Tz>().ok()`: a named IANA zone, `None` when unknown.
+    ///
+    /// Resolves against the system database first, then falls back to the
+    /// bundled copy, so zones stored from newer tzdata (`America/Coyhaique`)
+    /// keep validating on hosts with older system data.
     pub fn get(name: &str) -> Option<Self> {
-        tz::TimeZone::get(name).ok().map(Self)
+        tz::TimeZone::get(name)
+            .or_else(|_| tz::TimeZoneDatabase::bundled().get(name))
+            .ok()
+            .map(Self)
     }
-    /// `chrono_tz::TZ_VARIANTS`: every IANA zone name known to the system
-    /// database, sorted by name like chrono's static list.
+    /// `chrono_tz::TZ_VARIANTS`: every IANA zone name known to the system or
+    /// bundled database, sorted by name like chrono's static list.
     pub fn available_names() -> Vec<String> {
         // jiff yields `TimeZoneName` strings directly and makes no ordering
-        // promise, so collect and sort explicitly.
-        let mut names: Vec<String> =
-            tz::db().available().map(|name| name.as_str().to_owned()).collect();
+        // promise, so collect, sort and drop the overlap between the two
+        // databases explicitly.
+        let mut names: Vec<String> = tz::db()
+            .available()
+            .chain(tz::TimeZoneDatabase::bundled().available())
+            .map(|name| name.as_str().to_owned())
+            .collect();
         names.sort();
+        names.dedup();
         names
     }
     /// `chrono_tz::Europe::Madrid`.
@@ -578,13 +599,42 @@ fn has_leap_second(value: &str) -> bool {
     matches!(time.split([':', '.', '+', '-', 'Z', 'z']).nth(2), Some("60"))
 }
 
+/// chrono's `%Y` writes `-0001`, but jiff's RFC 3339 parser wants a sign and
+/// six digits; widen the legacy signed year. Ordinary years pass through.
+fn widen_signed_year(value: &str) -> Cow<'_, str> {
+    let bytes = value.as_bytes();
+    if bytes.len() > 5
+        && matches!(bytes.first(), Some(b'+' | b'-'))
+        && bytes[1..5].iter().all(u8::is_ascii_digit)
+        && bytes[5] == b'-'
+    {
+        return Cow::Owned(format!("{}{:0>6}{}", &value[..1], &value[1..5], &value[5..]));
+    }
+    Cow::Borrowed(value)
+}
+
+/// chrono truncated fractional seconds past nine digits; jiff rejects them.
+/// Cut the time's fraction to nine digits, keeping the offset suffix.
+fn truncate_fraction(value: &str) -> Cow<'_, str> {
+    let Some(time) = value.find(['T', 't']) else { return Cow::Borrowed(value) };
+    let Some(dot) = value[time..].find('.') else { return Cow::Borrowed(value) };
+    let dot = time + dot;
+    let digits = value[dot + 1..].bytes().take_while(u8::is_ascii_digit).count();
+    if digits <= 9 {
+        return Cow::Borrowed(value);
+    }
+    Cow::Owned(format!("{}{}", &value[..dot + 10], &value[dot + 1 + digits..]))
+}
+
 /// `DateTime::parse_from_rfc3339(...).with_timezone(&Utc)`: strict RFC 3339,
 /// rejecting leap seconds and jiff's bracketed zone annotations.
 pub fn parse_rfc3339(value: &str) -> Option<Timestamp> {
     if value.contains('[') || has_leap_second(value) {
         return None;
     }
-    JTimestamp::from_str(value).ok().map(Timestamp)
+    let widened = widen_signed_year(value);
+    let value = truncate_fraction(&widened);
+    JTimestamp::from_str(&value).ok().map(Timestamp)
 }
 
 /// `FixedOffset::from_offset(offset).from_local_datetime(&local).single().unwrap().with_timezone(&Utc)`:
@@ -604,7 +654,9 @@ impl FromStr for Timestamp {
         if value.contains('[') || has_leap_second(value) {
             return Err(jiff::Error::from_args(format_args!("invalid RFC 3339 timestamp")));
         }
-        JTimestamp::from_str(value).map(Self)
+        let widened = widen_signed_year(value);
+        let value = truncate_fraction(&widened);
+        JTimestamp::from_str(&value).map(Self)
     }
 }
 
