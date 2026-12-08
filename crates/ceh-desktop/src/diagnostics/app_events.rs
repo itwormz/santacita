@@ -20,12 +20,17 @@ fn older(root: &Path) -> PathBuf {
 }
 
 /// Add one event. `fields` is an object of fixed names, codes and counts; a failure to write is not an error.
-pub fn record(root: &Path, kind: &str, fields: Value) {
-    let mut row = json!({"t": crate::session_timeline::madrid_text(None), "kind": kind});
-    if let (Some(row), Some(fields)) = (row.as_object_mut(), fields.as_object()) {
-        for (key, value) in fields {
-            row.insert(key.clone(), value.clone());
+pub fn record(root: &Path, kind: &str, mut fields: Value) {
+    let time = json!(crate::session_timeline::madrid_text(None));
+    let kind = json!(kind);
+    match fields.as_object_mut() {
+        // The caller's own object becomes the row: the time and the kind are inserted into it.
+        Some(row) => {
+            row.insert("t".into(), time);
+            row.insert("kind".into(), kind);
         }
+        // Not an object: the row carries only the time and the kind.
+        None => fields = json!({"t": time, "kind": kind}),
     }
     let Ok(_guard) = WRITE.lock() else { return };
     let file = path(root);
@@ -42,7 +47,7 @@ pub fn record(root: &Path, kind: &str, fields: Value) {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     if let Ok(mut out) = options.open(&file) {
-        let _ = writeln!(out, "{row}");
+        let _ = writeln!(out, "{fields}");
     }
 }
 

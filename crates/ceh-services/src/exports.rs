@@ -1,9 +1,9 @@
 //! Offline public achievement models and private calendar exports.
-use chrono::{
-    DateTime, Datelike, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset, SecondsFormat,
-    TimeZone, Timelike, Utc,
+use ceh_core::time::{
+    civil, parse_naive_date, parse_naive_datetime, parse_naive_time,
+    parse_rfc3339, rfc3339_micros, rfc3339_secs, timestamp_from_offset, SignedDuration,
+    Timestamp, TimeZone,
 };
-use chrono_tz::Tz;
 use serde_json::{Value, json};
 mod card;
 pub use card::card_layout;
@@ -81,18 +81,15 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 fn normalized_time(value: &Value) -> Option<String> {
     let raw = value.as_str()?;
-    if let Ok(value) = DateTime::parse_from_rfc3339(raw)
-        && value.year() > 0
-        && value.year() <= 9999
-    {
-        return Some(value.to_rfc3339_opts(
-            if value.timestamp_subsec_micros() == 0 {
-                SecondsFormat::Secs
+    if let Some(value) = parse_rfc3339(raw) {
+        let utc = value.to_utc_datetime();
+        if utc.year() > 0 && utc.year() <= 9999 {
+            return Some(if value.subsec_micros() == 0 {
+                rfc3339_secs(&value)
             } else {
-                SecondsFormat::Micros
-            },
-            false,
-        ));
+                rfc3339_micros(&value)
+            });
+        }
     }
     let parsed = [
         "%Y-%m-%dT%H:%M:%S%.f",
@@ -101,35 +98,41 @@ fn normalized_time(value: &Value) -> Option<String> {
         "%Y-%m-%d %H:%M",
     ]
     .into_iter()
-    .find_map(|pattern| NaiveDateTime::parse_from_str(raw, pattern).ok())
+    .find_map(|pattern| parse_naive_datetime(raw, pattern))
     .or_else(|| {
-        NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-            .ok()
-            .map(|date| date.and_time(NaiveTime::MIN))
+        parse_naive_date(raw, "%Y-%m-%d")
+            .map(|date| date.and_time(civil::Time::MIN))
     })?;
     if parsed.year() < 1 || parsed.year() > 9999 {
         return None;
     }
     Some(if parsed.nanosecond() == 0 {
-        parsed.format("%Y-%m-%dT%H:%M:%S").to_string()
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+            parsed.year(),
+            parsed.month(),
+            parsed.day(),
+            parsed.hour(),
+            parsed.minute(),
+            parsed.second()
+        )
     } else {
         format!(
-            "{}.{:06}",
-            parsed.format("%Y-%m-%dT%H:%M:%S"),
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}",
+            parsed.year(),
+            parsed.month(),
+            parsed.day(),
+            parsed.hour(),
+            parsed.minute(),
+            parsed.second(),
             parsed.nanosecond() / 1000
         )
     })
 }
-fn instant(value: &Value) -> Option<DateTime<Utc>> {
+fn instant(value: &Value) -> Option<Timestamp> {
     let normalized = normalized_time(value)?;
-    DateTime::parse_from_rfc3339(&normalized)
-        .map(|v| v.with_timezone(&Utc))
-        .ok()
-        .or_else(|| {
-            NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%dT%H:%M:%S%.f")
-                .ok()
-                .map(|v| v.and_utc())
-        })
+    parse_rfc3339(&normalized)
+        .or_else(|| parse_naive_datetime(&normalized, "%Y-%m-%dT%H:%M:%S%.f").and_then(Timestamp::from_utc))
 }
 pub fn snapshot(statistics: &Value) -> Value {
     let mut result = serde_json::Map::new();
@@ -415,13 +418,13 @@ pub fn share_url(network: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-fn appointment(achievement: &Value) -> Result<(NaiveDateTime, Tz, String), ExportError> {
+fn appointment(achievement: &Value) -> Result<(civil::DateTime, &'static TimeZone, String), ExportError> {
     let value = &achievement["appointment"];
     let date = text(value, "date");
     let time = text(value, "time");
-    let zone = match text(value, "timezone") {
-        "" | "Europe/Madrid" => chrono_tz::Europe::Madrid,
-        "Atlantic/Canary" => chrono_tz::Atlantic::Canary,
+    let zone: &'static TimeZone = match text(value, "timezone") {
+        "" | "Europe/Madrid" => TimeZone::madrid(),
+        "Atlantic/Canary" => TimeZone::canary(),
         _ => return Err(ExportError::InvalidAppointment),
     };
     if date.len() != 10
@@ -444,12 +447,12 @@ fn appointment(achievement: &Value) -> Result<(NaiveDateTime, Tz, String), Expor
         return Err(ExportError::InvalidAppointment);
     }
     let date =
-        NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| ExportError::InvalidAppointment)?;
+        parse_naive_date(date, "%Y-%m-%d").ok_or(ExportError::InvalidAppointment)?;
     if date.year() < 1 {
         return Err(ExportError::InvalidAppointment);
     }
     let time =
-        NaiveTime::parse_from_str(time, "%H:%M").map_err(|_| ExportError::InvalidAppointment)?;
+        parse_naive_time(time, "%H:%M").ok_or(ExportError::InvalidAppointment)?;
     let location = [text(value, "office"), text(value, "address")]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -457,39 +460,48 @@ fn appointment(achievement: &Value) -> Result<(NaiveDateTime, Tz, String), Expor
         .join(", ");
     Ok((date.and_time(time), zone, location))
 }
-fn as_utc(local: NaiveDateTime, zone: Tz) -> Result<DateTime<Utc>, ExportError> {
-    match zone.from_local_datetime(&local) {
-        LocalResult::Single(value) => Ok(value.with_timezone(&Utc)),
-        LocalResult::Ambiguous(first, second) => Ok(first.min(second).with_timezone(&Utc)),
-        LocalResult::None => {
-            for minute in 1..=1440 {
-                let Some(before) = local.checked_sub_signed(chrono::Duration::minutes(minute))
-                else {
-                    break;
-                };
-                if let Some(before) = zone.from_local_datetime(&before).earliest() {
-                    let offset = before.offset().fix();
-                    return offset
-                        .from_local_datetime(&local)
-                        .single()
-                        .map(|v| v.with_timezone(&Utc))
-                        .ok_or(ExportError::InvalidAppointment);
-                }
-            }
-            Err(ExportError::InvalidAppointment)
+fn as_utc(local: civil::DateTime, zone: &TimeZone) -> Result<Timestamp, ExportError> {
+    if let Some(ts) = zone.to_local(local) {
+        return Ok(ts);
+    }
+    // Ambiguous (fold): use the earlier instant.
+    if let Some(ts) = zone.to_local_earliest(local) {
+        return Ok(ts);
+    }
+    // Gap: walk backward to find the offset before the gap, then apply it.
+    for minute in 1..=1440i64 {
+        let duration = SignedDuration::minutes(minute).ok_or(ExportError::InvalidAppointment)?;
+        let Some(before) = local.checked_sub_signed(duration) else {
+            break;
+        };
+        if let Some(before_ts) = zone.to_local_earliest(before) {
+            let offset_secs = zone.offset_at(before_ts);
+            // The original midnight can still exceed jiff's timestamp range.
+            return timestamp_from_offset(local, offset_secs).ok_or(ExportError::InvalidAppointment);
         }
     }
+    Err(ExportError::InvalidAppointment)
 }
 pub fn google_calendar_url(achievement: &Value) -> Result<String, ExportError> {
     let (local, zone, location) = appointment(achievement)?;
-    let instant = as_utc(local, zone)?.format("%Y%m%dT%H%M%SZ").to_string();
+    let utc = as_utc(local, zone)?;
+    let dt = utc.to_utc_datetime();
+    let instant = format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        dt.year(),
+        dt.month(),
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second()
+    );
     let mut url = reqwest::Url::parse("https://calendar.google.com/calendar/render")
         .expect("fixed calendar URL");
     url.query_pairs_mut().extend_pairs([
         ("action", "TEMPLATE"),
         ("text", TITLE),
         ("dates", &format!("{instant}/{instant}")),
-        ("ctz", zone.name()),
+        ("ctz", zone.name().unwrap_or("UTC")),
         ("location", &location),
     ]);
     Ok(url.into())
@@ -516,24 +528,43 @@ fn fold(value: &str) -> String {
     }
     result
 }
-pub fn calendar(achievement: &Value, at: DateTime<Utc>) -> Result<String, ExportError> {
+pub fn calendar(achievement: &Value, at: Timestamp) -> Result<String, ExportError> {
     let (local, zone, location) = appointment(achievement)?;
     let identifier = uuid::Uuid::new_v5(
         &uuid::Uuid::NAMESPACE_URL,
         format!("cita-achievement:{}", text(achievement, "id")).as_bytes(),
     );
-    let (summer, winter, standard, daylight) = if zone == chrono_tz::Europe::Madrid {
+    let (summer, winter, standard, daylight) = if zone == TimeZone::madrid() {
         ("020000", "030000", "+0100", "+0200")
     } else {
         ("010000", "020000", "+0000", "+0100")
     };
+    let at_dt = at.to_utc_datetime();
+    let dtstamp = format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        at_dt.year(),
+        at_dt.month(),
+        at_dt.day(),
+        at_dt.hour(),
+        at_dt.minute(),
+        at_dt.second()
+    );
+    let dtstart = format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}",
+        local.year(),
+        local.month(),
+        local.day(),
+        local.hour(),
+        local.minute(),
+        local.second()
+    );
     let lines = vec![
         "BEGIN:VCALENDAR".into(),
         "VERSION:2.0".into(),
         "PRODID:-//SantaCita//Appointments//EN".into(),
         "CALSCALE:GREGORIAN".into(),
         "BEGIN:VTIMEZONE".into(),
-        format!("TZID:{}", zone.name()),
+        format!("TZID:{}", zone.name().unwrap_or("UTC")),
         "BEGIN:DAYLIGHT".into(),
         format!("DTSTART:19700329T{summer}"),
         format!("TZOFFSETFROM:{standard}"),
@@ -549,11 +580,11 @@ pub fn calendar(achievement: &Value, at: DateTime<Utc>) -> Result<String, Export
         "END:VTIMEZONE".into(),
         "BEGIN:VEVENT".into(),
         format!("UID:{identifier}@cita-helper.local"),
-        format!("DTSTAMP:{}", at.format("%Y%m%dT%H%M%SZ")),
+        format!("DTSTAMP:{dtstamp}"),
         format!(
             "DTSTART;TZID={}:{}",
-            zone.name(),
-            local.format("%Y%m%dT%H%M%S")
+            zone.name().unwrap_or("UTC"),
+            dtstart
         ),
         format!("SUMMARY:{TITLE}"),
         format!("LOCATION:{}", ics_escape(&location)),
@@ -675,14 +706,14 @@ impl AchievementStore {
         profile: &str,
         statistics: &Value,
         appointment: &Value,
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> Result<Value, ExportError> {
         if profile.is_empty() {
             return Err(ExportError::InvalidStore);
         }
         let _lock = self.lock()?;
         let mut raw = self.read()?;
-        let mut item = json!({"id":uuid::Uuid::new_v4().to_string(),"recorded_at":at.to_rfc3339_opts(if at.timestamp_subsec_micros()==0{SecondsFormat::Secs}else{SecondsFormat::Micros},false),"statistics":snapshot(statistics),"appointment":appointment_data(appointment)});
+        let mut item = json!({"id":uuid::Uuid::new_v4().to_string(),"recorded_at":if at.subsec_micros()==0{rfc3339_secs(&at)}else{rfc3339_micros(&at)},"statistics":snapshot(statistics),"appointment":appointment_data(appointment)});
         if let Some(fields) = statistics["legacy_unknown_fields"].as_array() {
             let fields: Vec<_> = fields
                 .iter()

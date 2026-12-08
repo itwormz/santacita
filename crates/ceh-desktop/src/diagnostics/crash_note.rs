@@ -65,7 +65,7 @@ pub fn install(root: &Path) {
     }));
 }
 /// At the next start: turn the kept note into a report the About window can copy. `None` when there is no note.
-pub fn report_previous(root: &Path, home: &str, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+pub fn report_previous(root: &Path, home: &str, now: ceh_core::time::Timestamp) -> Option<String> {
     let path = note_path(root);
     let text = std::fs::read_to_string(&path).ok()?;
     let Ok(note) = serde_json::from_str::<Value>(&text) else {
@@ -77,7 +77,7 @@ pub fn report_previous(root: &Path, home: &str, now: chrono::DateTime<chrono::Ut
     let summary = format!("{} in {} ({})", field("location"), field("thread"), field("class"));
     let report = json!({
         "version": field("version"),
-        "time": now.to_rfc3339(),
+        "time": ceh_core::time::rfc3339_auto(&now),
         "system": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
         "frozen": false,

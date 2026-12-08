@@ -1,10 +1,10 @@
 //! Reading and editing today's budget while no search runs (Python `current_daily_budget` / `edit_daily_budget`).
 use ceh_desktop::{appointment_budget_view, set_idle_daily_target};
 use ceh_store::appointment_budget::BudgetStore;
-use chrono::{DateTime, Utc};
+use ceh_core::time::Timestamp;
 use std::fs;
 
-fn at(text: &str) -> DateTime<Utc> {
+fn at(text: &str) -> Timestamp {
     text.parse().unwrap()
 }
 fn runtime() -> tempfile::TempDir {

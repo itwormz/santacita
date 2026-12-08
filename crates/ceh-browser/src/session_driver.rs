@@ -1406,15 +1406,15 @@ mod submit_refusal_tests {
     #[test]
     fn every_refusal_of_the_submit_script_reaches_the_report() {
         let script = include_str!("observation/booking-submit.js");
+        let refusals = regex::Regex::new(r#"(?:return|\|\||:)\s*"([a-z_]+)"#).unwrap();
         let mut named = 0;
-        for piece in script.split('"').skip(1).step_by(2).filter(|piece| !piece.is_empty()) {
-            let before = script.split(&format!("\"{piece}\"")).next().unwrap_or_default().trim_end();
-            if (before.ends_with("return") || before.ends_with("||") || before.ends_with(':')) && piece != "checked"
-                && piece.chars().all(|c| c.is_ascii_lowercase() || c == '_')
-            {
-                named += 1;
-                assert!(super::submit_refusal(piece).is_some(), "{piece} is missing from submit_refusal");
+        for cap in refusals.captures_iter(script) {
+            let piece = &cap[1];
+            if piece == "checked" {
+                continue;
             }
+            named += 1;
+            assert!(super::submit_refusal(piece).is_some(), "{piece} is missing from submit_refusal");
         }
         assert!(named >= 15, "the script names its refusals: {named}");
         assert_eq!(super::submit_refusal("checked"), None);

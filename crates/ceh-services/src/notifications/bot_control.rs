@@ -93,10 +93,11 @@ impl StatusDetails {
             pairs.iter().fold(tr(text, language), |line, (key, value)| line.replace(&format!("{{{key}}}"), value))
         };
         let mut lines = Vec::new();
-        match (self.browser, self.running_seconds) {
-            (Some(browser), Some(seconds)) => lines.push(fill("{browser} · работает {duration}", &[("browser", browser.into()), ("duration", duration(seconds, language))])),
-            (Some(browser), None) => lines.push(browser.to_owned()),
-            _ => {}
+        if let Some(browser) = self.browser {
+            match self.running_seconds {
+                Some(seconds) => lines.push(fill("{browser} · работает {duration}", &[("browser", browser.into()), ("duration", duration(seconds, language))])),
+                None => lines.push(browser.to_owned()),
+            }
         }
         if let Some(count) = self.checks {
             lines.push(fill("Проверок: {count}", &[("count", count.to_string())]));
@@ -521,6 +522,8 @@ mod tests {
         let stopped = StatusDetails { browser: Some("Chrome"), stop_reason: Some("browser_profile_busy".into()), ..Default::default() };
         assert_eq!(stopped.lines("ru").last().unwrap(), "Причина: браузер прежнего поиска ещё открыт");
         assert!(StatusDetails::default().lines("ru").is_empty());
+        // A browser-less detail says nothing, even when it knows how long the search ran.
+        assert!(StatusDetails { running_seconds: Some(4320), ..Default::default() }.lines("ru").is_empty());
         let repeat = StatusDetails { stop_reason: Some("repeat_request_unsafe".into()), ..Default::default() };
         assert_eq!(repeat.lines("ru"), ["Причина: повторить запрос на этой странице небезопасно"]);
         let unknown = StatusDetails { stop_reason: Some("some_new_code".into()), ..Default::default() };

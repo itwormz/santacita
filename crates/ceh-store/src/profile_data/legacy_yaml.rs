@@ -1,5 +1,5 @@
 //! Bounded YAML syntax with the legacy PyYAML scalar schema. No source snippets in errors.
-use chrono::{NaiveDate, NaiveTime};
+use ceh_core::time::{civil, parse_naive_date};
 use num_bigint::BigInt;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -214,7 +214,7 @@ fn timestamp(text: &str) -> Result<String, ReadError> {
         if text.starts_with("0000") {
             return Err(ReadError::InvalidScalar);
         }
-        NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| ReadError::InvalidScalar)?;
+        parse_naive_date(text, "%Y-%m-%d").ok_or(ReadError::InvalidScalar)?;
         return Ok(text.into());
     }
     let c = TIMESTAMP.captures(text).ok_or(ReadError::InvalidScalar)?;
@@ -227,8 +227,8 @@ fn timestamp(text: &str) -> Result<String, ReadError> {
     if year == 0 {
         return Err(ReadError::InvalidScalar);
     }
-    NaiveDate::from_ymd_opt(year as i32, month, day).ok_or(ReadError::InvalidScalar)?;
-    NaiveTime::from_hms_opt(hour, minute, second).ok_or(ReadError::InvalidScalar)?;
+    civil::Date::from_ymd_opt(year as i32, month as i8, day as i8).ok_or(ReadError::InvalidScalar)?;
+    civil::Time::from_hms_opt(hour as i8, minute as i8, second as i8).ok_or(ReadError::InvalidScalar)?;
     let mut result = format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}");
     if let Some(frac) = c.get(7) {
         let mut micro = frac.as_str().chars().take(6).collect::<String>();

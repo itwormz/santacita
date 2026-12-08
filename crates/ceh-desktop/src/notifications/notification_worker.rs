@@ -225,8 +225,9 @@ impl LiveNotifications {
 
 /// The time of day in the profile's time zone (Madrid when it is not a known one), as `HH:MM`.
 fn clock_text(timezone: &str) -> Option<String> {
-    let zone = timezone.parse::<chrono_tz::Tz>().unwrap_or(chrono_tz::Europe::Madrid);
-    crate::current_time().ok().map(|now| now.with_timezone(&zone).format("%H:%M").to_string())
+    let zone = ceh_core::time::TimeZone::get(timezone);
+    let zone = zone.as_ref().unwrap_or(ceh_core::time::TimeZone::madrid());
+    crate::current_time().ok().map(|now| zone.to_local_datetime(now).time().to_string())
 }
 /// The service of a profile as the person knows it.
 pub fn service_label(procedure: &str) -> String {

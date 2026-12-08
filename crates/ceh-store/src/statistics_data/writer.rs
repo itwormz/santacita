@@ -3,9 +3,8 @@ use crate::statistics_format::{StoreError, parse_time};
 use ceh_core::{
     model::{DocumentId, Observation},
     statistics::{EventScope, EvidenceId, PublicEvent},
+    time::{rfc3339_micros, rfc3339_secs, SignedDuration, TimeZone, Timestamp},
 };
-use chrono::{DateTime, Datelike, SecondsFormat, Utc};
-use chrono_tz::Europe::Madrid;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -13,17 +12,25 @@ fn digest(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 fn at(value: i64) -> Result<String, StoreError> {
-    let time = DateTime::<Utc>::from_timestamp_millis(value)
-        .filter(|time| (1..=9999).contains(&time.year()))
+    let time = Timestamp::from_millis(value)
+        .filter(|time| (1..=9999).contains(&time.to_utc_datetime().year()))
         .ok_or(StoreError::InvalidTimestamp)?;
-    Ok(time.to_rfc3339_opts(
-        if time.timestamp_subsec_micros() == 0 {
-            SecondsFormat::Secs
-        } else {
-            SecondsFormat::Micros
-        },
-        false,
-    ))
+    Ok(if time.subsec_micros() == 0 {
+        rfc3339_secs(&time)
+    } else {
+        rfc3339_micros(&time)
+    })
+}
+/// `format("%Y-%m-%dT%H")` of the UTC calendar time: the hour bucket a segment starts in.
+fn utc_hour(value: Timestamp) -> String {
+    let local = value.to_utc_datetime();
+    format!(
+        "{:04}-{:02}-{:02}T{:02}",
+        local.year(),
+        local.month(),
+        local.day(),
+        local.hour()
+    )
 }
 fn name<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
     serde_json::to_value(value)
@@ -43,8 +50,8 @@ const MERGE_DRIFT_MS: f64 = 10.0;
 struct Segment {
     profile: String,
     session: String,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: Timestamp,
+    end: Timestamp,
     seconds: f64,
 }
 impl Segment {
@@ -53,17 +60,19 @@ impl Segment {
     fn joins(&self, next: &Segment) -> bool {
         next.start >= self.start
             && next.end > self.end
-            && (next.start - self.end).abs() <= chrono::Duration::milliseconds(MERGE_TOLERANCE_MS)
-            && self.start.format("%Y-%m-%dT%H").to_string() == next.start.format("%Y-%m-%dT%H").to_string()
+            && (next.start - self.end).abs()
+                <= SignedDuration::milliseconds(MERGE_TOLERANCE_MS).expect("constant duration")
+            && utc_hour(self.start) == utc_hour(next.start)
             && ((next.end - self.start).num_microseconds().unwrap_or(i64::MAX) as f64 / 1e6 - (self.seconds + next.seconds)).abs() * 1000.0
                 <= MERGE_DRIFT_MS
     }
 }
-fn format_time(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(
-        if value.timestamp_subsec_micros() == 0 { SecondsFormat::Secs } else { SecondsFormat::Micros },
-        false,
-    )
+fn format_time(value: Timestamp) -> String {
+    if value.subsec_micros() == 0 {
+        rfc3339_secs(&value)
+    } else {
+        rfc3339_micros(&value)
+    }
 }
 /// Merges the one-row-per-heartbeat active time that earlier versions wrote into long segments, with the same
 /// rule as `add_active`, and marks the file (`PRAGMA user_version=1`) in the same transaction. Returns how many rows
@@ -118,16 +127,16 @@ pub fn compact_active(db: &mut Connection) -> Result<usize, StoreError> {
 fn activity_days(
     db: &Connection,
     scope: &EventScope,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: Timestamp,
+    end: Timestamp,
 ) -> Result<(), StoreError> {
     if start >= end {
         return Ok(());
     }
-    let mut day = start.with_timezone(&Madrid).date_naive();
-    let last = (end - chrono::Duration::microseconds(1))
-        .with_timezone(&Madrid)
-        .date_naive();
+    let mut day = TimeZone::madrid().to_local_datetime(start).date();
+    let last = TimeZone::madrid()
+        .to_local_datetime(end - SignedDuration::microseconds(1).expect("constant duration"))
+        .date();
     while day <= last {
         db.execute(
             "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
@@ -269,9 +278,9 @@ impl<'a> StatisticsWriter<'a> {
                 "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
                 params![
                     scope.profile.as_str(),
-                    parse_time(&timestamp)?
-                        .with_timezone(&Madrid)
-                        .date_naive()
+                    TimeZone::madrid()
+                        .to_local_datetime(parse_time(&timestamp)?)
+                        .date()
                         .to_string()
                 ],
             )?;
@@ -302,9 +311,9 @@ impl<'a> StatisticsWriter<'a> {
         }
         let inserted=tx.execute("INSERT OR IGNORE INTO events(profile,identity,kind,time,session,stage,mode,counted,offices,evidence) VALUES (?1,?2,?3,?4,?5,'','',?6,?7,?8)",params![scope.profile.as_str(),identity,kind,timestamp,scope.session.as_str(),i64::from(event.counted),serde_json::to_string(&event.offices).map_err(|_|StoreError::Corrupt)?,evidence.to_string()])?;
         if inserted > 0 {
-            let day = parse_time(&timestamp)?
-                .with_timezone(&Madrid)
-                .date_naive()
+            let day = TimeZone::madrid()
+                .to_local_datetime(parse_time(&timestamp)?)
+                .date()
                 .to_string();
             tx.execute(
                 "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
@@ -457,7 +466,7 @@ impl<'a> StatisticsWriter<'a> {
     }
     pub fn heartbeat(&mut self, scope: &EventScope, timestamp: i64) -> Result<(), StoreError> {
         let timestamp = at(timestamp)?;
-        let lower = parse_time(&timestamp)? - chrono::Duration::seconds(35);
+        let lower = parse_time(&timestamp)? - SignedDuration::seconds(35).expect("constant duration");
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -499,9 +508,10 @@ impl<'a> StatisticsWriter<'a> {
         }
         let end = parse_time(&at(timestamp)?)?;
         let start = end
-            .checked_sub_signed(chrono::Duration::microseconds(
-                (seconds * 1_000_000.0).round_ties_even() as i64,
-            ))
+            .checked_sub_signed(
+                SignedDuration::microseconds((seconds * 1_000_000.0).round_ties_even() as i64)
+                    .ok_or(StoreError::InvalidTimestamp)?,
+            )
             .ok_or(StoreError::InvalidTimestamp)?;
         let tx = self
             .db
@@ -510,11 +520,13 @@ impl<'a> StatisticsWriter<'a> {
         let format = format_time;
         // A heartbeat that continues the session's last segment extends it: a search that runs for weeks would
         // otherwise add a row every few seconds, and every statistics call reads all of them.
-        let lower = start - chrono::Duration::hours(1) - chrono::Duration::milliseconds(MERGE_TOLERANCE_MS);
+        let lower = start
+            - SignedDuration::hours(1).expect("constant duration")
+            - SignedDuration::milliseconds(MERGE_TOLERANCE_MS).expect("constant duration");
         let last: Option<(i64, String, String, f64)> = tx
             .query_row(
                 "SELECT id,start,end,seconds FROM active WHERE profile=?1 AND start>=?2 AND start<=?3 AND session=?4 ORDER BY start DESC LIMIT 1",
-                params![scope.profile.as_str(), lower.to_rfc3339_opts(SecondsFormat::Micros, false), format(start), scope.session.as_str()],
+                params![scope.profile.as_str(), rfc3339_micros(&lower), format(start), scope.session.as_str()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
@@ -658,7 +670,8 @@ impl<'a> StatisticsWriter<'a> {
             return Ok(());
         }
         let mut continuous = if let Some((_, _, _, last, _, _, _)) = &current {
-            (parse_time(&timestamp)? - parse_time(last)?) <= chrono::Duration::seconds(35)
+            (parse_time(&timestamp)? - parse_time(last)?)
+                <= SignedDuration::seconds(35).expect("constant duration")
         } else {
             false
         };
@@ -666,8 +679,8 @@ impl<'a> StatisticsWriter<'a> {
             let pulse:Option<String>=tx.query_row("SELECT last_seen FROM episodes WHERE profile=?1 AND session=?2 AND kind='phase' AND end IS NULL AND mode!='unobserved' ORDER BY id DESC LIMIT 1",params![scope.profile.as_str(),scope.session.as_str()],|r|r.get(0)).optional()?;
             if let Some(pulse) = pulse {
                 let delta = parse_time(&timestamp)? - parse_time(&pulse)?;
-                continuous =
-                    delta >= chrono::Duration::zero() && delta <= chrono::Duration::seconds(35);
+                continuous = delta >= SignedDuration::seconds(0).expect("constant duration")
+                    && delta <= SignedDuration::seconds(35).expect("constant duration");
             }
         }
         let same =

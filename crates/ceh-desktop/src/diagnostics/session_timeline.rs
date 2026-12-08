@@ -5,15 +5,16 @@ use ceh_core::{
     flow::FlowEffect,
     model::{ActionKind, DispatchOutcome, DocumentId, PageKind, RequestMethod},
     recovery::RecoveryAction,
+    time::{TimeZone, Timestamp, rfc3339_millis_offset},
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// Madrid ISO time with milliseconds for an event instant (ms since the epoch); the clock when absent.
 pub fn madrid_text(epoch_ms: Option<i64>) -> String {
-    let instant = epoch_ms.and_then(chrono::DateTime::from_timestamp_millis).or_else(|| crate::current_time().ok());
+    let instant = epoch_ms.and_then(Timestamp::from_millis).or_else(|| crate::current_time().ok());
     instant
-        .map(|at| at.with_timezone(&chrono_tz::Europe::Madrid).to_rfc3339_opts(chrono::SecondsFormat::Millis, false))
+        .map(|at| rfc3339_millis_offset(&at, TimeZone::madrid()))
         .unwrap_or_default()
 }
 fn snake<T: serde::Serialize>(value: &T) -> String {

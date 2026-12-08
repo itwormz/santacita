@@ -1,6 +1,7 @@
 use ceh_core::{
     model::{DocumentId, Observation, PageKind, ProfileId, RequestMethod, SessionId},
     statistics::{CounterKind, EventKey, EventScope, EvidenceId, PublicEvent},
+    time::Timestamp,
 };
 use ceh_store::{periods::Period, statistics::StatisticsReader, writer::StatisticsWriter};
 fn scope() -> EventScope {
@@ -41,7 +42,7 @@ fn persisted_counter_dedup_and_booking_enrichment_preserve_time() {
             .summary(
                 "fixture",
                 Period::All,
-                chrono::DateTime::from_timestamp_millis(event.at).unwrap()
+                Timestamp::from_millis(event.at).unwrap()
             )
             .unwrap()["booking_screens"],
         1

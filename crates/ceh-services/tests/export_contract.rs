@@ -24,9 +24,8 @@ fn calendar_escapes_folds_and_omits_confirmation() {
         "a,b;c\\d\r\nEND:VEVENT\nBEGIN:VEVENT{}",
         "я".repeat(100)
     ));
-    let now = chrono::DateTime::parse_from_rfc3339("2026-10-30T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let now = ceh_core::time::parse_rfc3339("2026-10-30T12:00:00Z")
+        .unwrap();
     let data = calendar(&value, now).unwrap();
     assert!(!data.contains("PRIVATE CONFIRMATION"));
     assert_eq!(data.matches("\r\nBEGIN:VEVENT\r\n").count(), 1);
@@ -42,9 +41,8 @@ fn check_exports_against_python(op: &str) {
         "../../../contracts/fixtures/exports.json"
     ))
     .unwrap();
-    let now = chrono::DateTime::parse_from_rfc3339("2026-10-30T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let now = ceh_core::time::parse_rfc3339("2026-10-30T12:00:00Z")
+        .unwrap();
     let mut checked = 0;
     for case in data["cases"].as_array().unwrap().iter().filter(|case| case["input"]["op"] == op) {
         checked += 1;
@@ -96,9 +94,8 @@ fn achievement_store_is_profile_scoped_and_snapshot_is_immutable() {
     let dir = tempfile::tempdir_in(base).unwrap();
     let store = AchievementStore::new(&dir.path().join("achievements.json"));
     let source = example();
-    let at = chrono::DateTime::parse_from_rfc3339("2026-10-30T12:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let at = ceh_core::time::parse_rfc3339("2026-10-30T12:00:00Z")
+        .unwrap();
     let mut value = store
         .record("fixture", &source["statistics"], &source["appointment"], at)
         .unwrap();
@@ -118,9 +115,8 @@ fn achievement_store_is_profile_scoped_and_snapshot_is_immutable() {
 fn achievement_retains_unknown_legacy_quality_in_private_and_public_views() {
     let dir = tempfile::tempdir().unwrap();
     let store = ceh_services::exports::AchievementStore::new(&dir.path().join("achievements.json"));
-    let at = chrono::DateTime::parse_from_rfc3339("2026-10-31T15:00:00Z")
-        .unwrap()
-        .to_utc();
+    let at = ceh_core::time::parse_rfc3339("2026-10-31T15:00:00Z")
+        .unwrap();
     let stats = json!({"checks":48,"rate_limited":0,"blocked":0,"legacy_unknown_fields":["checks","rate_limited","blocked","UNSAFE"],"confirmation":"PRIVATE"});
     let record = store
         .record("fixture", &stats, &json!({"confirmation":"PRIVATE"}), at)

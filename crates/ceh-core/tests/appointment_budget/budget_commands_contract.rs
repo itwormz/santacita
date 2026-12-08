@@ -1,9 +1,13 @@
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError, TargetSource};
 use ceh_core::budget_commands::{BudgetCommand, apply_budget_command};
-use chrono::{DateTime, Duration, Utc};
+use ceh_core::time::{SignedDuration, Timestamp, parse_rfc3339};
 
-fn utc(text: &str) -> DateTime<Utc> {
-    text.parse().unwrap()
+fn utc(text: &str) -> Timestamp {
+    parse_rfc3339(text).expect("RFC 3339")
+}
+
+fn minutes(value: i64) -> SignedDuration {
+    SignedDuration::seconds(value * 60).expect("minutes in range")
 }
 
 #[test]
@@ -38,18 +42,18 @@ fn a_cod_oper_answer_is_recorded_for_statistics_but_adds_no_pause() {
     let mut budget = AppointmentBudget::default();
     let start = utc("2026-11-03T11:00:00Z");
     budget.submitted(start, &policy);
-    budget.cod_oper(start + Duration::minutes(1), &policy);
+    budget.cod_oper(start + minutes(1), &policy);
     assert!(budget.restricted(), "the possible restriction stays visible");
     assert_eq!(budget.restriction_until(), None, "no pause is scheduled");
-    let summary = budget.summary(start + Duration::minutes(2), &policy, false);
+    let summary = budget.summary(start + minutes(2), &policy, false);
     assert_eq!(summary.cod_oper_count, 1);
     assert!(summary.restricted);
     assert_ne!(summary.wait_reason, Some(ceh_core::appointment_budget::WaitReason::CodOper));
-    assert_eq!(budget.next_submission(start + Duration::minutes(2), &policy, false), start + Duration::minutes(15));
+    assert_eq!(budget.next_submission(start + minutes(2), &policy, false), start + minutes(15));
     // A further attempt does not start a longer pause either.
-    budget.submitted(start + Duration::minutes(15), &policy);
+    budget.submitted(start + minutes(15), &policy);
     assert_eq!(budget.restriction_until(), None);
-    assert_eq!(budget.next_submission(start + Duration::minutes(16), &policy, false), start + Duration::minutes(30));
+    assert_eq!(budget.next_submission(start + minutes(16), &policy, false), start + minutes(30));
 }
 
 #[test]
@@ -85,9 +89,9 @@ fn try_now_command_allows_an_immediate_attempt_keeping_minimum_pause() {
     let mut budget = AppointmentBudget::default();
     let start = utc("2026-11-03T11:00:00Z");
     budget.submitted(start, &policy);
-    budget.cod_oper(start + Duration::minutes(1), &policy);
-    apply_budget_command(&mut budget, &mut policy, BudgetCommand::TryNow, start + Duration::minutes(2)).unwrap();
-    assert_eq!(budget.next_submission(start + Duration::minutes(2), &policy, false), start + Duration::minutes(15));
+    budget.cod_oper(start + minutes(1), &policy);
+    apply_budget_command(&mut budget, &mut policy, BudgetCommand::TryNow, start + minutes(2)).unwrap();
+    assert_eq!(budget.next_submission(start + minutes(2), &policy, false), start + minutes(15));
 }
 
 #[test]
@@ -99,7 +103,7 @@ fn binding_a_copied_document_keeps_todays_manual_target_and_distribution_choice(
     before.set_distribution(false, now, &policy);
     // The document's own saved budget has real usage but none of today's explicit choices.
     let mut bound = AppointmentBudget::default();
-    bound.submitted(now - Duration::hours(1), &policy);
+    bound.submitted(now - SignedDuration::hours(1).expect("hour in range"), &policy);
     bound.carry_today_choices_from(&before, now, &policy);
     let summary = bound.summary(now, &policy, false);
     assert_eq!((summary.sent, summary.manual_target, summary.disabled), (1, Some(12), false));
@@ -125,7 +129,7 @@ fn without_a_minimum_pause_the_next_attempt_is_never_held_back_by_the_previous_o
     let mut budget = AppointmentBudget::default();
     let start = utc("2026-11-03T11:00:00Z");
     budget.submitted(start, &policy);
-    let soon = start + Duration::seconds(10);
+    let soon = start + SignedDuration::seconds(10).expect("seconds in range");
     assert_eq!(budget.next_submission(soon, &policy, false), soon);
     assert_eq!(budget.summary(soon, &policy, false).wait_reason, None);
     // Python's own default is unchanged, so the recorded Python scenarios still replay.

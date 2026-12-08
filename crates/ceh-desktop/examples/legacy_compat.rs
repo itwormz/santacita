@@ -71,9 +71,7 @@ fn run() -> Result<Value, &'static str> {
         .join("../../.local/builds/runtime/legacy-compat")
         .canonicalize()
         .map_err(|_| "copy_root_missing")?;
-    let at = chrono::DateTime::parse_from_rfc3339("2026-10-31T18:00:00Z")
-        .map_err(|_| "clock_invalid")?
-        .to_utc();
+    let at = ceh_core::time::parse_rfc3339("2026-10-31T18:00:00Z").ok_or("clock_invalid")?;
     let mut reports = serde_json::Map::new();
     for case in ["stable", "historical", "json-only", "experimental"] {
         let root = base
@@ -98,10 +96,10 @@ fn run() -> Result<Value, &'static str> {
             legacy_json: Some(root.join("data/profile-statistics.json")),
             backup_directory: root.join("data/migration-backups"),
         };
-        let first = ceh_store::migrate::migrate_paths(&options, at.timestamp_millis())
+        let first = ceh_store::migrate::migrate_paths(&options, at.as_millis())
             .map_err(|_| "migration_failed")?;
         let before = std::fs::read(&options.database).map_err(|_| "database_read_failed")?;
-        let second = ceh_store::migrate::migrate_paths(&options, at.timestamp_millis())
+        let second = ceh_store::migrate::migrate_paths(&options, at.as_millis())
             .map_err(|_| "second_migration_failed")?;
         if !second.already_ready
             || std::fs::read(&options.database).map_err(|_| "database_read_failed")? != before

@@ -3,8 +3,7 @@
 //! Behaviour follows Python 0.3.6 (`app/appointment_budget.py`).
 use crate::appointment_schedule::{attempt_windows, earliest_submission};
 use crate::model::PageKind;
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use chrono_tz::Europe::Madrid;
+use crate::time::{SignedDuration, Timestamp, civil};
 
 /// Adaptive estimates never drop below this many attempts.
 const ADAPTIVE_FLOOR: u32 = 5;
@@ -67,16 +66,16 @@ pub enum BudgetError {
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct RestrictionOffice {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub names: Vec<String>,
     pub result: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct RestrictionEpisode {
-    pub first: DateTime<Utc>,
-    pub last: DateTime<Utc>,
-    pub recovered: DateTime<Utc>,
+    pub first: Timestamp,
+    pub last: Timestamp,
+    pub recovered: Timestamp,
     pub offices: Vec<RestrictionOffice>,
 }
 
@@ -100,7 +99,7 @@ pub enum TargetSource {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct BudgetSummary {
     pub wait_reason: Option<WaitReason>,
-    pub attempt_window: Option<(DateTime<Utc>, DateTime<Utc>)>,
+    pub attempt_window: Option<(Timestamp, Timestamp)>,
     pub target_source: TargetSource,
     pub manual_target: Option<u32>,
     pub adaptive_enabled: bool,
@@ -114,20 +113,20 @@ pub struct BudgetSummary {
     pub no_slots: u32,
     pub immediate_attempt: bool,
     pub cod_oper_count: u32,
-    pub ready: DateTime<Utc>,
+    pub ready: Timestamp,
     pub restricted: bool,
     pub offices: u32,
     pub next_target: Option<u32>,
     pub episode_history: Vec<RestrictionEpisode>,
     pub episode_offices: Vec<RestrictionOffice>,
-    pub first_cod_oper: Option<DateTime<Utc>>,
-    pub last_cod_oper: Option<DateTime<Utc>>,
+    pub first_cod_oper: Option<Timestamp>,
+    pub last_cod_oper: Option<Timestamp>,
 }
 
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct AppointmentBudget {
-    day: Option<NaiveDate>,
+    day: Option<civil::Date>,
     sent: u32,
     banners: u32,
     no_slots: u32,
@@ -141,11 +140,11 @@ pub struct AppointmentBudget {
     manual_target: Option<u32>,
     target_override: Option<u32>,
     next_target: Option<u32>,
-    last_submission: Option<DateTime<Utc>>,
-    first_cod_oper: Option<DateTime<Utc>>,
-    last_cod_oper: Option<DateTime<Utc>>,
-    restriction_until: Option<DateTime<Utc>>,
-    windows: Vec<(DateTime<Utc>, DateTime<Utc>)>,
+    last_submission: Option<Timestamp>,
+    first_cod_oper: Option<Timestamp>,
+    last_cod_oper: Option<Timestamp>,
+    restriction_until: Option<Timestamp>,
+    windows: Vec<(Timestamp, Timestamp)>,
 }
 
 impl AppointmentBudget {
@@ -162,8 +161,8 @@ impl AppointmentBudget {
         self
     }
 
-    pub fn refresh(&mut self, now: DateTime<Utc>, policy: &AppointmentPolicy) {
-        let day = now.with_timezone(&Madrid).date_naive();
+    pub fn refresh(&mut self, now: Timestamp, policy: &AppointmentPolicy) {
+        let day = crate::time::TimeZone::madrid().to_local_datetime(now).date();
         if self.day != Some(day) {
             self.day = Some(day);
             self.manual_target = None;
@@ -199,7 +198,7 @@ impl AppointmentBudget {
     pub fn set_daily_target(
         &mut self,
         target: Option<u32>,
-        now: DateTime<Utc>,
+        now: Timestamp,
         policy: &AppointmentPolicy,
     ) -> Result<(), BudgetError> {
         if target.is_some_and(|value| value == 0 || value > MAX_MANUAL_TARGET) {
@@ -216,7 +215,7 @@ impl AppointmentBudget {
     }
 
     /// Today-only choice; overrides the profile's `distribute_attempts` until midnight.
-    pub fn set_distribution(&mut self, disabled: bool, now: DateTime<Utc>, policy: &AppointmentPolicy) {
+    pub fn set_distribution(&mut self, disabled: bool, now: Timestamp, policy: &AppointmentPolicy) {
         self.refresh(now, policy);
         self.distribution_disabled = disabled;
         self.distribution_enabled_today = !disabled;
@@ -224,7 +223,7 @@ impl AppointmentBudget {
     }
 
     /// Allow one attempt now: skips the window, keeps the minimum pause.
-    pub fn try_now(&mut self, now: DateTime<Utc>, policy: &AppointmentPolicy) {
+    pub fn try_now(&mut self, now: Timestamp, policy: &AppointmentPolicy) {
         self.refresh(now, policy);
         self.immediate_attempt = true;
     }
@@ -239,7 +238,7 @@ impl AppointmentBudget {
     /// A copy-mode profile gets its own budget file once the document is known. Today's explicit
     /// choices made before that (manual target, distribution) must survive the swap
     /// (Python `load_bound_budget`). Choices from another Madrid day are ignored.
-    pub fn carry_today_choices_from(&mut self, previous: &AppointmentBudget, now: DateTime<Utc>, policy: &AppointmentPolicy) {
+    pub fn carry_today_choices_from(&mut self, previous: &AppointmentBudget, now: Timestamp, policy: &AppointmentPolicy) {
         self.refresh(now, policy);
         if previous.day != self.day {
             return;
@@ -269,20 +268,18 @@ impl AppointmentBudget {
         }
     }
 
-    pub fn restriction_until(&self) -> Option<DateTime<Utc>> {
+    pub fn restriction_until(&self) -> Option<Timestamp> {
         self.restriction_until
     }
 
     /// Earliest time the next availability request may be sent; never before `now`.
-    pub fn next_submission(&mut self, now: DateTime<Utc>, policy: &AppointmentPolicy, hot: bool) -> DateTime<Utc> {
+    pub fn next_submission(&mut self, now: Timestamp, policy: &AppointmentPolicy, hot: bool) -> Timestamp {
         self.refresh(now, policy);
         self.recalculate_restriction(policy);
         let restriction = if self.immediate_attempt { None } else { self.restriction_until };
-        let ready = earliest_submission(
-            self.last_submission,
-            restriction,
-            Duration::minutes(i64::from(policy.minimum_pause_minutes)),
-        )
+        let pause =
+            SignedDuration::seconds(i64::from(policy.minimum_pause_minutes) * 60).expect("minutes in range");
+        let ready = earliest_submission(self.last_submission, restriction, pause)
         .map_or(now, |deadline| now.max(deadline));
         let distributes = self.distributes(policy);
         if !distributes {
@@ -307,7 +304,7 @@ impl AppointmentBudget {
             .map_or(ready, |(start, _)| ready.max(*start))
     }
 
-    pub fn submitted(&mut self, now: DateTime<Utc>, policy: &AppointmentPolicy) {
+    pub fn submitted(&mut self, now: Timestamp, policy: &AppointmentPolicy) {
         self.refresh(now, policy);
         self.sent = self.sent.saturating_add(1);
         self.immediate_attempt = false;
@@ -319,7 +316,7 @@ impl AppointmentBudget {
         };
     }
 
-    pub fn cod_oper(&mut self, now: DateTime<Utc>, policy: &AppointmentPolicy) {
+    pub fn cod_oper(&mut self, now: Timestamp, policy: &AppointmentPolicy) {
         self.refresh(now, policy);
         self.cod_oper_count = self.cod_oper_count.saturating_add(1);
         self.immediate_attempt = false;
@@ -338,7 +335,7 @@ impl AppointmentBudget {
 
     pub fn restricted(&self) -> bool { self.first_cod_oper.is_some() }
 
-    pub fn office_during_restriction(&mut self, now: DateTime<Utc>, names: Vec<String>) {
+    pub fn office_during_restriction(&mut self, now: Timestamp, names: Vec<String>) {
         self.offices_during_restriction = self.offices_during_restriction.saturating_add(1);
         self.episode_offices.push(RestrictionOffice { at: now, names, result: None });
     }
@@ -351,7 +348,7 @@ impl AppointmentBudget {
     /// Finalize the last availability request and any office evidence it produced.
     pub fn record_result(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         policy: &AppointmentPolicy,
         kind: PageKind,
         operation_code: bool,
@@ -385,7 +382,7 @@ impl AppointmentBudget {
         }
     }
 
-    pub fn ordinary_result(&mut self, now: DateTime<Utc>) {
+    pub fn ordinary_result(&mut self, now: Timestamp) {
         if let Some(first) = self.first_cod_oper.take() {
             self.episode_history.push(RestrictionEpisode {
                 first,
@@ -401,7 +398,7 @@ impl AppointmentBudget {
         self.restriction_until = None;
     }
 
-    pub fn summary(&mut self, now: DateTime<Utc>, policy: &AppointmentPolicy, hot: bool) -> BudgetSummary {
+    pub fn summary(&mut self, now: Timestamp, policy: &AppointmentPolicy, hot: bool) -> BudgetSummary {
         let ready = self.next_submission(now, policy, hot);
         let attempt_window = if self.sent > 0
             && !self.immediate_attempt
@@ -415,9 +412,10 @@ impl AppointmentBudget {
             None
         };
         let wait_reason = (ready > now).then(|| {
-            let minimum = self
-                .last_submission
-                .and_then(|last| last.checked_add_signed(Duration::minutes(i64::from(policy.minimum_pause_minutes))));
+            let minimum = self.last_submission.and_then(|last| {
+                let pause = SignedDuration::seconds(i64::from(policy.minimum_pause_minutes) * 60)?;
+                last.checked_add_signed(pause)
+            });
             if !self.immediate_attempt && self.restriction_until.is_some_and(|until| until >= ready) {
                 WaitReason::CodOper
             } else if minimum.is_some_and(|minimum| minimum >= ready) {
