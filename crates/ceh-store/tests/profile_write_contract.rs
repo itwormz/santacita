@@ -98,6 +98,33 @@ fn invalid_changes_do_not_rewrite_profile() {
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
 #[test]
+fn a_recoger_profile_is_written_with_the_site_label() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tasks.yml");
+    let original = source();
+    std::fs::write(&path, &original).unwrap();
+    let bundle = decode_profiles(original.as_bytes(), &catalog(), "ru").unwrap();
+    let mut edited = draft(&original);
+    edited.procedure = "recoger".into();
+    edited.office = "Oficina Fixture".into();
+    save_profile(&path, Some("fixture"), edited, bundle.revision(), &catalog()).unwrap();
+    let raw = ceh_store::legacy_yaml::read_document(&path).unwrap();
+    assert_eq!(
+        raw.root().get("tasks").unwrap().sequence().unwrap()[0]
+            .get("request")
+            .unwrap()
+            .get("procedure")
+            .unwrap()
+            .scalar_text()
+            .unwrap(),
+        "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+    );
+    let reloaded = decode_profiles(&std::fs::read(&path).unwrap(), &catalog(), "ru").unwrap();
+    assert_eq!(reloaded.profiles[0].validation.normalized.procedure, "recoger");
+    assert_eq!(reloaded.profiles[0].validation.normalized.office, "Oficina Fixture");
+}
+
+#[test]
 fn unknown_numeric_mapping_keys_keep_their_yaml_type() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("tasks.yml");

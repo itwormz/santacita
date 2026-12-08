@@ -91,6 +91,35 @@ fn loaded_with_protection(protection: &str) -> LoadedProfile {
 }
 
 #[test]
+fn the_recoger_label_loads_as_recoger() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../contracts/fixtures/legacy-profiles.json"
+    ))
+    .unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(fixture["catalog"].clone()).unwrap();
+    for label in [
+        "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+        "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+    ] {
+        let source = format!(
+            "tasks:\n- id: fixture\n  label: Fixture\n  request:\n    province: Fixture Province\n    procedure: {label}\n    office: Oficina Fixture\n    access_mode: certificate\n  applicant:\n    document_type: NIE\n    document_number: X0000000T\n    full_name: FICTITIOUS PERSON\n    nationality: FIXTURE NATIONALITY\n    contact:\n      phone: '600000000'\n      email: fixture@example.test\n"
+        );
+        let loaded = decode_profiles(source.as_bytes(), &catalog, "en")
+            .unwrap()
+            .profiles
+            .into_iter()
+            .next()
+            .unwrap();
+        assert!(
+            loaded.validation.errors.is_empty(),
+            "{label}: {:?}",
+            loaded.validation.errors
+        );
+        assert_eq!(loaded.validation.normalized.procedure, "recoger");
+    }
+}
+
+#[test]
 fn existing_profile_without_distribute_attempts_defaults_to_false() {
     let loaded = loaded_with_protection("");
     assert!(!loaded.appointment_policy.unwrap().distribute_attempts);

@@ -18,6 +18,8 @@ use std::{
 const TIE: &str =
     "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013";
 const REGRESO: &str = "AUTORIZACIÓN DE REGRESO";
+const RECOGER: &str = "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)";
+const RECOGER_ACCENTED: &str = "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)";
 const MAX_NORMALIZED: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileLoadError {
@@ -336,6 +338,7 @@ fn convert(
     let procedure = match procedure.as_str() {
         TIE => "huellas".into(),
         REGRESO => "regreso".into(),
+        RECOGER | RECOGER_ACCENTED => "recoger".into(),
         _ => procedure,
     };
     let sub = request.get("subprocedure");

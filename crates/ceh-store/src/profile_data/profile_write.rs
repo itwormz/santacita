@@ -269,6 +269,8 @@ pub fn save_profile_changes(
         &["request", "procedure"],
         if draft.procedure == "regreso" {
             "AUTORIZACIÓN DE REGRESO"
+        } else if draft.procedure == "recoger" {
+            "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
         } else {
             "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
         },

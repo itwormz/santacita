@@ -366,7 +366,7 @@ impl<'a> StatisticsWriter<'a> {
             ("clave_method", &["movil", "permanente"]),
             ("no_slots_mode", &["salir", "reload", "repeat"]),
             ("applicant_no_slots_mode", &["wait", "continue"]),
-            ("procedure", &["huellas", "regreso"]),
+            ("procedure", &["huellas", "regreso", "recoger"]),
             ("browser", &["firefox", "chrome", "brave", "edge", "chromium", "camoufox"]),
             ("app_version", &["historical"]),
         ] {
