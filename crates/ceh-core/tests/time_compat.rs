@@ -110,10 +110,9 @@ fn parse_rfc3339_matches_chrono() {
         123_456_789
     );
     // The legacy signed extended year this type serializes parses back.
-    assert_eq!(
-        time::parse_rfc3339("-0001-01-01T00:00:00Z"),
-        "-0001-01-01T00:00:00Z".parse::<Timestamp>().ok()
-    );
+    let legacy = time::parse_rfc3339("-0001-01-01T00:00:00Z").unwrap();
+    assert_eq!(legacy, "-0001-01-01T00:00:00Z".parse::<Timestamp>().unwrap());
+    assert_eq!(serde_json::from_str::<S>(r#""-0001-01-01T00:00:00Z""#).unwrap().0, legacy);
 }
 
 #[test]
