@@ -19,8 +19,8 @@ use crate::time::{civil, Timestamp, TimeZone};
 /// fractional second and exactly six digits otherwise. This is the form the
 /// Python 0.3.x line wrote and every reader still expects.
 pub fn store_stamp(at: &Timestamp) -> String {
-    let utc = utc_datetime(at);
-    let digits = if utc.subsec_nanosecond().cast_unsigned() / 1_000 == 0 { 0 } else { 6 };
+    let utc = at.jiff().to_zoned_datetime(tz::TimeZone::UTC).datetime();
+    let digits = if utc.subsec_nanosecond() / 1_000 == 0 { 0 } else { 6 };
     format_rfc3339_civil(&utc, digits, "+00:00")
 }
 
@@ -29,16 +29,28 @@ pub fn store_stamp(at: &Timestamp) -> String {
 /// Python line could write and for fractions past a microsecond.
 pub fn parse_store_stamp(value: &str) -> Option<Timestamp> {
     let time = if let Some(value) = parse_rfc3339(value) {
-        value
+        value.jiff()
     } else {
-        Timestamp::from_utc(parse_local_datetime(value)?)?
+        tz::Offset::UTC.to_timestamp(parse_local_datetime(value)?.jiff()).ok()?
     };
-    let year = time.to_utc_datetime().date().year();
-    if !(1..=9999).contains(&year) || time.subsec_nanos() >= 1_000_000_000 {
+    let year = i32::from(
+        time.to_zoned_datetime(tz::TimeZone::UTC)
+            .datetime()
+            .date()
+            .year(),
+    );
+    if !(1..=9999).contains(&year) || subsec_nanos(time) >= 1_000_000_000 {
         return None;
     }
-    // Drop sub-microsecond digits, like the old `with_nanosecond` step.
-    Timestamp::from_micros(time.as_micros())
+    // Drop sub-microsecond digits, like the old `with_nanosecond` step:
+    // `as_microsecond` truncates toward zero, which would round a pre-epoch
+    // instant *up* across a second boundary, so subtract the remainder of the
+    // non-negative `subsec_nanos` fraction instead.
+    let remainder = i64::from(subsec_nanos(time) % 1_000);
+    time
+        .checked_add(jiff::SignedDuration::from_nanos(-remainder))
+        .ok()
+        .map(Timestamp::from_jiff)
 }
 
 /// A note or timeline stamp in a named zone: millis and a `±HH:MM` offset,
@@ -51,7 +63,7 @@ pub fn zoned_stamp(at: &Timestamp, zone: &TimeZone) -> String {
 /// chrono's `to_rfc3339()`: an AutoSi fraction and a `+00:00` offset. The
 /// serde form is `Display` below, which uses `Z` instead.
 pub fn rfc3339_auto(at: &Timestamp) -> String {
-    format_rfc3339(at.jiff(), subsec_digits(at.subsec_nanos()), "+00:00")
+    format_rfc3339(at.jiff(), subsec_digits(subsec_nanos(at.jiff())), "+00:00")
 }
 
 /// Strict RFC 3339 with an offset or `Z`: chrono rejects leap seconds and
@@ -121,7 +133,7 @@ impl std::fmt::Display for Timestamp {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.pad(&format_rfc3339(
             self.jiff(),
-            subsec_digits(self.subsec_nanos()),
+            subsec_digits(subsec_nanos(self.jiff())),
             "Z",
         ))
     }
@@ -155,8 +167,16 @@ impl<'de> serde::Deserialize<'de> for Timestamp {
     }
 }
 
-fn utc_datetime(at: &Timestamp) -> jiff::civil::DateTime {
-    tz::Offset::UTC.to_datetime(at.jiff())
+/// Sub-second part of an instant in nanoseconds, `0..1_000_000_000`: jiff
+/// reports a signed fraction matching its toward-zero seconds, so a pre-epoch
+/// instant's negative part folds back into the positive range chrono used.
+fn subsec_nanos(at: JTimestamp) -> u32 {
+    let nanos = at.subsec_nanosecond();
+    if nanos < 0 {
+        (1_000_000_000 + nanos) as u32
+    } else {
+        nanos as u32
+    }
 }
 
 /// Chrono's `SecondsFormat::AutoSi` digit count: 0, 3, 6 or 9.
@@ -335,6 +355,26 @@ mod tests {
     }
 
     #[test]
+    fn parse_store_stamp_floors_sub_microsecond_digits() {
+        // The old chrono path dropped sub-microsecond digits by truncating the
+        // non-negative nanosecond field, a floor even before the epoch. jiff's
+        // `as_microsecond` truncates toward zero, so these pre-epoch rows must
+        // keep the seconds form the Python line wrote.
+        assert_eq!(
+            store_stamp(&parse_store_stamp("1969-12-31T23:59:59.9999995Z").unwrap()),
+            "1969-12-31T23:59:59.999999+00:00"
+        );
+        assert_eq!(
+            store_stamp(&parse_store_stamp("1960-01-01T00:00:00.0000005Z").unwrap()),
+            "1960-01-01T00:00:00+00:00"
+        );
+        assert_eq!(
+            store_stamp(&parse_store_stamp("2026-01-01T00:00:00.0000005Z").unwrap()),
+            "2026-01-01T00:00:00+00:00"
+        );
+    }
+
+    #[test]
     fn madrid_millis_offset_always_shows_offset() {
         let summer = parse_rfc3339("2026-06-15T12:00:00Z").unwrap();
         let winter = parse_rfc3339("2026-12-15T12:00:00Z").unwrap();
@@ -363,7 +403,7 @@ mod tests {
     #[test]
     fn parses_rfc3339_offsets_and_z() {
         assert_eq!(parse_rfc3339("2026-11-10T11:00:00Z").unwrap().as_seconds(), 1_794_308_400);
-        assert_eq!(parse_rfc3339("2026-11-10T11:00:00.5+00:00").unwrap().subsec_nanos(), 500_000_000);
+        assert_eq!(parse_rfc3339("2026-11-10T11:00:00.5+00:00").unwrap().jiff().subsec_nanosecond(), 500_000_000);
         assert_eq!(
             parse_rfc3339("2026-11-10T12:00:00+01:00"),
             parse_rfc3339("2026-11-10T11:00:00Z")
@@ -417,7 +457,7 @@ mod tests {
     fn duration_and_timestamp_math() {
         let base = Timestamp::from_millis(1_793_361_600_123).unwrap();
         assert_eq!(base.as_millis(), 1_793_361_600_123);
-        assert_eq!(base.subsec_nanos(), 123_000_000);
+        assert_eq!(base.jiff().subsec_nanosecond(), 123_000_000);
         let pause = SignedDuration::microseconds(1_500).unwrap();
         assert_eq!((base + pause) - base, pause);
         assert_eq!(base.checked_add_signed(pause), Some(base + pause));

@@ -20,10 +20,6 @@ impl Timestamp {
     pub fn from_millis(millis: i64) -> Option<Self> {
         JTimestamp::from_millisecond(millis).ok().map(Self)
     }
-    /// Microseconds since the Unix epoch, or `None` when out of range.
-    pub(crate) fn from_micros(micros: i64) -> Option<Self> {
-        JTimestamp::from_microsecond(micros).ok().map(Self)
-    }
     /// Wraps an instant parsed or built by the wire layer.
     pub(crate) fn from_jiff(at: JTimestamp) -> Self {
         Self(at)
@@ -36,13 +32,6 @@ impl Timestamp {
     pub fn as_millis(self) -> i64 {
         self.0.as_millisecond()
     }
-    /// Whole microseconds since the Unix epoch (floor), like
-    /// `chrono::DateTime::timestamp_micros`.
-    pub(crate) fn as_micros(self) -> i64 {
-        // jiff truncates `as_microsecond` toward zero; derive the floor from
-        // the floored seconds and the nonnegative sub-second nanoseconds.
-        self.as_seconds() * 1_000_000 + i64::from(self.subsec_nanos()) / 1_000
-    }
     /// Whole seconds since the Unix epoch (floor), like `chrono::DateTime::timestamp`.
     pub fn as_seconds(self) -> i64 {
         // jiff truncates toward zero and reports a signed sub-second part.
@@ -50,15 +39,6 @@ impl Timestamp {
             self.0.as_second() - 1
         } else {
             self.0.as_second()
-        }
-    }
-    /// Sub-second part in nanoseconds, `0..1_000_000_000`.
-    pub(crate) fn subsec_nanos(self) -> u32 {
-        let nanos = self.0.subsec_nanosecond();
-        if nanos < 0 {
-            (1_000_000_000 + nanos) as u32
-        } else {
-            nanos as u32
         }
     }
     /// `checked_add_signed` of `chrono::DateTime<Utc>`.
@@ -72,12 +52,6 @@ impl Timestamp {
     /// `naive_utc()` of `chrono::DateTime<Utc>`: the UTC calendar date and time.
     pub fn to_utc_datetime(self) -> civil::DateTime {
         civil::DateTime(tz::Offset::UTC.to_datetime(self.0))
-    }
-    /// `DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc)`: `None` when
-    /// the calendar date and time falls outside jiff's UTC timestamp range,
-    /// which is narrower than the `civil::DateTime` range near year 9999.
-    pub(crate) fn from_utc(local: civil::DateTime) -> Option<Self> {
-        tz::Offset::UTC.to_timestamp(local.0).ok().map(Self)
     }
 }
 
@@ -518,7 +492,12 @@ mod tests {
         assert_eq!(naive.time().minute(), 0);
         assert_eq!(naive.time().second(), 0);
         assert_eq!(naive.time().nanosecond(), 123_456_000);
-        assert_eq!(Timestamp::from_utc(naive), Some(at));
+        // The inverse of `to_utc_datetime`, through the same jiff seam the
+        // wire layer uses: `DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc)`.
+        assert_eq!(
+            Timestamp::from_jiff(tz::Offset::UTC.to_timestamp(naive.0).unwrap()),
+            at
+        );
     }
 
     #[test]
