@@ -3,7 +3,7 @@ use crate::{
     statistics_format::StoreError,
     periods::{Period, bounds},
 };
-use ceh_core::time::{rfc3339_auto, SignedDuration, TimeZone, Timestamp};
+use ceh_core::time::{civil::Date, rfc3339_auto, TimeZone, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -388,9 +388,11 @@ impl<'a> StatisticsReader<'a> {
         let mut observed = Vec::new();
         let mut active = Vec::new();
         // Only rows that end after the period starts and start before this moment can count.
+        // The day margin is taken on the civil date: a timestamp near the range
+        // limit would overflow its arithmetic, while the date clamps at its ends.
         let from_day = b.start
-            .map(|l| (l - SignedDuration::days(1).expect("constant duration")).to_utc_datetime().date().to_string());
-        let to_day = (at + SignedDuration::days(1).expect("constant duration")).to_utc_datetime().date().to_string();
+            .map(|l| l.to_utc_datetime().date().pred_opt().unwrap_or(Date::MIN).to_string());
+        let to_day = at.to_utc_datetime().date().succ_opt().unwrap_or(Date::MAX).to_string();
         for (table, target) in [("active", &mut active), ("observed_active", &mut observed)] {
             let mut stmt = self.db.prepare(&format!(
                 "SELECT start,end FROM {table} WHERE profile=?1 AND (?2 IS NULL OR substr(end,1,10)>=?2) AND substr(start,1,10)<=?3"
@@ -770,13 +772,17 @@ pub fn dashboard(
 const ACTIVE_IN_DAYS_2: &str = "SELECT start,end FROM active WHERE profile=?1 AND (?2 IS NULL OR substr(end,1,10)>=?2) AND (?3 IS NULL OR substr(start,1,10)<=?3)";
 const ACTIVE_IN_DAYS_3: &str = "SELECT start,end,seconds FROM active WHERE profile=?1 AND (?2 IS NULL OR substr(end,1,10)>=?2) AND (?3 IS NULL OR substr(start,1,10)<=?3)";
 fn day_window(b: crate::periods::Bounds) -> (Option<String>, Option<String>) {
-    let day = |at: Timestamp, shift: i64| {
-        (at + SignedDuration::days(shift).expect("day shift in range"))
-            .to_utc_datetime()
-            .date()
-            .to_string()
+    // Step the civil date, not the timestamp: a value at the range limit has
+    // no second to spare, while the date clamps at its own ends.
+    let day = |at: Timestamp,
+               step: fn(Date) -> Option<Date>,
+               limit: Date| {
+        step(at.to_utc_datetime().date()).unwrap_or(limit).to_string()
     };
-    (b.start.map(|at| day(at, -1)), b.end.map(|at| day(at, 1)))
+    (
+        b.start.map(|at| day(at, Date::pred_opt, Date::MIN)),
+        b.end.map(|at| day(at, Date::succ_opt, Date::MAX)),
+    )
 }
 /// Read existing storage only. Missing history is distinct from a failed query.
 /// Schema migration belongs to startup compatibility, never to a dashboard read.
