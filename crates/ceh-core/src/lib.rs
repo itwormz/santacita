@@ -9,6 +9,7 @@ mod search;
 pub use search::flow;
 pub use search::preparation;
 pub use search::recognition;
+pub use search::lot;
 pub use search::recovery;
 
 mod activity;
