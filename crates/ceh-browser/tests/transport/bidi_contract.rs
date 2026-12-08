@@ -59,6 +59,30 @@ fn timeout_poisoning_never_reuses_an_ambiguous_connection() {
     server.join().unwrap();
 }
 #[test]
+fn an_abandoned_best_effort_command_keeps_the_connection_and_its_late_answer_is_skipped() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        let first: serde_json::Value = serde_json::from_str(&ws.read().unwrap().into_text().unwrap()).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        // The window came forward late: its answer arrives after the client gave up on it.
+        ws.send(Message::Text(json!({"type":"success","id":first["id"],"result":{}}).to_string().into())).unwrap();
+        let second: serde_json::Value = serde_json::from_str(&ws.read().unwrap().into_text().unwrap()).unwrap();
+        ws.send(Message::Text(json!({"type":"success","id":second["id"],"result":{"fixture":"next"}}).to_string().into())).unwrap();
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(2)).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_millis(50);
+    assert_eq!(
+        connection.call_or_abandon("browsingContext.activate", json!({}), deadline),
+        Err(ProtocolError::Unavailable)
+    );
+    assert!(connection.available(), "a best-effort timeout does not poison the connection");
+    assert_eq!(connection.call("browsingContext.getTree", json!({})).unwrap(), json!({"fixture":"next"}));
+    server.join().unwrap();
+}
+#[test]
 fn remote_endpoint_is_rejected_before_connecting() {
     assert!(matches!(
         BidiConnection::connect(
