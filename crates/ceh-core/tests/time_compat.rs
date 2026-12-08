@@ -202,6 +202,11 @@ fn rfc3339_uses_legacy_extended_year_for_negative_years() {
     assert_eq!(time::rfc3339_auto(&ts), "-0001-01-01T00:00:00+00:00");
     assert_eq!(ts.to_string(), "-0001-01-01T00:00:00Z");
     assert_eq!(serde_json::to_string(&S(ts)).unwrap(), r#""-0001-01-01T00:00:00Z""#);
+    // The serialized form restores the original timestamp through Serde.
+    assert_eq!(
+        serde_json::from_str::<S>(r#""-0001-01-01T00:00:00Z""#).unwrap(),
+        S(ts)
+    );
     // Ordinary years keep the four-digit form.
     assert_eq!(
         time::rfc3339_auto(&Timestamp::from_millis(0).unwrap()),
