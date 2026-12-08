@@ -25,6 +25,40 @@ fn empty_frame_list_is_rejected_instead_of_panicking() {
     assert!(recognize(&snapshot).is_err());
 }
 
+#[test]
+fn the_madrid_select_sede_snapshot_carries_the_office_prefilter() {
+    // Real facts of the Madrid `selectSede` page (2026-11-26), synthetic labels only, no personal data:
+    // one office select `sede` shares the `acInfo` form with the service select `tramiteGrupo[0]`.
+    let snapshot: PageSnapshot = serde_json::from_str(
+        r##"{
+          "visible": ["body", "#form", "select[id^=\"tramiteGrupo[\"]"],
+          "frames": [{"text": "Seleccione una oficina", "status": 200, "response_matches": true}],
+          "official": true,
+          "endpoint": "selectSede",
+          "prefilter": {
+            "selected": "",
+            "options": ["Seleccione una oficina", "MADRID", "ALICANTE", "99 = Cualquier oficina"],
+            "service_options": ["Extranjería", "Policía"]
+          }
+        }"##,
+    )
+    .unwrap();
+    let prefilter = snapshot.prefilter.expect("the office select shares the service form");
+    assert_eq!(prefilter.selected, "");
+    assert_eq!(prefilter.options.len(), 4);
+    assert_eq!(prefilter.service_options, vec!["Extranjería", "Policía"]);
+}
+
+#[test]
+fn an_old_snapshot_without_a_prefilter_field_still_deserialises() {
+    // `#[serde(default)]` keeps fixtures written before the office filter readable.
+    let snapshot: PageSnapshot = serde_json::from_str(
+        r#"{"visible": ["body"], "frames": [{"text": "x"}], "official": true, "endpoint": "acCitar"}"#,
+    )
+    .unwrap();
+    assert!(snapshot.prefilter.is_none());
+}
+
 fn kind_of(text: &str, status: Option<u16>, matches: bool) -> ceh_core::model::PageKind {
     let snapshot: PageSnapshot = serde_json::from_value(serde_json::json!({
         "visible": ["body", "#form"],
