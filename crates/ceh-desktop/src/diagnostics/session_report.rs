@@ -96,7 +96,6 @@ impl PendingReport {
     }
 }
 
-#[derive(Default)]
 pub struct SessionRecorder {
     rows: VecDeque<Value>,
     context: Value,
@@ -107,6 +106,18 @@ pub struct SessionRecorder {
 }
 
 impl SessionRecorder {
+    /// Nothing remembered: no steps, no context, no search. A `const fn` so the shared copy can start from it in a
+    /// `static`; it is the type's own default.
+    pub const fn default() -> Self {
+        Self {
+            rows: VecDeque::new(),
+            context: Value::Null,
+            last_page_key: None,
+            stale_streak: 0,
+            search: None,
+        }
+    }
+
     /// The facts that stay the same for the whole session: the header row and the settings.
     pub fn set_context(&mut self, header: Value, settings: Value) {
         self.context = json!({"header": header, "settings": settings});
@@ -286,17 +297,11 @@ pub fn live() -> Value {
 }
 thread_local! {
     /// The search worker is one thread for the whole run, so its memory needs no plumbing through the loop.
-    static RECORDER: RefCell<SessionRecorder> = RefCell::new(SessionRecorder::default());
+    static RECORDER: RefCell<SessionRecorder> = const { RefCell::new(SessionRecorder::default()) };
 }
 /// A copy of the newest search's memory that any thread can read: the report a person copies is built from it, also
 /// after the search has ended. A new search clears it.
-static SHARED: std::sync::Mutex<SessionRecorder> = std::sync::Mutex::new(SessionRecorder {
-    rows: VecDeque::new(),
-    context: Value::Null,
-    last_page_key: None,
-    stale_streak: 0,
-    search: None,
-});
+static SHARED: std::sync::Mutex<SessionRecorder> = std::sync::Mutex::new(SessionRecorder::default());
 /// The report of search `search` (its `start_revision`) as of now: `None` before it reached a page, or when the
 /// steps kept are another search's, so a report never mixes one search's state with another's steps.
 pub fn shared_report(version: &str, now: &str, stop: Value, search: u64) -> Option<Value> {
