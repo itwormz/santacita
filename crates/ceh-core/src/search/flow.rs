@@ -233,6 +233,9 @@ pub struct FlowEngine {
     recovery_jitter: f64,
     timings: AssistTimings,
     recovery_attempts: Vec<((PageKind, bool), usize)>,
+    /// The pass has an office information page before the form (Recogida de TIE): the wait for the next
+    /// attempt happens there, before «Entrar», and the form is filled as soon as it opens.
+    waits_before_entry: bool,
     /// Where the flow last stopped to wait for a person (a fixed code, see `hold`).
     hold_reason: std::cell::Cell<Option<&'static str>>,
 }
@@ -264,6 +267,7 @@ impl FlowEngine {
             timings: AssistTimings::default(),
             recovery_jitter: AssistTimings::default().recovery_jitter_seconds()[0],
             recovery_attempts: vec![],
+            waits_before_entry: false,
             hold_reason: std::cell::Cell::new(None),
         }
     }
@@ -1119,8 +1123,13 @@ impl FlowEngine {
         }
         let rechecking_form = observed.kind == PageKind::Applicant && self.round_saw_banner
             && facts.applicant_banner_reload_seconds.is_some();
-        if matches!(observed.kind, PageKind::Applicant | PageKind::RequestMenu)
-            && !rechecking_form
+        self.waits_before_entry |= observed.kind == PageKind::ServiceInfo;
+        let wait_page = if self.waits_before_entry {
+            observed.kind == PageKind::ServiceInfo
+        } else {
+            matches!(observed.kind, PageKind::Applicant | PageKind::RequestMenu) && !rechecking_form
+        };
+        if wait_page
             && matches!(self.phase, None | Some(Phase::Prepared(ActionKind::Applicant)))
             && let Some(deadline) = facts.appointment_ready_at.filter(|deadline| now < *deadline)
         {
