@@ -298,25 +298,35 @@ mod tests {
                 "editMessageText",
                 "editMessageText",
             ] {
-                let mut stream = loop {
-                    match listener.accept() {
-                        Ok((stream, _)) => break stream,
+                // Under load a connection can arrive empty or close before its request line: skip it and
+                // wait for the real request until the deadline, instead of failing on a half-read line.
+                let (mut reader, mut line) = loop {
+                    let stream = match listener.accept() {
+                        Ok((stream, _)) => stream,
                         Err(err)
                             if err.kind() == std::io::ErrorKind::WouldBlock
                                 && Instant::now() < end =>
                         {
                             std::thread::sleep(Duration::from_millis(5));
+                            continue;
                         }
                         Err(err) => panic!("missing local request {expected}: {err}"),
+                    };
+                    // An accepted socket may inherit the listener's non-blocking mode on BSD/macOS.
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    let complete = reader.read_line(&mut line).is_ok_and(|read| read > 0)
+                        && line.split_whitespace().nth(1).is_some();
+                    if complete {
+                        break (reader, line);
                     }
+                    assert!(Instant::now() < end, "missing local request {expected}: incomplete request line");
                 };
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let mut reader = BufReader::new(&mut stream);
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                let path = line.split_whitespace().nth(1).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap().to_owned();
                 assert!(path.ends_with(expected), "{path}");
                 let mut length = 0;
                 loop {
@@ -360,7 +370,7 @@ mod tests {
                 };
                 let response = json!({"ok":true,"result":result}).to_string();
                 write!(
-                    stream,
+                    reader.get_mut(),
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
                     response.len()
                 )
