@@ -17,7 +17,12 @@
       "Europe/Madrid",
       "Atlantic/Canary",
       "UTC"
-    ]
+    ],
+    "recoger_offices": {
+      "Fixture Province": [
+        "Fixture office"
+      ]
+    }
   },
   "cases": [
     {

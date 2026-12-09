@@ -95,3 +95,13 @@ fn recoger_needs_a_nie() {
         );
     }
 }
+
+#[test]
+fn a_recoger_office_must_be_one_that_offers_the_service_in_its_province() {
+    let corpus: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json")).unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(corpus["catalog"].clone()).unwrap();
+    let mut draft = recoger_draft(&corpus);
+    draft.office = "Another office".into();
+    let report = serde_json::to_value(validate_profile(draft, &catalog)).unwrap();
+    assert!(report["errors"].to_string().contains("not present in Recogida catalog"), "{report}");
+}

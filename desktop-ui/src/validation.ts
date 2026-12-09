@@ -5,7 +5,7 @@ export function profileErrors(errors:string[],t:(key:string)=>string):string[]{
 }
 
 export type ApplicantAfterBanner = "restart" | "reload" | "fill";
-export interface Protection {applicant_after_banner?:ApplicantAfterBanner|null;applicant_banner_delay_seconds?:number;confirm_new_round:boolean;daily_target:number;adaptive_target:boolean;distribute_attempts:boolean;retry_after_office:boolean}
+export interface Protection {applicant_after_banner?:ApplicantAfterBanner|null;applicant_banner_delay_seconds?:number;confirm_new_round:boolean;daily_target:number;adaptive_target:boolean;distribute_attempts:boolean;retry_after_office:boolean;working_hours?:string;hot_moments?:string}
 /** Python `AppointmentProtection()` defaults. */
 export const defaultProtection:Protection={confirm_new_round:true,daily_target:10,adaptive_target:true,distribute_attempts:false,retry_after_office:true};
 const integerKeys=['daily_target'] as const;
@@ -20,4 +20,13 @@ export function validateProtection(value:Record<string,unknown>):string[]{
  const delay=value.applicant_banner_delay_seconds;
  if(delay!==undefined&&(typeof delay!=='number'||!Number.isInteger(delay)||delay<1||delay>3600))bad.push('applicant_banner_delay_seconds');
  return bad;
+}
+/** A Recogida de TIE planned day: 1–10 attempts, `HH:MM-HH:MM` working hours with the start first, `HH:MM` hot moments
+ * of two attempts each that fit into the target (the same rules as `AppointmentPolicy::is_valid`). */
+export function plannedDayValid(value:Record<string,unknown>):boolean{
+ const clock=(text:string)=>{const match=/^(\d\d):(\d\d)$/.exec(text);if(!match)return null;const minutes=Number(match[1])*60+Number(match[2]);return Number(match[2])<60&&minutes<=1440?minutes:null;};
+ const [start,end]=String(value.working_hours??'').split('-');const from=clock(start??''),until=clock(end??'');
+ const target=value.daily_target;if(typeof target!=='number'||!Number.isInteger(target)||target<1||target>10)return false;
+ const hot=String(value.hot_moments??'').split(' ').filter(Boolean);
+ return from!==null&&until!==null&&from<until&&hot.every(moment=>{const minute=clock(moment);return minute!==null&&minute<1440;})&&hot.length*2<=target;
 }

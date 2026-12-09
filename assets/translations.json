@@ -1242,7 +1242,12 @@
     "офис из профиля не найден на странице": "the office from the profile is not on the page",
     "в выбранном офисе нет услуги Recoger TIE": "the chosen office does not offer the Recoger TIE service",
     "Сведения об услуге": "Service information",
-    "Открываем форму заявителя": "Opening the applicant form"
+    "Открываем форму заявителя": "Opening the applicant form",
+    "Последний лот: {lot}": "Last lot: {lot}",
+    "Последний лот в офисе: {lot}": "Last lot at the office: {lot}",
+    "Попытки на сегодня закончились": "No attempts left today",
+    "Recogida de TIE": "Recogida de TIE",
+    "Последний лот в офисе: {lot} → {destination}": "Last lot at the office: {lot} → {destination}"
   },
   "es": {
     "Нужна ваша помощь: страница не отвечает": "Se necesita su ayuda: la página no responde",
@@ -2487,6 +2492,11 @@
     "офис из профиля не найден на странице": "la oficina del perfil no está en la página",
     "в выбранном офисе нет услуги Recoger TIE": "la oficina elegida no ofrece el trámite Recoger TIE",
     "Сведения об услуге": "Información del trámite",
-    "Открываем форму заявителя": "Abriendo el formulario del solicitante"
+    "Открываем форму заявителя": "Abriendo el formulario del solicitante",
+    "Последний лот: {lot}": "Último lote: {lot}",
+    "Последний лот в офисе: {lot}": "Último lote en la oficina: {lot}",
+    "Попытки на сегодня закончились": "No quedan intentos para hoy",
+    "Recogida de TIE": "Recogida de TIE",
+    "Последний лот в офисе: {lot} → {destination}": "Último lote en la oficina: {lot} → {destination}"
   }
 }

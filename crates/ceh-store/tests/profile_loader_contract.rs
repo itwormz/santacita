@@ -41,6 +41,7 @@ fn loading_a_chosen_file_does_not_rewrite_it_or_touch_secret_store() {
         provinces: vec![],
         nationalities: vec![],
         barcelona_offices: vec![],
+        recoger_offices: Default::default(),
         timezones: vec!["Europe/Madrid".into()],
     };
     let bundle = read_profiles(&path, &catalog, "en").unwrap();
@@ -61,6 +62,7 @@ fn missing_file_is_a_clean_first_start_without_creating_it() {
         provinces: vec![],
         nationalities: vec![],
         barcelona_offices: vec![],
+        recoger_offices: Default::default(),
         timezones: vec!["Europe/Madrid".into()],
     };
     let bundle = read_profiles(&path, &catalog, "es").unwrap();
@@ -96,7 +98,8 @@ fn the_recoger_label_loads_as_recoger() {
         "../../../contracts/fixtures/legacy-profiles.json"
     ))
     .unwrap();
-    let catalog: ProfileCatalog = serde_json::from_value(fixture["catalog"].clone()).unwrap();
+    let mut catalog: ProfileCatalog = serde_json::from_value(fixture["catalog"].clone()).unwrap();
+    catalog.recoger_offices.insert("Fixture Province".into(), vec!["Oficina Fixture".into()]);
     for label in [
         "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
         "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
@@ -116,6 +119,9 @@ fn the_recoger_label_loads_as_recoger() {
             loaded.validation.errors
         );
         assert_eq!(loaded.validation.normalized.procedure, "recoger");
+        // Recogida always runs a planned day: 08:00–20:00 by default, at most ten attempts.
+        let policy = loaded.appointment_policy.expect("policy");
+        assert_eq!((policy.working_hours.as_str(), policy.daily_target, policy.adaptive_target), ("08:00-20:00", 10, false));
     }
 }
 
@@ -149,7 +155,7 @@ fn non_boolean_distribute_attempts_is_rejected() {
 
 #[test]
 fn python_beta_opt_in_is_loaded_strictly_and_survives_saving(){
-    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],timezones:vec!["Europe/Madrid".into()]};
+    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],recoger_offices:Default::default(),timezones:vec!["Europe/Madrid".into()]};
     for (value,expected) in [("true",true),("false",false),("'false'",false),("1",false),("null",false)]{
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("tasks.yml");
         std::fs::write(&path,format!("tasks: []\ndesktop: {{beta_updates: {value}}}\n")).unwrap();
@@ -184,7 +190,7 @@ fn banner_modes_read_new_settings_and_use_five_seconds_when_no_delay_is_saved() 
 
 #[test]
 fn keeping_the_computer_awake_is_on_by_default_and_a_choice_survives_saving(){
-    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],timezones:vec!["Europe/Madrid".into()]};
+    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],recoger_offices:Default::default(),timezones:vec!["Europe/Madrid".into()]};
     for (desktop,expected) in [("{}",true),("{prevent_sleep: false}",false),("{prevent_sleep: true}",true)]{
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("tasks.yml");
         std::fs::write(&path,format!("tasks: []\ndesktop: {desktop}\n")).unwrap();

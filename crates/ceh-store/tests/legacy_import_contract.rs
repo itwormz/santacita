@@ -1,7 +1,8 @@
 use ceh_core::profiles::ProfileCatalog;
 use ceh_store::legacy_import::{ImportError, Report, candidates, import as import_with};
 fn catalog() -> ProfileCatalog {
-    ProfileCatalog { provinces: vec!["Fixture Province".into()], nationalities: vec!["FIXTURE NATIONALITY".into()], barcelona_offices: vec![], timezones: vec!["Europe/Madrid".into(), "UTC".into()] }
+    ProfileCatalog { provinces: vec!["Fixture Province".into()], nationalities: vec!["FIXTURE NATIONALITY".into()], barcelona_offices: vec![],
+        recoger_offices: Default::default(), timezones: vec!["Europe/Madrid".into(), "UTC".into()] }
 }
 fn import(source: &Path, target: &Path) -> Result<Report, ImportError> {
     import_with(source, target, &catalog())

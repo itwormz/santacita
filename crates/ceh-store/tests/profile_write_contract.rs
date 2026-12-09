@@ -8,6 +8,7 @@ fn catalog() -> ProfileCatalog {
         provinces: vec!["Fixture Province".into()],
         nationalities: vec!["FIXTURE NATIONALITY".into()],
         barcelona_offices: vec![],
+        recoger_offices: [("Fixture Province".to_owned(), vec!["Oficina Fixture".to_owned()])].into(),
         timezones: vec!["Europe/Madrid".into()],
     }
 }

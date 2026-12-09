@@ -5,7 +5,7 @@ import type {Timings} from './timings';
 import {invoke,isTauri} from '@tauri-apps/api/core';
 import {sharedRequest} from './shared-request';
 import {version} from '../package.json';
-export interface ProfileSummary {id:string;label:string;procedure:string;province:string;valid:boolean}
+export interface ProfileSummary {id:string;label:string;procedure:string;province:string;office?:string;valid:boolean}
 export interface Preferences {dark:boolean;diagnostics:boolean;sound:boolean;language:string;automatic_updates:boolean;beta_updates:boolean;prevent_sleep:boolean}
 export interface Bootstrap {preview_source?:string;version:string;profiles:ProfileSummary[];preferences:Preferences;selected_profile:string|null;browser_connected:boolean;import_incomplete?:boolean}
 export async function bootstrap():Promise<{data:Bootstrap;native:boolean}>{
@@ -14,7 +14,7 @@ export async function bootstrap():Promise<{data:Bootstrap;native:boolean}>{
 }
 export interface ProfileDraft {id:string;label:string;enabled:boolean;procedure:string;province:string;office:string;document_type:string;document_number:string;full_name:string;nationality:string;phone:string;email:string;access_mode:string;clave_method:string;fill_mode:string;no_slots_mode:string;applicant_no_slots_mode:string;subprocedure:string|null;timezone:string;browser_session:string;browser?:string}
 export type AppointmentProtection = import('./validation').Protection;
-export interface ProfileEditorData {draft:ProfileDraft;revision:string;timings:Timings;protection:AppointmentProtection;provinces:string[];nationalities:string[]}
+export interface ProfileEditorData {draft:ProfileDraft;revision:string;timings:Timings;protection:AppointmentProtection;provinces:string[];nationalities:string[];recoger_offices?:Record<string,string[]>}
 export async function loadEditor(id:string|null):Promise<ProfileEditorData>{if(!isTauri())throw new Error('native_required');return invoke('profile_editor',{id});}
 export async function saveProfile(id:string|null,draft:ProfileDraft,revision:string,timings:Timings|null=null,notifications:NotificationDraft|null=null,protection:AppointmentProtection|null=null):Promise<{id:string;revision:string}>{if(!isTauri())throw new Error('native_required');return invoke('save_profile',{id,draft,revision,timings,notifications,protection});}
 
@@ -72,8 +72,8 @@ export async function updateInstall():Promise<void>{await invoke('update_install
 export async function checkUpdates():Promise<UpdateStatus>{if(!isTauri())throw new Error('native_required');return invoke('check_updates');}
 export async function openPublicLink(target:'github'|'readme'|'issues'|'releases'|'firefox'|'chrome'|'brave'|'edge'|'chromium'|'sponsor'|'crypto',language:string):Promise<void>{if(!isTauri())throw new Error('native_required');await invoke('open_public_link',{target,language});}
 
-export interface SearchRow {id:number;time:number;stage:string|null;status:string;event:string;destination:string|null;offices:string[];selected_office:string;submitted:boolean;checked:boolean;applicant_continue:boolean;booking_details:{office?:string|null;offers?:{date?:string;time?:string}[]};deadline:number|null}
-export interface SearchSnapshot {worker_idle_ms?:number|null;profile:string|null;active:boolean;paused:boolean;manual:boolean;browser_pid:number|null;page:string|null;deadline:number|null;attention:boolean;error:string|null;warning:string|null;report_id:string|null;rows:SearchRow[];counters:{checks:number};appointment_budget:BudgetSummary|null;revision:number}
+export interface SearchRow {lot?:string;id:number;time:number;stage:string|null;status:string;event:string;destination:string|null;offices:string[];selected_office:string;submitted:boolean;checked:boolean;applicant_continue:boolean;booking_details:{office?:string|null;offers?:{date?:string;time?:string}[]};deadline:number|null}
+export interface SearchSnapshot {worker_idle_ms?:number|null;profile:string|null;active:boolean;paused:boolean;manual:boolean;browser_pid:number|null;page:string|null;deadline:number|null;attention:boolean;error:string|null;warning:string|null;report_id:string|null;rows:SearchRow[];counters:{checks:number};appointment_budget:BudgetSummary|null;revision:number;lot?:string|null}
 export async function searchSnapshot():Promise<SearchSnapshot>{return invoke('search_snapshot');}
 export async function startSearch(id:string):Promise<void>{return invoke('search_start',{id});}
 export async function controlSearch(command:'pause'|'resume'|'stop'):Promise<void>{return invoke('search_control',{command});}

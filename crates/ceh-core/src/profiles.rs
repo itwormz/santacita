@@ -48,6 +48,9 @@ pub struct ProfileCatalog {
     pub provinces: Vec<String>,
     pub nationalities: Vec<String>,
     pub barcelona_offices: Vec<String>,
+    /// Offices that offer Recogida de TIE, by province (`catalogs/recogida-offices-*.json`).
+    #[serde(default)]
+    pub recoger_offices: std::collections::BTreeMap<String, Vec<String>>,
     /// Supplied by the runtime's IANA timezone provider, not a hardcoded shortlist.
     pub timezones: Vec<String>,
 }
@@ -182,6 +185,13 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     }
     if value.procedure == "recoger" && value.office.is_empty() {
         reject("request.office is required for recoger");
+    } else if value.procedure == "recoger"
+        && !catalog
+            .recoger_offices
+            .get(&value.province)
+            .is_some_and(|offices| offices.contains(&value.office))
+    {
+        reject("request.office is not present in Recogida catalog");
     }
     if value.subprocedure.as_ref().is_some_and(|s| !s.is_empty()) {
         reject("request.subprocedure must be null in the supported flows");
