@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+### New
+
+- Recogida de TIE: the app can now book the collection of a ready card. Choose the procedure and the office that holds your card in the profile; no certificate or Cl@ve is needed. The app picks exactly that office on the site and never “Cualquier oficina” or another one; if the office is missing from the page or does not offer the service, the search stops and says so.
+- A Recogida search spends its ten daily attempts by plan: the first when you start (within working hours, 08:00–20:00 by default), the rest spread over the day, and two after each key moment you add, 30 s and 2:30 after it. Between attempts it waits on the office page and enters your data only when the attempt is due. “Try now” starts a pass at once.
+- The search screen, the work journal and the Telegram /status show the last lot handed out at your office.
+- If you type or click on the page while the search is waiting, the search pauses itself, so the app never acts on the page at the same time as you. Scrolling only stops the app's cursor for a minute.
+
 ### Fixes
 
+- On macOS, Firefox started while the app was in the background could stay behind other windows, and every later step then failed with “navigate Unavailable”. The app now goes on without bringing the window forward.
 - Replaced the unmaintained date libraries chrono and chrono-tz with jiff (security advisories RUSTSEC-2026-0543 and RUSTSEC-2026-0555). Saved history, statistics, profiles and calendar exports keep exactly the same format.
 
 ### Refactoring
