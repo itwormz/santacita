@@ -26,7 +26,7 @@ pub fn store_stamp(at: &Timestamp) -> String {
 
 /// Reads a stored timestamp: RFC 3339, the naive forms a Python row could
 /// hold, or a date alone (midnight UTC). `None` outside the years the
-/// Python line could write and for fractions past a microsecond.
+/// Python line could write; digits past a microsecond are dropped.
 pub fn parse_store_stamp(value: &str) -> Option<Timestamp> {
     let time = if let Some(value) = parse_rfc3339(value) {
         value.jiff()
@@ -39,7 +39,7 @@ pub fn parse_store_stamp(value: &str) -> Option<Timestamp> {
             .date()
             .year(),
     );
-    if !(1..=9999).contains(&year) || subsec_nanos(time) >= 1_000_000_000 {
+    if !(1..=9999).contains(&year) {
         return None;
     }
     // Drop sub-microsecond digits, like the old `with_nanosecond` step:

@@ -276,3 +276,11 @@ fn an_exported_stamp_keeps_its_own_offset_as_chrono_wrote_it() {
     assert_eq!(wire::normalize_rfc3339("10000-01-01T00:00:00Z"), None);
     assert_eq!(wire::normalize_rfc3339("2026-09-27 14:00:00"), None);
 }
+
+#[test]
+fn a_stored_stamp_drops_digits_past_a_microsecond() {
+    let parsed = wire::parse_store_stamp("2026-10-30T12:00:00.123456789+00:00").expect("nanoseconds are read");
+    assert_eq!(wire::store_stamp(&parsed), "2026-10-30T12:00:00.123456+00:00");
+    let before_epoch = wire::parse_store_stamp("1969-12-31T23:59:59.999999999+00:00").expect("before the epoch too");
+    assert_eq!(wire::store_stamp(&before_epoch), "1969-12-31T23:59:59.999999+00:00");
+}
