@@ -26,9 +26,9 @@ test('offices, manual states and control rows have their own texts',()=>{
  assert.equal(journalMessage(row({event:'finish',status:'cancelled'})).template,'Работа прервана пользователем');
  assert.equal(journalMessage(row({event:'flow_restart',stage:null,status:'new_pass'})).template,'Начинаем новый проход');
 });
-test('every template has an English and a Spanish translation',()=>{
+test('every template has an English, Spanish and Simplified Chinese translation',()=>{
  const messages=JSON.parse(readFileSync(new URL('../src/messages.json',import.meta.url)));
- for(const template of journalTemplates)for(const language of ['en','es'])assert.ok(messages[language][template],`${language}: ${template}`);
+ for(const template of journalTemplates)for(const language of ['en','es','zh'])assert.ok(messages[language][template],`${language}: ${template}`);
 });
 
 test('a reset to the first page says so plainly',()=>{

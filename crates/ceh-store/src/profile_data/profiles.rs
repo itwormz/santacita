@@ -452,13 +452,13 @@ fn load_document(
         profiles.push(profile);
     }
     let diagnostics = mapping(settings.get("diagnostics"), &empty)?;
-    let system = if matches!(system_language, "ru" | "en" | "es") {
+    let system = if matches!(system_language, "ru" | "en" | "es" | "zh") {
         system_language
     } else {
         "en"
     };
     let language = match desktop.get("language") {
-        Some(RawValue::String(s)) if matches!(s.as_str(), "ru" | "en" | "es") => s.clone(),
+        Some(RawValue::String(s)) if matches!(s.as_str(), "ru" | "en" | "es" | "zh") => s.clone(),
         _ => system.into(),
     };
     let preferences = DesktopPreferences {

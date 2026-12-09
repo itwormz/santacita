@@ -12,7 +12,7 @@ export function metricValue(values:Summary,key:string):number|null {
 }
 export function formatDuration(seconds:number|null,language:string):string {
  if(seconds===null||!Number.isFinite(seconds)||seconds<0)return '—';
- const minutes=Math.floor(seconds/60);const hours=Math.floor(minutes/60);const unit=language==='ru'?['ч','мин']:['h','min'];
+ const minutes=Math.floor(seconds/60);const hours=Math.floor(minutes/60);const unit=language==='ru'?['ч','мин']:language==='zh'?['小时','分钟']:['h','min'];
  return hours?`${hours} ${unit[0]}${minutes%60?` ${minutes%60} ${unit[1]}`:''}`:`${minutes} ${unit[1]}`;
 }
 export function stamp(raw:unknown,language:string):string {

@@ -11,12 +11,12 @@ function literals(code){
  for(const match of code.matchAll(/(?<![\w$.])t\([^()'"]*\?\s*'((?:[^'\\\n]|\\.)*)'\s*:\s*'((?:[^'\\\n]|\\.)*)'\s*\)/g)){found.add(unescape(match[1]));found.add(unescape(match[2]));}
  return found;
 }
-test('every interface string passed to t() has a real English and Spanish translation',()=>{
+test('every interface string passed to t() has a real English, Spanish and Simplified Chinese translation',()=>{
  const missing=[];let total=0;
  for(const file of readdirSync(sources).filter(name=>/\.(svelte|ts)$/.test(name))){
   for(const key of literals(readFileSync(new URL(file,sources),'utf8'))){
    total++;if(SAME.has(key)||!/[\p{L}]/u.test(key))continue;
-   for(const language of ['en','es']){
+   for(const language of ['en','es','zh']){
     const value=additions[language]?.[key]??catalog[language]?.[key];
     if(typeof value!=='string'||!value.trim()||value===key)missing.push(`${language}: ${file}: ${key}`);
    }
@@ -31,7 +31,7 @@ test('the extractor reads single, double quoted, escaped and ternary literals',(
 });
 test('a key present in both catalogs has the same text in both, so the window and the notifications speak alike',()=>{
  const differing=[];
- for(const language of ['en','es'])for(const [key,text] of Object.entries(additions[language]??{}))
+ for(const language of ['en','es','zh'])for(const [key,text] of Object.entries(additions[language]??{}))
   if(key in (catalog[language]??{})&&catalog[language][key]!==text)differing.push(`${language}: ${key}`);
  assert.deepEqual(differing,[],`texts differ between messages.json and translations.json:\n${differing.join('\n')}`);
 });
