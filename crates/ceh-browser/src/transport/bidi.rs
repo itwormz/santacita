@@ -418,6 +418,26 @@ impl BidiConnection {
         self.cursor = sent.then_some(end);
         Some(motion.next_in_ms)
     }
+    /// What a person did on the page since the last look, while the app only waits on it. The app's own idle
+    /// moves are pointer moves only, so a key, a click, a typed value or a wheel turn is the person's. `restart`
+    /// forgets anything seen before (the app's own typing and clicks before the wait). Unknown on a failed read.
+    pub fn person_activity(&mut self, context: &str, restart: bool) -> PersonActivity {
+        let expression = format!(
+            "(()=>{{const g=globalThis;if(!g.__cehPerson){{const s={{act:0,look:0}};g.__cehPerson=s;\
+for(const t of ['keydown','input','mousedown','touchstart'])document.addEventListener(t,()=>{{s.act=1}},true);\
+document.addEventListener('wheel',()=>{{s.look=1}},{{capture:true,passive:true}});}}\
+const s=g.__cehPerson;const seen={restart}?'':s.act?'act':s.look?'look':'';s.act=0;s.look=0;return seen;}})()"
+        );
+        let result = self.call(
+            "script.evaluate",
+            serde_json::json!({"expression":expression,"target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}),
+        );
+        match result.ok().and_then(|value| value["result"]["value"].as_str().map(str::to_owned)).as_deref() {
+            Some("act") => PersonActivity::Acts,
+            Some("look") => PersonActivity::Looks,
+            _ => PersonActivity::None,
+        }
+    }
     /// The pause between wheel notches for the next scrolls (the profile's scroll timing).
     pub fn set_scroll_pause(&mut self, pause_ms: (u64, u64)) {
         if pause_ms.0 <= pause_ms.1 {
@@ -455,4 +475,14 @@ impl BidiConnection {
     pub(crate) fn pending_events(&self) -> &[Value] {
         &self.events
     }
+}
+
+/// A person's own input on a page the app only waits on (see [`BidiConnection::person_activity`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonActivity {
+    None,
+    /// Scrolls the page: the app keeps its pointer still for a while.
+    Looks,
+    /// Types, clicks or fills a field: the page is the person's, the app pauses.
+    Acts,
 }

@@ -622,6 +622,11 @@ fn run_owned(
         let mut read_document: Option<String> = None;
         // When the cursor next stirs while the page is only waited on.
         let mut idle_at = Instant::now() + Duration::from_secs(3);
+        // A person's own input while the app only waits: a scroll stills the cursor for a minute, typing or a
+        // click pauses the search. `person_watched` is false until the current wait has been looked at once.
+        let mut person_watched = false;
+        let mut person_at = Instant::now();
+        let mut still_until = Instant::now();
         // The page the search last saw, and the document of an action the browser did not complete: when the page is
         // read again and is still that document, the search starts a new pass (Python `recover_timeout`).
         let mut last_kind: Option<PageKind> = None;
@@ -998,7 +1003,26 @@ fn run_owned(
                 // So does it end a silence of the page: time spent paused is not the page's silence.
                 unresponsive_ended |= unresponsive.answered();
             }
-            if !paused && !manual && (wait || Instant::now() < retry_at) && Instant::now() >= idle_at {
+            let waiting = !paused && !manual && (wait || Instant::now() < retry_at);
+            if !waiting {
+                person_watched = false;
+            } else if Instant::now() >= person_at {
+                person_at = Instant::now() + Duration::from_millis(700);
+                match browser.connection().person_activity(&context, !person_watched) {
+                    ceh_browser::bidi::PersonActivity::Acts => {
+                        // The page is the person's now: nothing of the app's may move or type on it.
+                        driver.pause(mono()).map_err(|_| "search_control_failed")?;
+                        stats.set_phase(&mut db, "paused", wall()?, mono()).map_err(|_| "statistics_unavailable")?;
+                        journal.event(JournalEvent::Pause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
+                        person_watched = false;
+                        continue;
+                    }
+                    ceh_browser::bidi::PersonActivity::Looks => still_until = Instant::now() + Duration::from_secs(60),
+                    ceh_browser::bidi::PersonActivity::None => {}
+                }
+                person_watched = true;
+            }
+            if waiting && Instant::now() >= idle_at && Instant::now() >= still_until {
                 let seed = u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().map_err(|_| "search_unavailable")?);
                 idle_at = Instant::now() + Duration::from_millis(driver.idle_motion(browser.connection(), &context, seed).unwrap_or(4000));
             }
