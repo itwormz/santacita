@@ -195,3 +195,22 @@ fn a_missing_browser_ends_the_open_step_and_leaves_an_explicit_failure_row() {
     assert_eq!(row.status, JournalStatus::Failed);
     assert_eq!(row.ended_at, Some(1_000));
 }
+
+#[test]
+fn the_recogida_pass_reloads_the_office_page_without_a_warning_and_names_the_lot_once() {
+    let doc = |name: &str| DocumentId::new(name).unwrap();
+    let mut journal = PageJournal::new();
+    journal.observe(doc("sede-1"), PageKind::Procedure, false, 1).unwrap();
+    // Choosing the office reloads the same page: an expected step, not «Страница обновилась».
+    journal.observe(doc("sede-2"), PageKind::Procedure, false, 2).unwrap();
+    journal.observe(doc("info-1"), PageKind::ServiceInfo, false, 3).unwrap();
+    journal.lot("207");
+    journal.lot("208");
+    journal.observe(doc("entry-1"), PageKind::Applicant, false, 4).unwrap();
+    journal.observe(doc("info-2"), PageKind::ServiceInfo, false, 5).unwrap();
+    journal.lot("209");
+    let rows = journal.rows();
+    assert_eq!(rows[0].status, JournalStatus::Passed, "{:?}", rows[0]);
+    let lots: Vec<_> = rows.iter().filter(|row| !row.lot.is_empty()).map(|row| row.lot.as_str()).collect();
+    assert_eq!(lots, ["207"], "once a run, the first one read");
+}

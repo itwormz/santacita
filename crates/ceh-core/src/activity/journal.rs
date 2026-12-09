@@ -105,7 +105,8 @@ fn expected(from: PageKind, to: PageKind) -> bool {
     use PageKind::*;
     match from {
         Province => to == Procedure,
-        Procedure => matches!(to, Auth | AuthWait | ServiceInfo | Applicant | ApplicantNoSlots),
+        // The office chosen before the service (Recogida de TIE) reloads the same page on purpose.
+        Procedure => matches!(to, Procedure | Auth | AuthWait | ServiceInfo | Applicant | ApplicantNoSlots),
         ServiceInfo => matches!(to, Applicant | ApplicantNoSlots),
         Auth => matches!(to, AuthWait | Applicant | ApplicantNoSlots),
         AuthWait => matches!(to, Applicant | ApplicantNoSlots | RequestMenu),
