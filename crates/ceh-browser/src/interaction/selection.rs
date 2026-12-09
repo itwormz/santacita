@@ -196,13 +196,14 @@ pub fn prepare_selection(
     let prefilter_step = selection.action == ActionKind::Procedure && selection.office().is_some();
     let payload = |operation: &str| selection.payload(operation);
     let choice = typed_select::Choice { action: selection.action, script: SCRIPT, payload: &payload };
-    let mut office_seen = false;
+    // The office stands and its redrawn service list lacks the wanted label (the last turn said so).
+    let mut service_missing = false;
     while Instant::now() < deadline {
         if prefilter_step {
             let fresh = fresh_page(connection, observer, selection)?;
             if let Some(prefilter) = &fresh.page.snapshot.prefilter {
                 match prepare_prefilter(
-                    connection, gate, guard, selection, &fresh, prefilter, &mut office_seen,
+                    connection, gate, guard, selection, &fresh, prefilter, &mut service_missing,
                 )? {
                     PrefilterStep::Continue => {
                         std::thread::sleep(Duration::from_millis(100).min(deadline.saturating_duration_since(Instant::now())));
@@ -223,8 +224,9 @@ pub fn prepare_selection(
             }
         }
     }
-    // The office was chosen and the page settled, yet the wanted service never appeared in its list.
-    if office_seen {
+    // The office was chosen and the page settled, yet the wanted service never appeared in its list. A service
+    // that is listed but could not be chosen in time is an ordinary failure, not a missing service.
+    if service_missing {
         return Ok(prepare_stopped(PreparationStop::ServiceNotOffered));
     }
     Ok(PreparationOutcome::Failed)
@@ -270,7 +272,7 @@ fn prepare_prefilter(
     selection: &Selection,
     fresh: &ObservedPage,
     prefilter: &Prefilter,
-    office_seen: &mut bool,
+    service_missing: &mut bool,
 ) -> Result<PrefilterStep, BrowserError> {
     let office = selection.office().unwrap_or_default();
     match decide_prefilter(prefilter, office, &selection.labels) {
@@ -288,12 +290,12 @@ fn prepare_prefilter(
         }
         // (b) the service list is the redrawn one; wait (within the caller's budget) for the wanted label.
         PrefilterDecision::ServiceMissing => {
-            *office_seen = true;
+            *service_missing = true;
             Ok(PrefilterStep::Continue)
         }
         // (c) choose the service, then verify office and service before the form is submitted.
         PrefilterDecision::SelectService => {
-            *office_seen = true;
+            *service_missing = false;
             let mut permit = gate.begin_preparation(guard, &fresh.observation, selection.action)?;
             for _ in 0..3 {
                 match mutation::perform(connection, &mut permit, fresh, selection.service_payload("select"), SCRIPT)? {
