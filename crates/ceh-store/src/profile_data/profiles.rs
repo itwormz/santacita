@@ -389,6 +389,10 @@ fn convert(
         None => Some(ceh_core::appointment_budget::AppointmentPolicy::default().without_minimum_pause()),
         Some(raw) => parse_appointment_policy(raw, budget).ok(),
     };
+    // Recogida de TIE always runs a planned day: ten attempts at most, by plan, within working hours.
+    let appointment_policy = appointment_policy
+        .map(|policy| if validation.normalized.procedure == "recoger" { policy.planned_day() } else { policy })
+        .filter(|policy| policy.is_valid());
     if appointment_policy.is_none() {
         validation.errors.push("Invalid appointment protection settings".into());
     }
