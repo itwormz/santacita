@@ -5,7 +5,7 @@
 <h1 align="center">SantaCita</h1>
 
 <p align="center">
-  Asistente para citas de <b>Toma de huellas / TIE</b> y <b>Autorización de regreso</b> en ICP Plus.<br>
+  Asistente para citas de <b>Toma de huellas / TIE</b>, <b>Autorización de regreso</b> y <b>Recogida de TIE</b> en ICP Plus.<br>
   <sub>Gratis · Código disponible · macOS, Windows, Linux</sub>
 </p>
 
@@ -28,13 +28,13 @@ Si la aplicación te ha ayudado, agradecería una donación para apoyar su desar
 [![Apoyar en GitHub](https://img.shields.io/badge/Apoyar%20en%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donar con criptomonedas](https://img.shields.io/badge/Donar%20con%20criptomonedas-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita es una aplicación de escritorio que ayuda a conseguir cita para Toma de huellas / TIE y Autorización de regreso. Abre sola la web de citas, la vigila, introduce sus datos cuando hace falta y le lleva hasta la pantalla de selección de cita, respetando los límites del sitio. Usted elige la hora y lee el CAPTCHA. Responder al CAPTCHA en el chat vinculado de Telegram autoriza la reserva de esa cita.
+SantaCita es una aplicación de escritorio que ayuda a conseguir cita para Toma de huellas / TIE, Autorización de regreso y la recogida de la tarjeta ya hecha (Recogida de TIE). Abre sola la web de citas, la vigila, introduce sus datos cuando hace falta y le lleva hasta la pantalla de selección de cita, respetando los límites del sitio. Usted elige la hora y lee el CAPTCHA. Responder al CAPTCHA en el chat vinculado de Telegram autoriza la reserva de esa cita.
 
 La aplicación funciona con el navegador que ya tiene instalado en el ordenador.
 
 ## 🔐 Se necesita certificado o Cl@ve
 
-Hoy es prácticamente imposible conseguir una cita sin certificado digital o [Cl@ve](https://clave.gob.es). Si no tiene ninguno, obtenga primero uno: [certificado de persona física (FNMT)](https://www.sede.fnmt.gob.es/certificados/persona-fisica) o Cl@ve. El trámite es sencillo. El bot accede a la web precisamente de esta forma.
+Hoy es prácticamente imposible conseguir una cita sin certificado digital o [Cl@ve](https://clave.gob.es). Si no tiene ninguno, obtenga primero uno: [certificado de persona física (FNMT)](https://www.sede.fnmt.gob.es/certificados/persona-fisica) o Cl@ve. El trámite es sencillo. El bot accede a la web precisamente de esta forma. Para Recogida de TIE no hace falta acceder.
 
 ## 🤖 Cómo funciona el bot
 
@@ -49,10 +49,22 @@ El servicio limita estrictamente los intentos: actualmente **5 solicitudes de ci
 
 Así ninguna de las cinco solicitudes diarias se gasta en comprobaciones vacías.
 
+### Recogida de TIE
+
+La cita para recoger la tarjeta ya hecha no necesita acceso: la web lleva directamente a la página del NIE y el nombre. Solo se sabe si hay citas enviando los datos, y la web permite **10 intentos de este tipo al día**. Por eso el bot los reparte a lo largo de la jornada:
+
+- el primer intento sale en cuanto inicia la búsqueda, si está dentro del horario (08:00–20:00 por defecto);
+- los demás se reparten por igual en el horario, cada uno con un pequeño desplazamiento;
+- por cada "momento clave" que añada (cuando la oficina suele publicar citas) hace dos intentos: 30 segundos y 2 min 30 s después;
+- entre intentos espera en la página de la oficina que muestra el último lote entregado; llegada la hora, pulsa "Entrar" e introduce sus datos al momento;
+- *Intentar ahora* lanza una pasada sin esperar. Cuando se agotan los intentos del día, el bot espera a la mañana siguiente.
+
+La pantalla de búsqueda y el /status de Telegram muestran el último lote entregado en su oficina.
+
 ## 🚀 Inicio rápido
 
 1. Descargue la última versión para su sistema desde [Releases](https://github.com/itwormz/santacita/releases) e instálela (véase «Instalación» más abajo).
-2. Cree un perfil: provincia, trámite, forma de acceso y datos del solicitante.
+2. Cree un perfil: provincia, trámite, forma de acceso (para Recogida de TIE, la oficina donde está su tarjeta) y datos del solicitante.
 3. Inicie la búsqueda y acceda a la web en el navegador que se abre.
 4. Cuando aparezca una cita, elija oficina y hora. Termine la reserva en el navegador o responda al CAPTCHA vigente en el chat privado vinculado de Telegram.
 
@@ -65,7 +77,7 @@ Así ninguna de las cinco solicitudes diarias se gasta en comprobaciones vacías
 
 ### 👤 Perfiles
 
-Un perfil es una búsqueda ya preparada: provincia, trámite, forma de acceso (certificado o Cl@ve), datos del solicitante, tiempos, protección y notificaciones. Puede crear varios perfiles y cambiar entre ellos.
+Un perfil es una búsqueda ya preparada: provincia, trámite, forma de acceso (certificado o Cl@ve), datos del solicitante, tiempos, protección y notificaciones. Un perfil de Recogida de TIE lleva, en lugar de la forma de acceso, la oficina donde está su tarjeta y el horario de sus diez intentos diarios. Puede crear varios perfiles y cambiar entre ellos.
 
 <p align="center"><img src="docs/images/profile-dark.png" width="720" alt="Editor de perfil"></p>
 
@@ -97,6 +109,7 @@ Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 
 - Pausar, reanudar y volver a la búsqueda después de elegir la fecha.
 - El botón *Navegador* trae la ventana del navegador al primer plano.
+- Si escribe o hace clic en la página mientras el bot espera, la búsqueda se pausa para que el bot no actúe en la página a la vez que usted. Desplazar la página solo detiene los movimientos del cursor del bot durante un minuto.
 - Los tiempos y la protección contra bloqueos se aplican al instante durante la búsqueda; los demás cambios del perfil, en el siguiente inicio.
 
 ### 🛡️ Protección contra bloqueos

@@ -5,7 +5,7 @@
 <h1 align="center">SantaCita</h1>
 
 <p align="center">
-  An assistant for finding <b>Toma de huellas / TIE</b> and <b>Autorización de regreso</b> appointments on ICP Plus.<br>
+  An assistant for finding <b>Toma de huellas / TIE</b>, <b>Autorización de regreso</b> and <b>Recogida de TIE</b> appointments on ICP Plus.<br>
   <sub>Free · Source available · macOS, Windows, Linux</sub>
 </p>
 
@@ -28,13 +28,13 @@ If the app helped you, I would appreciate a donation to support its development 
 [![Support on GitHub](https://img.shields.io/badge/Support%20on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donate with crypto](https://img.shields.io/badge/Donate%20with%20crypto-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita is a desktop app that helps you get a cita for Toma de huellas / TIE and Autorización de regreso. It opens the booking site on its own, keeps watching it, enters your details when needed and takes you to the cita selection screen, staying within the site's limits. You choose the time and read the CAPTCHA. In a linked Telegram chat, replying to the CAPTCHA authorizes booking that slot.
+SantaCita is a desktop app that helps you get a cita for Toma de huellas / TIE, Autorización de regreso and collecting a ready card (Recogida de TIE). It opens the booking site on its own, keeps watching it, enters your details when needed and takes you to the cita selection screen, staying within the site's limits. You choose the time and read the CAPTCHA. In a linked Telegram chat, replying to the CAPTCHA authorizes booking that slot.
 
 The app works with a browser already installed on your computer.
 
 ## 🔐 A certificate or Cl@ve is required
 
-Right now it is practically impossible to get a cita without a digital certificate or [Cl@ve](https://clave.gob.es). If you have neither, get one first: a [personal certificate (FNMT)](https://www.sede.fnmt.gob.es/certificados/persona-fisica) or Cl@ve. The procedure is simple. The bot signs in to the site exactly this way.
+Right now it is practically impossible to get a cita without a digital certificate or [Cl@ve](https://clave.gob.es). If you have neither, get one first: a [personal certificate (FNMT)](https://www.sede.fnmt.gob.es/certificados/persona-fisica) or Cl@ve. The procedure is simple. The bot signs in to the site exactly this way. Recogida de TIE needs no sign-in.
 
 ## 🤖 How the bot works
 
@@ -49,10 +49,22 @@ The service strictly limits attempts: currently **5 cita requests per day per NI
 
 This way none of the five daily requests is wasted on empty checks.
 
+### Recogida de TIE
+
+Booking the collection of a ready card needs no sign-in: the site goes straight to the NIE and name page. The only way to learn whether there are citas is to send the data, and the site allows **10 such attempts per day**. So the bot spreads them over the working day:
+
+- the first attempt goes as soon as you start, if it is within the working hours (08:00–20:00 by default);
+- the rest are spread evenly over the working hours, each shifted a little;
+- for every "key moment" you add (when the office usually releases citas) it makes two attempts: 30 seconds and 2 min 30 s after it;
+- between attempts it waits on the office page that shows the last lot handed out; when the time comes, it presses "Entrar" and enters your data at once;
+- *Try now* starts a pass without waiting. When today's attempts are used up, the bot waits for the next morning.
+
+The search screen and the Telegram /status show the last lot handed out at your office.
+
 ## 🚀 Quick start
 
 1. Download the latest release for your system from [Releases](https://github.com/itwormz/santacita/releases) and install it (see "Installation" below).
-2. Create a profile: province, service, sign-in method and applicant details.
+2. Create a profile: province, service, sign-in method (for Recogida de TIE, the office that holds your card) and applicant details.
 3. Start the search and sign in on the site in the browser that opens.
 4. When a cita appears, choose an office and time. Finish in the browser or reply to the current CAPTCHA in a linked private Telegram chat.
 
@@ -65,7 +77,7 @@ This way none of the five daily requests is wasted on empty checks.
 
 ### 👤 Profiles
 
-A profile is one ready search: province, service, sign-in method (certificate or Cl@ve), applicant details, timings, protection and notifications. You can create several profiles and switch between them.
+A profile is one ready search: province, service, sign-in method (certificate or Cl@ve), applicant details, timings, protection and notifications. A Recogida de TIE profile has the office where your card is and the schedule of its ten daily attempts instead of a sign-in method. You can create several profiles and switch between them.
 
 <p align="center"><img src="docs/images/profile-dark.png" width="720" alt="Profile editor"></p>
 
@@ -97,6 +109,7 @@ How the bot reacts to "no appointments" is set in the profile:
 
 - Pause, resume, and return to the search after the date selection.
 - The *Browser* button brings the browser window to the front.
+- If you type or click on the page while the bot is waiting, the search pauses so that the bot does not act on the page with you. Scrolling only stops the bot's cursor moves for a minute.
 - Timings and block protection apply immediately during a search; other profile changes apply on the next start.
 
 ### 🛡️ Block protection
