@@ -48,6 +48,8 @@ use std::{
 const START_URL: &str = "https://icp.administracionelectronica.gob.es/icpplus/index.html";
 const RUNTIME_DIR: &str = ".local/builds/work/recon-probe";
 const PASS_TIMEOUT_SECS: u64 = 240;
+/// The start of the error a pass returns when the page stopped moving for its whole budget.
+const PASS_TIMEOUT_PREFIX: &str = "pass timeout";
 /// The structural pass met a 429: wait and start it again (never the end of the run).
 const RATE_LIMITED: &str = "rate_limited";
 
@@ -185,9 +187,9 @@ fn hold_reason(update: &DriverUpdate) -> Option<&str> {
     update.report["flow"]["hold_reason"].as_str()
 }
 
-/// How long one pass may take: the fixed budget plus a dozen loads at the current pace.
-fn pass_budget(pacing: &Pacing) -> Duration {
-    Duration::from_secs(PASS_TIMEOUT_SECS) + Duration::from_millis(pacing.pace.interval_ms * 12)
+/// How long one pass may take: the fixed budget plus one burst pause (a pass may straddle one).
+fn pass_budget(_pacing: &Pacing) -> Duration {
+    Duration::from_secs(PASS_TIMEOUT_SECS) + Duration::from_millis(recon::PAUSE_MS)
 }
 
 /// Where the learned pace is kept between runs (one IP: the next province starts from it).
@@ -196,7 +198,7 @@ const PACE_FILE: &str = ".local/recon/pace.json";
 fn load_pace() -> Pace {
     std::fs::read(PACE_FILE).ok()
         .and_then(|raw| serde_json::from_slice::<Pace>(&raw).ok())
-        .map_or_else(Pace::default, |saved| Pace::starting_at(saved.interval_ms))
+        .map_or_else(Pace::default, |saved| Pace::with_budget(saved.budget))
 }
 
 fn save_pace(pace: &Pace) -> Result<(), String> {
@@ -204,10 +206,16 @@ fn save_pace(pace: &Pace) -> Result<(), String> {
     save_json(Path::new(PACE_FILE), pace)
 }
 
-/// Wait until the learned pace allows one more page load.
+/// Wait until the learned pace allows one more page load (the spacing, or the pause after a burst).
 fn pace(pacing: &mut Pacing) {
-    let wait = pacing.pace.wait_needed(wall_ms(), unit());
-    if wait > 0 {
+    loop {
+        let wait = pacing.pace.wait_needed(wall_ms(), unit());
+        if wait == 0 {
+            return;
+        }
+        if wait > 60_000 {
+            println!("pause: {} s after a burst of {} loads", wait / 1000, pacing.pace.budget);
+        }
         std::thread::sleep(Duration::from_millis(wait));
     }
 }
@@ -314,7 +322,7 @@ impl Session {
         let mut last_trace = String::new();
         let outcome = loop {
             if Instant::now() > deadline {
-                return Err(format!("pass timeout after {}s at {}", pass_budget(pacing).as_secs(), dir.display()));
+                return Err(format!("{PASS_TIMEOUT_PREFIX} after {}s at {}", pass_budget(pacing).as_secs(), dir.display()));
             }
             let mono = self.mono();
             let driver = &mut self.driver;
@@ -460,7 +468,7 @@ fn office_pass(
                 // A 429 never stops the run: wait, go on slower, and keep the slower pace for later runs.
                 let secs = pacing.pace.on_rate_limited(wall_ms());
                 save_pace(&pacing.pace)?;
-                println!("{office}: rate limited (429), waiting {secs}s, then one load every {} s", pacing.pace.interval_ms / 1000);
+                println!("{office}: rate limited (429), waiting {secs}s, then bursts of {} loads", pacing.pace.budget);
                 session.close();
                 std::thread::sleep(Duration::from_secs(secs));
                 // The 429 page stays in the old window: start again from the start page.
@@ -482,13 +490,20 @@ fn office_pass(
                     continue;
                 }
             },
-            Ok((None, _lot, Some(kind))) => match pacing.retry.on_error(&format!("{kind:?}").to_lowercase()) {
-                RetryNext::Retry => {
-                    continue;
+            // A CAPTCHA, a server error, an expired session or a page that stopped moving: the office
+            // is tried once more in a fresh session, then recorded as an error and the run goes on.
+            Ok((None, _lot, Some(kind))) => {
+                if !retry_office(pacing, &format!("{kind:?}").to_lowercase(), &mut session, args, office)? {
+                    break (format!("error:{}", format!("{kind:?}").to_lowercase()), None);
                 }
-                RetryNext::Fail(service) => break (service, None),
-            },
+            }
             Ok((None, _lot, None)) => return Err("pass ended without an outcome".into()),
+            Err(error) if error.starts_with(PASS_TIMEOUT_PREFIX) => {
+                println!("{office}: {error}");
+                if !retry_office(pacing, "timeout", &mut session, args, office)? {
+                    break ("error:timeout".to_owned(), None);
+                }
+            }
             Err(error) => return Err(error),
         }
     };
@@ -499,6 +514,18 @@ fn office_pass(
     save_pace(&pacing.pace)?;
     save_progress(&args.out, progress)?;
     Ok(true)
+}
+
+/// `true` when the office gets one more try (in a fresh session), `false` when it is to be recorded as an error.
+fn retry_office(pacing: &mut Pacing, kind: &str, session: &mut Session, args: &Args, office: &str) -> Result<bool, String> {
+    match pacing.retry.on_error(kind) {
+        RetryNext::Retry => {
+            session.close();
+            *session = Session::open(&args.province, office, pacing)?;
+            Ok(true)
+        }
+        RetryNext::Fail(_) => Ok(false),
+    }
 }
 
 fn save_progress(out: &Path, progress: &Progress) -> Result<(), String> {
@@ -540,7 +567,7 @@ fn run(args: &Args) -> Result<(), String> {
             Err(reason) if reason == RATE_LIMITED => {
                 let secs = pacing.pace.on_rate_limited(wall_ms());
                 save_pace(&pacing.pace)?;
-                println!("structure: rate limited (429), waiting {secs}s, then one load every {} s", pacing.pace.interval_ms / 1000);
+                println!("structure: rate limited (429), waiting {secs}s, then bursts of {} loads", pacing.pace.budget);
                 std::thread::sleep(Duration::from_secs(secs));
             }
             other => break other?,
@@ -601,7 +628,7 @@ fn main() {
         println!("  browser:  {browser}");
         println!("  out:      {}", args.out.display());
         println!("  resume:   {}", args.resume);
-        println!("  pacing:   one page load every {} s (±20 %, learned in {PACE_FILE}); a 429 waits 10 min and slows it by half (max 120 s); 50 clean loads speed it up 10 % (min 12 s); a 429 never stops the run", load_pace().interval_ms / 1000);
+        println!("  pacing:   a load every 12 s (±20 %); a 10 min pause after each burst of {} loads (learned in {PACE_FILE}); a 429 lowers the burst, three clean bursts try one more; a 429 never stops the run", load_pace().budget);
         println!("  blocks:   a block stops the run (Camoufox is not started from recon_probe yet); captcha/server/expired: one retry per office");
         println!("  stops:    never acts on the applicant form or later (recon::may_execute); no headless");
         return;

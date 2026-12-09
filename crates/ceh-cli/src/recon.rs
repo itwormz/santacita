@@ -6,64 +6,86 @@ use ceh_browser::learning::LearningControl;
 use ceh_core::model::PageKind;
 use serde::{Deserialize, Serialize};
 
-/// The pause between page loads, learned from the site's answers (one IP, so it carries over between
-/// provinces). It starts at the base (12 s, five loads a minute). A 429 waits ten minutes and then
-/// slows the pace by half again (up to 120 s); a long run without a 429 speeds it up a little, never
-/// below the base. A 429 never stops the run: the pace only looks for the speed the site accepts.
+/// How fast the recon may load pages, learned from the site's answers (one IP, so it carries over
+/// between provinces). Measured on Madrid, 2026-12-09: the site answers 429 after 18–19 page loads
+/// whatever the speed (3.3 down to 0.8 loads a minute), and a ten-minute pause gives the same number
+/// again. So the pace keeps the ordinary spacing (12 s ±20 %) and pauses ten minutes after a learned
+/// `budget` of loads, before the site has to say 429. A 429 lowers the budget to what went through
+/// minus a margin; three full bursts without one try one load more. A 429 never stops the run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pace {
-    pub interval_ms: u64,
+    #[serde(default = "default_budget")]
+    pub budget: u32,
     #[serde(skip)]
     last_load_ms: Option<u64>,
     #[serde(skip)]
-    clean_loads: u32,
+    loads_in_burst: u32,
+    #[serde(skip)]
+    clean_bursts: u32,
 }
 
 pub const BASE_INTERVAL_MS: u64 = 12_000;
-pub const MAX_INTERVAL_MS: u64 = 120_000;
-pub const RATE_LIMIT_PAUSE_SECS: u64 = 600;
-const SPEED_UP_AFTER_LOADS: u32 = 50;
+pub const PAUSE_MS: u64 = 600_000;
+pub const RATE_LIMIT_PAUSE_SECS: u64 = PAUSE_MS / 1000;
+/// Below the 18–19 loads Madrid allowed, with a margin.
+pub const DEFAULT_BUDGET: u32 = 17;
+const MIN_BUDGET: u32 = 5;
+const BUDGET_MARGIN: u32 = 2;
+const PROBE_AFTER_BURSTS: u32 = 3;
+
+fn default_budget() -> u32 {
+    DEFAULT_BUDGET
+}
 
 impl Default for Pace {
     fn default() -> Self {
-        Self::starting_at(BASE_INTERVAL_MS)
+        Self::with_budget(DEFAULT_BUDGET)
     }
 }
 
 impl Pace {
-    /// A pace that starts from an interval learned earlier (clamped to the allowed range).
-    pub fn starting_at(interval_ms: u64) -> Self {
-        Self {
-            interval_ms: interval_ms.clamp(BASE_INTERVAL_MS, MAX_INTERVAL_MS),
-            last_load_ms: None,
-            clean_loads: 0,
-        }
+    /// A pace that starts from a budget learned earlier (never below the minimum).
+    pub fn with_budget(budget: u32) -> Self {
+        Self { budget: budget.max(MIN_BUDGET), last_load_ms: None, loads_in_burst: 0, clean_bursts: 0 }
     }
 
-    /// Milliseconds to wait at `now_ms` before the next load. `unit` in `0..1` spreads the interval by
-    /// ±20 % so the loads are not evenly spaced; the spread never goes below the base interval.
-    pub fn wait_needed(&self, now_ms: u64, unit: f64) -> u64 {
+    /// Milliseconds to wait at `now_ms` before the next load: the spacing (`unit` in `0..1` spreads it by
+    /// ±20 %, never below 12 s) or, once the burst has used the budget, the rest of the ten-minute pause.
+    /// A finished pause opens a new burst, so call it until it returns 0.
+    pub fn wait_needed(&mut self, now_ms: u64, unit: f64) -> u64 {
         let Some(last) = self.last_load_ms else { return 0 };
+        if self.loads_in_burst >= self.budget {
+            let until = last + PAUSE_MS;
+            if now_ms < until {
+                return until - now_ms;
+            }
+            self.loads_in_burst = 0;
+            self.clean_bursts += 1;
+            if self.clean_bursts >= PROBE_AFTER_BURSTS {
+                self.clean_bursts = 0;
+                self.budget += 1;
+            }
+            return 0;
+        }
         let spread = 0.8 + 0.4 * unit.clamp(0.0, 1.0);
-        let interval = ((self.interval_ms as f64 * spread) as u64).max(BASE_INTERVAL_MS);
+        let interval = ((BASE_INTERVAL_MS as f64 * spread) as u64).max(BASE_INTERVAL_MS);
         (last + interval).saturating_sub(now_ms)
     }
 
     /// A page loaded at `now_ms` without a 429.
     pub fn on_load(&mut self, now_ms: u64) {
         self.last_load_ms = Some(now_ms);
-        self.clean_loads += 1;
-        if self.clean_loads >= SPEED_UP_AFTER_LOADS {
-            self.clean_loads = 0;
-            self.interval_ms = (self.interval_ms * 9 / 10).max(BASE_INTERVAL_MS);
-        }
+        self.loads_in_burst += 1;
     }
 
-    /// The site answered 429 at `now_ms`: the seconds to pause before going on at the slower pace.
+    /// The site answered 429 at `now_ms`: the seconds to pause. The budget drops to what went through
+    /// since the last pause, minus a margin.
     pub fn on_rate_limited(&mut self, now_ms: u64) -> u64 {
+        let went_through = if self.loads_in_burst > 0 { self.loads_in_burst } else { self.budget };
+        self.budget = went_through.saturating_sub(BUDGET_MARGIN).max(MIN_BUDGET);
         self.last_load_ms = Some(now_ms);
-        self.clean_loads = 0;
-        self.interval_ms = (self.interval_ms * 3 / 2).min(MAX_INTERVAL_MS);
+        self.loads_in_burst = 0;
+        self.clean_bursts = 0;
         RATE_LIMIT_PAUSE_SECS
     }
 }
@@ -385,61 +407,77 @@ mod tests {
     use ceh_core::model::PageKind;
 
     #[test]
-    fn the_first_load_goes_at_once_and_the_next_waits_the_interval() {
+    fn loads_are_spaced_twelve_seconds_or_more() {
         let mut pace = Pace::default();
         assert_eq!(pace.wait_needed(0, 0.5), 0);
         pace.on_load(1_000);
         assert_eq!(pace.wait_needed(1_000, 0.5), 12_000);
         assert_eq!(pace.wait_needed(7_000, 0.5), 6_000);
-        assert_eq!(pace.wait_needed(13_000, 0.5), 0);
-        // The spread never goes below the base: at most five loads a minute.
-        assert_eq!(pace.wait_needed(1_000, 0.0), 12_000);
+        assert_eq!(pace.wait_needed(1_000, 0.0), 12_000, "never faster than five a minute");
         assert_eq!(pace.wait_needed(1_000, 1.0), 14_400);
     }
 
     #[test]
-    fn a_429_waits_ten_minutes_and_slows_the_pace_by_half() {
-        let mut pace = Pace::default();
-        pace.on_load(0);
-        assert_eq!(pace.on_rate_limited(1_000), 600);
-        assert_eq!(pace.interval_ms, 18_000);
-        pace.on_load(700_000);
-        assert_eq!(pace.on_rate_limited(720_000), 600);
-        assert_eq!(pace.interval_ms, 27_000);
-    }
-
-    #[test]
-    fn repeated_429s_never_stop_the_run_and_the_pace_stays_at_two_minutes() {
-        let mut pace = Pace::default();
-        for at in 0..10 {
-            assert_eq!(pace.on_rate_limited(at), 600, "a 429 only pauses");
+    fn the_burst_pauses_ten_minutes_before_the_site_says_429() {
+        let mut pace = Pace::with_budget(3);
+        // Budget is never below the minimum.
+        assert_eq!(pace.budget, 5);
+        for at in 0..5 {
+            pace.on_load(at * 12_000);
         }
-        assert_eq!(pace.interval_ms, MAX_INTERVAL_MS);
+        let last = 4 * 12_000;
+        assert_eq!(pace.wait_needed(last + 12_000, 0.5), PAUSE_MS - 12_000);
+        assert_eq!(pace.wait_needed(last + PAUSE_MS, 0.5), 0, "the pause is over");
+        pace.on_load(last + PAUSE_MS);
+        assert_eq!(pace.wait_needed(last + PAUSE_MS, 0.5), 12_000, "a new burst");
     }
 
     #[test]
-    fn a_long_clean_run_speeds_up_a_little_but_never_below_the_base() {
-        let mut pace = Pace::starting_at(40_000);
-        for at in 0..50 {
+    fn a_429_lowers_the_budget_to_what_went_through_minus_a_margin() {
+        let mut pace = Pace::default();
+        for at in 0..12 {
             pace.on_load(at);
         }
-        assert_eq!(pace.interval_ms, 36_000);
-        let mut pace = Pace::default();
-        for at in 0..200 {
-            pace.on_load(at);
+        assert_eq!(pace.on_rate_limited(100), 600);
+        assert_eq!(pace.budget, 10);
+        // Nothing went through since the last pause: the budget itself drops by the margin.
+        assert_eq!(pace.on_rate_limited(200), 600);
+        assert_eq!(pace.budget, 8);
+        for _ in 0..10 {
+            pace.on_rate_limited(300);
         }
-        assert_eq!(pace.interval_ms, BASE_INTERVAL_MS);
-        assert_eq!(Pace::starting_at(1_000).interval_ms, BASE_INTERVAL_MS);
+        assert_eq!(pace.budget, 5, "a 429 never stops the run and the budget keeps a floor");
     }
 
     #[test]
-    fn the_learned_pace_is_kept_between_runs() {
+    fn three_clean_bursts_try_one_load_more() {
+        let mut pace = Pace::with_budget(5);
+        let mut now = 0;
+        for _ in 0..3 {
+            for _ in 0..pace.budget {
+                now += 12_000;
+                pace.on_load(now);
+            }
+            now += PAUSE_MS;
+            assert_eq!(pace.wait_needed(now, 0.5), 0);
+        }
+        assert_eq!(pace.budget, 6);
+    }
+
+    #[test]
+    fn the_learned_budget_is_kept_between_runs() {
         let mut pace = Pace::default();
-        pace.on_rate_limited(0);
+        for at in 0..15 {
+            pace.on_load(at);
+        }
+        pace.on_rate_limited(100);
         let saved = serde_json::to_string(&pace).unwrap();
-        assert_eq!(saved, r#"{"interval_ms":18000}"#);
+        assert_eq!(saved, r#"{"budget":13}"#);
         let restored: Pace = serde_json::from_str(&saved).unwrap();
-        assert_eq!(Pace::starting_at(restored.interval_ms).interval_ms, 18_000);
+        assert_eq!(restored.budget, 13);
+        // A file from the earlier pacing (an interval only) starts from the default budget.
+        let old: Pace = serde_json::from_str(r#"{"interval_ms":91125}"#).unwrap();
+        assert_eq!(old.budget, DEFAULT_BUDGET);
     }
 
     #[test]
