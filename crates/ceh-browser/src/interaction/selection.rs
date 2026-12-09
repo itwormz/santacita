@@ -22,7 +22,7 @@ thread_local! {
 }
 /// Why the last service preparation stopped (a fixed name), by the same pattern as `take_stale_reason`.
 pub fn take_prepare_reason() -> Option<&'static str> {
-    PREPARE_REASON.with(|r| *r.borrow_mut())
+    PREPARE_REASON.with(|r| r.borrow_mut().take())
 }
 /// A preparation that stopped on a stable page fact: record the name for the diagnostics row and
 /// return the outcome that makes the flow hold at once with that reason (no replay).
