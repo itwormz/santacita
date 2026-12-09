@@ -336,7 +336,10 @@ impl AppointmentBudget {
         let remaining = self.remaining(policy);
         if let Some(plan) = policy.day_plan() {
             // A planned day never sends more than its target and nothing outside its plan.
-            let tomorrow = next_working_start(now, &plan).unwrap_or(ready);
+            // Without a start for tomorrow (it cannot be computed) a used-up day still waits a full day.
+            let tomorrow = next_working_start(now, &plan)
+                .or_else(|| now.checked_add_signed(SignedDuration::seconds(86_400)?))
+                .unwrap_or(ready);
             if remaining == 0 {
                 return tomorrow.max(ready);
             }

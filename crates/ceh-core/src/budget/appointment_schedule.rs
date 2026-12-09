@@ -112,10 +112,15 @@ impl DayPlan {
     }
 }
 
+/// The instant of a Madrid wall-clock time. A time the clock repeats (autumn) is its earlier instant; a time the
+/// clock skips (spring, one hour) is read an hour later, so a plan never loses an attempt to the change.
 fn madrid_utc(local: civil::DateTime) -> Option<Timestamp> {
     match TimeZone::madrid().instant_at(local) {
-        LocalInstant::Unique(at) => Some(at),
-        LocalInstant::Fold(_) | LocalInstant::Gap(_) => None,
+        LocalInstant::Unique(at) | LocalInstant::Fold(at) => Some(at),
+        LocalInstant::Gap(_) => match TimeZone::madrid().instant_at(local + SignedDuration::seconds(3600)?) {
+            LocalInstant::Unique(at) | LocalInstant::Fold(at) => Some(at),
+            LocalInstant::Gap(_) => None,
+        },
     }
 }
 

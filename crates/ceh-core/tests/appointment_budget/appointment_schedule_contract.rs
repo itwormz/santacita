@@ -140,3 +140,14 @@ fn a_planned_day_started_near_closing_does_not_crowd_its_attempts() {
     assert!(windows.iter().all(|(_, end)| *end <= utc("2026-12-10T19:00:00Z")));
     assert!(windows.windows(2).all(|pair| pair[1].0 - pair[0].0 >= minutes(10)));
 }
+
+#[test]
+fn a_key_moment_in_the_skipped_spring_hour_keeps_the_days_plan() {
+    use ceh_core::appointment_schedule::{DayPlan, planned_windows};
+    // 28 March 2027: Madrid skips 02:00-03:00. A moment at 02:30 is read as 03:30 and the rest of the plan stays.
+    let plan = DayPlan::parse("08:00-20:00", "02:30").unwrap();
+    let windows = planned_windows(utc("2027-03-27T23:30:00Z"), 10, &plan).unwrap();
+    assert_eq!(windows.len(), 10);
+    assert_eq!(windows[0].0, utc("2027-03-28T01:30:30Z"));
+}
+
