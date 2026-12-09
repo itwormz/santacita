@@ -114,6 +114,19 @@ fn exercise(kind: ProfileKind) {
     connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"k","actions":keys}]})).unwrap();
     let punctuated = connection.call("script.evaluate", json!({"expression":"document.getElementById('i').value","target":{"context":context},"awaitPromise":false})).unwrap();
     assert_eq!(string(&punctuated), "a b@.-");
+    // A person's own wheel and key on a waited page are noticed in the app's isolated world; earlier input is
+    // forgotten on restart, and the app's own pointer moves are not a person.
+    use ceh_browser::bidi::PersonActivity;
+    assert_eq!(connection.person_activity(&context, true), PersonActivity::None);
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"pointer","id":"p","parameters":{"pointerType":"mouse"},"actions":[
+        {"type":"pointerMove","duration":20,"x":30,"y":30},{"type":"pointerMove","duration":20,"x":40,"y":35}]}]})).unwrap();
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::None);
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"wheel","id":"w","actions":[{"type":"scroll","x":20,"y":20,"deltaX":0,"deltaY":120}]}]})).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::Looks);
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"k","actions":[{"type":"keyDown","value":"x"},{"type":"keyUp","value":"x"}]}]})).unwrap();
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::Acts);
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::None);
     // A JavaScript dialog is dismissed instead of freezing the page.
     let _ = connection.call("script.evaluate", json!({"expression":"setTimeout(()=>alert('x'),0)","target":{"context":context},"awaitPromise":false}));
     std::thread::sleep(std::time::Duration::from_millis(300));

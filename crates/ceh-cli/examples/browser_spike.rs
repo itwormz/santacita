@@ -20,6 +20,8 @@ mod portal_fixture;
 mod public_details_fixture;
 #[path = "support/recovery_facts_fixture.rs"]
 mod recovery_facts_fixture;
+#[path = "support/recogida_wait_fixture.rs"]
+mod recogida_wait_fixture;
 #[path = "support/refresh_fixture.rs"]
 mod refresh_fixture;
 #[path = "support/session_flow_fixture.rs"]
@@ -275,6 +277,9 @@ fn main() -> Result<()> {
                 .to_string(),
         )
     };
+    if std::env::args().nth(2).as_deref() == Some("recogida-wait") {
+        return recogida_wait_fixture::run(&mut client, context.as_deref().ok_or("missing context")?);
+    }
     if std::env::args().nth(2).as_deref() == Some("session-flow") {
         return session_flow_fixture::run(
             &mut client,
