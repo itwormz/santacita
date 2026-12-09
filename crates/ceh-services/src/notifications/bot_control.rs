@@ -72,6 +72,8 @@ pub struct StatusDetails {
     pub next_check_seconds: Option<u64>,
     /// Attempts left today and today's target.
     pub attempts: Option<(u32, u32)>,
+    /// The office's last lot (Recogida de TIE), once the search has read it.
+    pub lot: Option<String>,
     /// Why the search stopped (the app's stop code).
     pub stop_reason: Option<String>,
 }
@@ -114,6 +116,9 @@ impl StatusDetails {
         }
         if let Some((left, target)) = self.attempts {
             lines.push(fill("Попыток сегодня: осталось {left} из {target}", &[("left", left.to_string()), ("target", target.to_string())]));
+        }
+        if let Some(lot) = self.lot.as_deref() {
+            lines.push(fill("Последний лот: {lot}", &[("lot", lot.to_owned())]));
         }
         if let Some(code) = self.stop_reason.as_deref() {
             // A stop code without a phrase is shown as it is rather than dropped.
@@ -509,6 +514,7 @@ mod tests {
             page: Some("applicant_no_slots".into()),
             next_check_seconds: Some(40),
             attempts: Some((210, 250)),
+            lot: Some("2026/209".into()),
             stop_reason: None,
         };
         assert_eq!(details.lines("ru"), [
@@ -517,6 +523,7 @@ mod tests {
             "Последнее действие: 2 мин назад",
             "Сейчас: Форма заявителя · сит нет, следующая проверка через 40 с",
             "Попыток сегодня: осталось 210 из 250",
+            "Последний лот: 2026/209",
         ]);
         assert_eq!(details.lines("en")[0], "Firefox · running for 1 h 12 min");
         let stopped = StatusDetails { browser: Some("Chrome"), stop_reason: Some("browser_profile_busy".into()), ..Default::default() };

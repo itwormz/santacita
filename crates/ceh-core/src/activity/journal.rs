@@ -83,6 +83,9 @@ pub struct JournalRow {
     pub booking_details: PublicBookingDetails,
     pub deadline: Option<i64>,
     pub pass_number: u64,
+    /// The office's last lot, on the first Recogida information page of a run that shows one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub lot: String,
     #[serde(skip)]
     resume_status: Option<JournalStatus>,
 }
@@ -132,6 +135,7 @@ pub struct PageJournal {
     sequence: u64,
     pass_number: u64,
     restart_pending: bool,
+    lot_reported: bool,
 }
 impl PageJournal {
     pub fn new() -> Self {
@@ -184,6 +188,7 @@ impl PageJournal {
             booking_details: PublicBookingDetails::default(),
             deadline: None,
             pass_number: self.pass_number,
+            lot: String::new(),
             resume_status: None,
         });
         if self.rows.len() > 200 {
@@ -317,6 +322,19 @@ impl PageJournal {
             _ => {}
         }
         Ok(())
+    }
+    /// The office's last lot, read on the Recogida information page: written once a run, on that page's row.
+    pub fn lot(&mut self, lot: &str) {
+        if self.lot_reported || lot.is_empty() {
+            return;
+        }
+        if let Some(row) = self.active_mut()
+            && row.stage == Some(PageKind::ServiceInfo)
+            && row.ended_at.is_none()
+        {
+            row.lot = lot.to_owned();
+            self.lot_reported = true;
+        }
     }
     pub fn offices(&mut self, labels: Vec<String>, selected: Option<String>) {
         if let Some(row) = self.active_mut()

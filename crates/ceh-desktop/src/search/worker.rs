@@ -1189,6 +1189,11 @@ fn run_owned(
                 if !before.offices.is_empty() {
                     journal.offices(before.offices.clone(), None);
                 }
+                if before.observation.kind == PageKind::ServiceInfo && !before.observation.variant.is_empty() {
+                    journal.lot(&before.observation.variant);
+                    let lot = before.observation.variant.clone();
+                    update(state, |s| s.lot = Some(lot))?;
+                }
                 if cfg!(debug_assertions)
                     && std::env::var("CEH_PREVIEW_FIREFOX").as_deref() == Ok("applicant")
                     && matches!(before.observation.kind, PageKind::Applicant | PageKind::ApplicantNoSlots)

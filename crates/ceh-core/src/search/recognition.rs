@@ -394,6 +394,10 @@ pub fn recognize(snapshot: &PageSnapshot) -> Result<Recognition, InvalidSnapshot
     if result.kind == PageKind::Unknown {
         result.variant = shape_hash(&snapshot.shape);
     }
+    // The Recogida information page names the office's last lot: public, and the only thing kept of its text.
+    if result.kind == PageKind::ServiceInfo {
+        result.variant = super::lot::last_lot(&snapshot.frames[0].text).unwrap_or_default();
+    }
     if matches!(
         result.kind,
         PageKind::ApplicantNoSlots

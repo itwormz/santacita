@@ -107,6 +107,7 @@ fn details(state: &SearchSnapshot) -> StatusDetails {
         // A paused search runs no check: a deadline left from before the pause is not a countdown.
         next_check_seconds: state.deadline.zip(now).filter(|_| !state.paused).map(|(due, now)| (due - now).max(0) as u64 / 1000),
         attempts: state.appointment_budget.as_ref().filter(|budget| !budget.disabled).map(|budget| (budget.remaining, budget.target)),
+        lot: state.lot.clone(),
         stop_reason: None,
     }
 }
