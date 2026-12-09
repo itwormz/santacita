@@ -266,3 +266,13 @@ fn store_stamp_round_trips_the_stored_rows() {
     assert_eq!(wire::parse_store_stamp("10000-01-01T00:00:00Z"), None);
     assert_eq!(wire::parse_store_stamp("0000-12-31T23:59:59Z"), None);
 }
+
+#[test]
+fn an_exported_stamp_keeps_its_own_offset_as_chrono_wrote_it() {
+    assert_eq!(wire::normalize_rfc3339("2026-09-27T14:00:00+02:00").as_deref(), Some("2026-09-27T14:00:00+02:00"));
+    assert_eq!(wire::normalize_rfc3339("2026-09-27T12:00:00Z").as_deref(), Some("2026-09-27T12:00:00+00:00"));
+    assert_eq!(wire::normalize_rfc3339("2026-09-27T14:00:00.5-03:30").as_deref(), Some("2026-09-27T14:00:00.500000-03:30"));
+    assert_eq!(wire::normalize_rfc3339("2026-09-27T14:00:00.000000+01:00").as_deref(), Some("2026-09-27T14:00:00+01:00"));
+    assert_eq!(wire::normalize_rfc3339("10000-01-01T00:00:00Z"), None);
+    assert_eq!(wire::normalize_rfc3339("2026-09-27 14:00:00"), None);
+}

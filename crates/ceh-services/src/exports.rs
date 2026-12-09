@@ -77,11 +77,8 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 fn normalized_time(value: &Value) -> Option<String> {
     let raw = value.as_str()?;
-    if let Some(value) = wire::parse_rfc3339(raw) {
-        let utc = value.to_utc_datetime();
-        if utc.date().year() > 0 && utc.date().year() <= 9999 {
-            return Some(wire::store_stamp(&value));
-        }
+    if let Some(text) = wire::normalize_rfc3339(raw) {
+        return Some(text);
     }
     let parsed = wire::parse_local_datetime(raw)?;
     if parsed.date().year() < 1 || parsed.date().year() > 9999 {

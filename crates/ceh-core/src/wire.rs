@@ -77,6 +77,32 @@ pub fn parse_rfc3339(value: &str) -> Option<Timestamp> {
     JTimestamp::from_str(&value).ok().map(Timestamp::from_jiff)
 }
 
+/// An RFC 3339 stamp written again in its own offset (`Z` as `+00:00`), with seconds, or six fraction digits
+/// when it has a fraction: the export form of chrono's `to_rfc3339_opts(Secs | Micros, false)`. `None` when it
+/// does not parse or its local year is outside `1..=9999`.
+pub fn normalize_rfc3339(value: &str) -> Option<String> {
+    let at = parse_rfc3339(value)?.jiff();
+    let offset = if value.ends_with(['Z', 'z']) {
+        0
+    } else {
+        let tail = value.get(value.len().checked_sub(6)?..)?;
+        let sign = match tail.get(..1)? {
+            "+" => 1,
+            "-" => -1,
+            _ => return None,
+        };
+        let hours: i32 = tail.get(1..3)?.parse().ok()?;
+        let minutes: i32 = tail.get(4..6)?.parse().ok()?;
+        sign * (hours * 3600 + minutes * 60)
+    };
+    let local = tz::Offset::from_seconds(offset).ok()?.to_datetime(at);
+    if !(1..=9999).contains(&local.year()) {
+        return None;
+    }
+    let digits = if subsec_nanos(at) / 1_000 == 0 { 0 } else { 6 };
+    Some(format_rfc3339_civil(&local, digits, &offset_string(offset)))
+}
+
 /// The naive datetimes a Python row or form could hold: `T` or a space
 /// between date and time, with or without seconds and a fraction, or a date
 /// alone at midnight. Offsets are not accepted here.
