@@ -3,6 +3,7 @@
 //! Behaviour follows Python 0.3.6 (`app/appointment_budget.py`).
 use crate::appointment_schedule::{
     DayPlan, PLANNED_DAY_CAP, attempt_windows, earliest_submission, next_working_start, planned_windows,
+    within_working_hours,
 };
 use crate::model::PageKind;
 use crate::time::{SignedDuration, Timestamp, civil};
@@ -334,7 +335,8 @@ impl AppointmentBudget {
                 return tomorrow.max(ready);
             }
             // The quick retry after an office is not taken: every attempt of a planned day is one of ten.
-            if self.immediate_attempt {
+            // The day's first attempt goes at once when the search starts inside the working hours.
+            if self.immediate_attempt || (self.sent == 0 && within_working_hours(now, &plan)) {
                 return ready;
             }
             if self.windows.is_empty() {

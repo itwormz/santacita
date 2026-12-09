@@ -176,6 +176,13 @@ pub fn planned_windows(now: Timestamp, remaining: u32, plan: &DayPlan) -> Option
         .collect()
 }
 
+/// Whether `now` falls inside today's working hours (Madrid).
+pub fn within_working_hours(now: Timestamp, plan: &DayPlan) -> bool {
+    let local = TimeZone::madrid().to_local_datetime(now);
+    let date = local.date();
+    at_minute(date, plan.from).zip(at_minute(date, plan.until)).is_some_and(|(from, until)| from <= local && local < until)
+}
+
 /// The start of the working hours on the next Madrid day.
 pub fn next_working_start(now: Timestamp, plan: &DayPlan) -> Option<Timestamp> {
     let date = TimeZone::madrid().to_local_datetime(now).date().add_days(1)?;

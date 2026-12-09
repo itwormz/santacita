@@ -168,3 +168,20 @@ fn a_planned_day_never_goes_past_ten_attempts_or_outside_its_plan() {
     let crowded = AppointmentPolicy { daily_target: 4, hot_moments: "09:00 10:00 11:00".into(), ..Default::default() }.planned_day();
     assert!(!crowded.is_valid());
 }
+
+#[test]
+fn a_planned_days_first_attempt_goes_at_once_inside_the_working_hours() {
+    let utc = |text: &str| ceh_core::wire::parse_rfc3339(text).unwrap();
+    let policy = AppointmentPolicy::default().planned_day().without_minimum_pause();
+    let mut budget = AppointmentBudget::default();
+    // 18:01 in Madrid: nothing sent today, so the pass starts now instead of waiting for a planned spot.
+    let start = utc("2026-12-09T17:01:00Z");
+    assert_eq!(budget.next_submission(start, &policy, false), start);
+    // After it, the next one waits for the plan.
+    budget.submitted(start, &policy);
+    assert!(budget.next_submission(start, &policy, false) > start);
+    // 21:00 in Madrid: outside the hours even the first one waits for tomorrow's start.
+    let late = utc("2026-12-10T20:00:00Z");
+    let mut fresh = AppointmentBudget::default();
+    assert_eq!(fresh.next_submission(late, &policy, false), utc("2026-12-11T07:00:00Z"));
+}
