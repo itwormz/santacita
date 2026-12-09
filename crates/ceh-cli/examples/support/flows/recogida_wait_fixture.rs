@@ -32,7 +32,7 @@ pub fn run(client: &mut Client, context: &str) -> Result<()> {
         ("POST", OFFICES, format!("<body><p>En este momento no hay citas disponibles.</p><a id='btnSalir' href='{ENTRY}' {}>Salir</a></body>", guarded())),
     ]);
     fixture.navigate(client, context, ENTRY)?;
-    let cases: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json"))?;
+    let cases: Value = serde_json::from_str(include_str!("../../../../../contracts/fixtures/profile-validation.json"))?;
     let mut profile: ProfileDraft = serde_json::from_value(cases["cases"][0]["expected"]["normalized"].clone())?;
     profile.province = "Murcia".into();
     profile.procedure = "recoger".into();

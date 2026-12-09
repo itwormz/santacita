@@ -20,11 +20,11 @@ mod portal_fixture;
 mod public_details_fixture;
 #[path = "support/recovery_facts_fixture.rs"]
 mod recovery_facts_fixture;
-#[path = "support/recogida_wait_fixture.rs"]
+#[path = "support/flows/recogida_wait_fixture.rs"]
 mod recogida_wait_fixture;
 #[path = "support/refresh_fixture.rs"]
 mod refresh_fixture;
-#[path = "support/session_flow_fixture.rs"]
+#[path = "support/flows/session_flow_fixture.rs"]
 mod session_flow_fixture;
 mod support;
 #[path = "support/trusted_input_fixture.rs"]
