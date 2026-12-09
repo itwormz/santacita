@@ -36,10 +36,14 @@ use ceh_core::{
     timings::AssistTimings,
 };
 use serde::Serialize;
+#[cfg(unix)]
 use std::{
-    fs::{OpenOptions, Permissions},
-    io::Write,
+    fs::Permissions,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+};
+use std::{
+    fs::OpenOptions,
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -138,14 +142,27 @@ fn profile(province: &str, office: &str) -> ProfileDraft {
 }
 
 fn ensure_dir(path: &Path) -> Result<(), String> {
-    std::fs::DirBuilder::new().mode(0o700).recursive(true).create(path).map_err(|e| format!("{}: {e}", path.display()))
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.recursive(true).create(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let file = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    file.set_permissions(Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    let file = open_private(&mut options, path)?;
     (&file).write_all(bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Opens `path` readable by the owner only; Windows keeps the folder's inherited access.
+fn open_private(options: &mut OpenOptions, path: &Path) -> Result<std::fs::File, String> {
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(unix)]
+    file.set_permissions(Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(file)
 }
 
 fn save_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
@@ -154,9 +171,9 @@ fn save_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
 }
 
 fn append_jsonl(path: &Path, row: &serde_json::Value) -> Result<(), String> {
-    let mut file = OpenOptions::new().append(true).create(true).mode(0o600).open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    file.set_permissions(Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut options = OpenOptions::new();
+    options.append(true).create(true);
+    let mut file = open_private(&mut options, path)?;
     let line = serde_json::to_string(row).map_err(|e| e.to_string())?;
     writeln!(file, "{line}").map_err(|e| format!("{}: {e}", path.display()))
 }
