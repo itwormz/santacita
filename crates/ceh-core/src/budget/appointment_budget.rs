@@ -85,6 +85,12 @@ impl AppointmentPolicy {
         self.distribute_attempts = true;
         self
     }
+    /// The policy of any other service: no planned day, even when the profile was a Recogida one before.
+    pub fn unplanned(mut self) -> Self {
+        self.working_hours.clear();
+        self.hot_moments.clear();
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

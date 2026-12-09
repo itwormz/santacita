@@ -54,7 +54,7 @@ function procedureChanged(service:string){
  if(service==='regreso')documentChanged(regresoDocument);else documentChanged('NIE');
  // An office is only part of a Recogida profile: chosen from the offices that offer it, dropped on any other service.
  if(service==='recoger'){draft.fill_mode='manual';if(recogerProvinces.length&&!recogerProvinces.includes(draft.province))draft.province=recogerProvinces[0];if(!(model.recoger_offices?.[draft.province]??[]).includes(draft.office))draft.office='';protectionDirty=true;}
- else if(lastProcedure==='recoger')draft.office='';
+ else if(lastProcedure==='recoger'){draft.office='';protectionDirty=true;}
  lastProcedure=service;
 }
 const choices=(values:string[])=>values.map(value=>({value,label:value}));
@@ -68,7 +68,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  if(draft.procedure==='recoger'){
   candidate.working_hours=`${hoursFrom.trim()}-${hoursUntil.trim()}`;candidate.hot_moments=hotMoments.join(' ');
   if(!plannedDayValid(candidate)){errors=[t('Проверить расписание попыток')];tab='timings';return;}
- }
+ }else{candidate.working_hours='';candidate.hot_moments='';}
  if(protectionDirty){
   const invalid=validateProtection(candidate);
   if(invalid.length){errors=[t(invalid.includes('applicant_banner_delay_seconds')?'Пауза перед обновлением должна быть от 1 до 3600 секунд.':'Проверить значения защиты от бана')];return;}

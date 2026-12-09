@@ -314,10 +314,8 @@ fn parse_appointment_policy(
             fields.insert(key.clone(), value);
         }
     }
+    // Validity is checked by the caller once the service's own rules (planned day or none) are applied.
     let policy: AppointmentPolicy = serde_json::from_value(Value::Object(fields)).map_err(|_| ProfileLoadError::Settings)?;
-    if !policy.is_valid() {
-        return Err(ProfileLoadError::Settings);
-    }
     Ok(policy.without_minimum_pause())
 }
 
@@ -389,9 +387,10 @@ fn convert(
         None => Some(ceh_core::appointment_budget::AppointmentPolicy::default().without_minimum_pause()),
         Some(raw) => parse_appointment_policy(raw, budget).ok(),
     };
-    // Recogida de TIE always runs a planned day: ten attempts at most, by plan, within working hours.
+    // Recogida de TIE always runs a planned day: ten attempts at most, by plan, within working hours. Any other
+    // service never does, even with the hours a former Recogida profile left in the file.
     let appointment_policy = appointment_policy
-        .map(|policy| if validation.normalized.procedure == "recoger" { policy.planned_day() } else { policy })
+        .map(|policy| if validation.normalized.procedure == "recoger" { policy.planned_day() } else { policy.unplanned() })
         .filter(|policy| policy.is_valid());
     if appointment_policy.is_none() {
         validation.errors.push("Invalid appointment protection settings".into());

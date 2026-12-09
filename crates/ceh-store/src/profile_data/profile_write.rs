@@ -185,7 +185,10 @@ pub fn save_profile_changes(
     if let Some(metadata) = edits.notifications {
         metadata.validate()?;
     }
-    if edits.protection.is_some_and(|policy| !policy.is_valid()) {
+    // Only a Recogida profile keeps working hours and key moments; another service writes them empty.
+    let unplanned = edits.protection.filter(|_| draft.procedure != "recoger").map(|policy| policy.clone().unplanned());
+    let protection = unplanned.as_ref().or(edits.protection);
+    if protection.is_some_and(|policy| !policy.is_valid()) {
         return Err(ProfileWriteError::Validation(vec!["Invalid appointment protection settings".into()]));
     }
     let timings = edits.timings;
@@ -302,7 +305,7 @@ pub fn save_profile_changes(
             set(&mut task, &["timings", key], raw)?;
         }
     }
-    if let Some(policy) = edits.protection {
+    if let Some(policy) = protection {
         let values = serde_json::to_value(policy).map_err(|_| ProfileWriteError::Read)?;
         for (key, value) in values.as_object().ok_or(ProfileWriteError::Read)? {
             let raw = match value {

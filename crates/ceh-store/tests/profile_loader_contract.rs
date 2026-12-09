@@ -126,6 +126,23 @@ fn the_recoger_label_loads_as_recoger() {
 }
 
 #[test]
+fn a_former_recogida_profile_switched_to_another_service_has_no_planned_day() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../contracts/fixtures/legacy-profiles.json"
+    ))
+    .unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(fixture["catalog"].clone()).unwrap();
+    let procedure = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013";
+    let source = format!(
+        "tasks:\n- id: fixture\n  label: Fixture\n  request:\n    province: Fixture Province\n    procedure: {procedure}\n    access_mode: certificate\n    appointment_protection:\n      daily_target: 250\n      working_hours: 08:00-20:00\n      hot_moments: '09:00'\n  applicant:\n    document_type: NIE\n    document_number: X0000000T\n    full_name: FICTITIOUS PERSON\n    nationality: FIXTURE NATIONALITY\n    contact:\n      phone: '600000000'\n      email: fixture@example.test\n"
+    );
+    let loaded = decode_profiles(source.as_bytes(), &catalog, "en").unwrap().profiles.into_iter().next().unwrap();
+    let policy = loaded.appointment_policy.expect("the hours left behind do not make the policy invalid");
+    assert!(policy.day_plan().is_none());
+    assert_eq!(policy.daily_target, 250);
+}
+
+#[test]
 fn existing_profile_without_distribute_attempts_defaults_to_false() {
     let loaded = loaded_with_protection("");
     assert!(!loaded.appointment_policy.unwrap().distribute_attempts);
