@@ -11,7 +11,7 @@ const isWait=(row:SearchRow)=>isVisit(row)&&NO_SLOTS.includes(row.stage??'')&&['
 /** A visit row that is only a step of the way or still in progress: not worth a line. */
 function isNoise(row:SearchRow):boolean{
  if(row.status==='processing'||row.status==='recovering')return true;
- if(row.status==='passed')return !row.selected_office;
+ if(row.status==='passed')return !row.selected_office&&!row.lot;
  if(row.status==='waiting')return !ERROR_STAGES.includes(row.stage??'');
  return false;
 }

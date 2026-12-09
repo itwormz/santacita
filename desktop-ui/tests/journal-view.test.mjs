@@ -82,3 +82,9 @@ test('a rolling journal window never labels waiting rows as booking checks',()=>
   'Сит нет · записей в журнале: 250',
  ]);
 });
+test('the Recogida information page with the office lot is a line of its own',()=>{
+ next=1;
+ const entries=buildEntries([row('procedure','passed','service_info'),row('service_info','passed','applicant',{lot:'207'}),row('service_info','passed','applicant')]);
+ assert.deepEqual(kinds(entries),['row']);
+ assert.equal(entries[0].row.lot,'207');
+});
