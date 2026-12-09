@@ -1,7 +1,8 @@
+use ceh_core::wire;
 use ceh_store::periods::{Period, bounds, clipped_seconds, union_seconds};
-use ceh_core::time::{parse_rfc3339, Timestamp};
+use ceh_core::time::{Timestamp};
 fn at(s: &str) -> Timestamp {
-    parse_rfc3339(s).unwrap()
+    wire::parse_rfc3339(s).unwrap()
 }
 #[test]
 fn madrid_days_follow_dst_not_fixed_twenty_four_hours() {

@@ -9,6 +9,7 @@ mod search;
 pub use search::flow;
 pub use search::preparation;
 pub use search::recognition;
+pub use search::lot;
 pub use search::recovery;
 
 mod activity;
@@ -23,6 +24,7 @@ pub mod ports;
 pub mod profiles;
 mod python_unicode;
 pub mod time;
+pub mod wire;
 pub mod timings;
 pub mod window_plan;
 

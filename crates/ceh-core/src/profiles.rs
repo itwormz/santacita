@@ -48,6 +48,9 @@ pub struct ProfileCatalog {
     pub provinces: Vec<String>,
     pub nationalities: Vec<String>,
     pub barcelona_offices: Vec<String>,
+    /// Offices that offer Recogida de TIE, by province (`catalogs/recogida-offices-*.json`).
+    #[serde(default)]
+    pub recoger_offices: std::collections::BTreeMap<String, Vec<String>>,
     /// Supplied by the runtime's IANA timezone provider, not a hardcoded shortlist.
     pub timezones: Vec<String>,
 }
@@ -124,6 +127,11 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     value.full_name = value.full_name.trim_matches(is_space).to_owned();
     value.phone = value.phone.trim_matches(is_space).replace(' ', "");
     value.email = value.email.trim_matches(is_space).to_owned();
+    // Recogida de TIE has no sign-in and an empty form to type into, whatever an imported or hand-edited file says.
+    if value.procedure == "recoger" {
+        value.access_mode = "without_clave".into();
+        value.fill_mode = "manual".into();
+    }
     let mut errors = Vec::new();
     let mut reject = |message: &str| errors.push(message.to_owned());
     if !matches!(value.browser.as_str(), "firefox" | "chrome" | "brave" | "edge" | "chromium") {
@@ -177,8 +185,18 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     {
         reject("request.office is not present in Barcelona catalog");
     }
-    if !matches!(value.procedure.as_str(), "huellas" | "regreso") {
-        reject("request.procedure must be TIE fingerprints or autorización de regreso");
+    if !matches!(value.procedure.as_str(), "huellas" | "regreso" | "recoger") {
+        reject("request.procedure must be TIE fingerprints, autorización de regreso or Recoger TIE");
+    }
+    if value.procedure == "recoger" && value.office.is_empty() {
+        reject("request.office is required for recoger");
+    } else if value.procedure == "recoger"
+        && !catalog
+            .recoger_offices
+            .get(&value.province)
+            .is_some_and(|offices| offices.contains(&value.office))
+    {
+        reject("request.office is not present in Recogida catalog");
     }
     if value.subprocedure.as_ref().is_some_and(|s| !s.is_empty()) {
         reject("request.subprocedure must be null in the supported flows");
@@ -186,6 +204,10 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     if value.procedure == "regreso" {
         if !matches!(value.document_type.as_str(), "NIE" | "DNI" | "PASSPORT") {
             reject("applicant.document_type must be NIE, DNI or PASSPORT for regreso");
+        }
+    } else if value.procedure == "recoger" {
+        if value.document_type != "NIE" {
+            reject("applicant.document_type must be NIE for recoger");
         }
     } else if value.document_type != "NIE" {
         reject("applicant.document_type must be NIE");
@@ -217,7 +239,9 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
             reject("applicant.full_name must be 1-50 characters without digits");
         }
     }
-    if value.procedure != "regreso" && !catalog.nationalities.contains(&value.nationality) {
+    if !matches!(value.procedure.as_str(), "regreso" | "recoger")
+        && !catalog.nationalities.contains(&value.nationality)
+    {
         reject("applicant.nationality is not present in catalog");
     }
     if !catalog.timezones.contains(&value.timezone) {

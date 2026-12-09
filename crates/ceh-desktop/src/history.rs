@@ -1,5 +1,5 @@
 //! Profile-scoped read-only history with explicit civil-day selection.
-use ceh_core::time::{TimeZone, Timestamp, civil::Date, parse_naive_date};
+use ceh_core::{time::{TimeZone, Timestamp, civil::Date}, wire::parse_date};
 use ceh_store::{
     periods::{Bounds, Period},
     statistics::HistorySnapshot,
@@ -25,7 +25,7 @@ pub fn selection_bounds(
         }
         HistoryRange::Range { start, end } => {
             let parse = |text: &str| {
-                parse_naive_date(text, "%Y-%m-%d")
+                parse_date(text)
                     .filter(|date| {
                         date.year() > 0
                             && date.year() < 9999
@@ -39,13 +39,17 @@ pub fn selection_bounds(
                 return Err("invalid_period");
             }
             let midnight = |date: Date| {
-                TimeZone::madrid()
-                    .to_local(date.and_time(ceh_core::time::civil::Time::MIN))
-                    .ok_or("invalid_period")
+                match TimeZone::madrid().instant_at(ceh_core::time::civil::DateTime::from_parts(
+                    date,
+                    ceh_core::time::civil::Time::MIN,
+                )) {
+                    ceh_core::time::LocalInstant::Unique(at) => Ok(at),
+                    _ => Err("invalid_period"),
+                }
             };
             Ok(Bounds {
                 start: Some(midnight(start)?),
-                end: Some(midnight(end.succ_opt().ok_or("invalid_period")?)?),
+                end: Some(midnight(end.add_days(1).ok_or("invalid_period")?)?),
             })
         }
     }

@@ -1,5 +1,6 @@
 //! Developer-only compatibility acceptance on explicit private COPIES under .local/builds.
 //! Prints structural differences, never profile/appointment values. Does not access native secrets.
+
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path};
 fn differences(a: &Value, b: &Value, path: &str, output: &mut Vec<String>) {
@@ -71,7 +72,7 @@ fn run() -> Result<Value, &'static str> {
         .join("../../.local/builds/runtime/legacy-compat")
         .canonicalize()
         .map_err(|_| "copy_root_missing")?;
-    let at = ceh_core::time::parse_rfc3339("2026-10-31T18:00:00Z").ok_or("clock_invalid")?;
+    let at = ceh_core::wire::parse_rfc3339("2026-10-31T18:00:00Z").ok_or("clock_invalid")?;
     let mut reports = serde_json::Map::new();
     for case in ["stable", "historical", "json-only", "experimental"] {
         let root = base

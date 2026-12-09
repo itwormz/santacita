@@ -1,4 +1,4 @@
-use ceh_core::time::parse_rfc3339;
+use ceh_core::wire;
 use ceh_desktop::{bootstrap, trusted_origin};
 #[test]
 fn missing_preview_profile_is_empty_without_creating_files() {
@@ -203,7 +203,7 @@ fn statistics_counts_achievements_by_profile_and_madrid_day_without_private_fiel
         {"recorded_at":"2026-10-25T23:00:00Z"}
     ],"other":[{"recorded_at":"2026-10-25T10:00:00Z"}]}).to_string()).unwrap();
     let before = std::fs::read(&private).unwrap();
-    let now = parse_rfc3339("2026-10-25T12:00:00Z").unwrap();
+    let now = wire::parse_rfc3339("2026-10-25T12:00:00Z").unwrap();
     let result = ceh_desktop::profile_statistics_at(directory.path(), "fixture", now)
         .unwrap()
         .unwrap();
@@ -269,7 +269,7 @@ fn statistics_today_budget_uses_python_summary_keys() {
     let key = "a".repeat(64);
     std::fs::write(budgets.join("profile-fixture.json"), format!(r#"{{"key":"{key}"}}"#)).unwrap();
     std::fs::write(budgets.join(format!("{key}.json")), r#"{"day":"2026-10-25","sent":2,"banners":1}"#).unwrap();
-    let now = parse_rfc3339("2026-10-25T12:00:00Z").unwrap();
+    let now = wire::parse_rfc3339("2026-10-25T12:00:00Z").unwrap();
     let result = ceh_desktop::profile_statistics_at(directory.path(), "fixture", now).unwrap().unwrap();
     let budget = &result.today["appointment_budget"];
     for key in ["target_source", "episode_history", "wait_reason", "remaining", "ready", "banners", "restricted"] {

@@ -1130,6 +1130,12 @@ impl SessionDriver {
                             guard,
                             &crate::contact::ContactInput::from_profile(&self.profile)?,
                         ),
+                        ActionKind::Enter => crate::enter::activate_enter(
+                            connection,
+                            &mut self.observer,
+                            &self.gate,
+                            guard,
+                        ),
                         ActionKind::Request => crate::request::activate_request(
                             connection,
                             &mut self.observer,
@@ -1292,7 +1298,12 @@ impl SessionDriver {
         match action {
             ActionKind::Province => crate::selection::Selection::province(&self.profile.province),
             ActionKind::Procedure => {
-                crate::selection::Selection::procedure(&self.profile.procedure)
+                let office = if self.profile.procedure == "recoger" && !self.profile.office.trim().is_empty() {
+                    Some(self.profile.office.as_str())
+                } else {
+                    None
+                };
+                crate::selection::Selection::procedure_with_office(&self.profile.procedure, office)
             }
             ActionKind::Office => Ok(match &self.office_choice {
                 Some(choice) => crate::selection::Selection::chosen_office(&choice.label, &choice.offer.offices),

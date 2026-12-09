@@ -40,6 +40,8 @@ pub struct SearchSnapshot {
     /// When this search started (Unix ms) and its browser (`firefox`, `chrome`, …): the Telegram menu shows them.
     pub started_at: Option<i64>,
     pub browser: Option<String>,
+    /// The office's last lot (Recogida de TIE) as this search last read it; `None` until a page shows one.
+    pub lot: Option<String>,
     #[serde(skip)]
     worker_tick: Option<Instant>,
     #[serde(skip)]

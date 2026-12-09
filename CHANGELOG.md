@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.4.16
+
+### New
+
+- Recogida de TIE: the app can now book the collection of a ready card. Choose the procedure and the office that holds your card in the profile; no certificate or Cl@ve is needed. The app picks exactly that office on the site and never “Cualquier oficina” or another one; if the office is missing from the page or does not offer the service, the search stops and says so.
+- A Recogida search spends its ten daily attempts by plan: the first when you start (within working hours, 08:00–20:00 by default), the rest spread over the day, and two after each key moment you add, 30 s and 2:30 after it. Between attempts it waits on the office page and enters your data only when the attempt is due. “Try now” starts a pass at once.
+- The search screen, the work journal and the Telegram /status show the last lot handed out at your office.
+
+### Fixes
+
+- While the search was waiting on a page, the app kept moving its cursor there even when you typed or clicked on the page yourself, which can look like a bot to the site. Now typing or clicking on the waited page pauses the search, and scrolling only stops the app's cursor for a minute.
+- On macOS, Firefox started while the app was in the background could stay behind other windows, and every later step then failed with “navigate Unavailable”. The app now goes on without bringing the window forward.
+- Replaced the unmaintained date libraries chrono and chrono-tz with jiff (security advisories RUSTSEC-2026-0543 and RUSTSEC-2026-0555). Saved history, statistics, profiles and calendar exports keep exactly the same format.
+
+### Refactoring
+
+- Time handling has one home: `ceh_core::time` holds moments, dates, zones and their arithmetic, and the new `ceh_core::wire` is the only place that writes and reads them as text. Before, every crate chose the stored timestamp form on its own: the same rule existed in six places, the parse with legacy fallbacks in three. The formats themselves are unchanged and stay pinned by the compatibility tests.
+- Dates and times are built from parts (`date()`, `time()`, `add_days`) instead of a copy of every chrono accessor, and a zone answers one question for a local time: one moment, two moments (clock moved back) or none (clock moved forward). The calendar export no longer searches minute by minute for the offset before a clock change.
+- Simplified the booking page checks, browser profile locks, the session recorder and the Telegram status details without changing what they do.
+
 ## 0.4.15
 
 ### New

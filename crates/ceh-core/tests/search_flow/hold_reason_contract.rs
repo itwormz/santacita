@@ -98,6 +98,43 @@ fn a_planned_wait_does_not_record_the_hold_it_may_end_in() {
 }
 
 #[test]
+fn a_named_preparation_stop_holds_at_once_with_its_reason() {
+    // `office_not_found` / `service_not_offered` are stable page facts: the preparation outcome names
+    // them and the flow holds immediately, without replaying the step as an unsent click.
+    for stop in [PreparationStop::OfficeNotFound, PreparationStop::ServiceNotOffered] {
+        let mut e = engine();
+        let o = observation(PageKind::Procedure);
+        let effects = e.observe(o.clone(), 0).unwrap();
+        let FlowEffect::Prepare { guard, action } = &effects[0] else {
+            panic!("missing preparation")
+        };
+        e.complete_preparation(guard, *action, PreparationOutcome::Held(stop)).unwrap();
+        let state = e.diagnostics();
+        assert_eq!(state.phase, "held", "{stop:?}: the step is not replayed");
+        assert_eq!(state.hold_reason, Some(stop.name()));
+        // The next turn announces the stop once, like every other hold, so the window marks it and the
+        // stop report is saved; after that the held phase waits for a person with no further effect.
+        assert_eq!(e.observe(o.clone(), 1).unwrap(), vec![FlowEffect::Hold], "{stop:?}");
+        assert_eq!(e.diagnostics().hold_reason, Some(stop.name()));
+        assert_eq!(e.observe(o, 2).unwrap(), vec![]);
+    }
+}
+
+#[test]
+fn an_unnamed_preparation_failure_is_retried_as_before() {
+    // A `Failed` outcome without a name keeps the old behaviour: an unsent click retried after recovery.
+    let mut e = engine();
+    let o = observation(PageKind::Procedure);
+    let effects = e.observe(o.clone(), 0).unwrap();
+    let FlowEffect::Prepare { guard, action } = &effects[0] else {
+        panic!("missing preparation")
+    };
+    e.complete_preparation(guard, *action, PreparationOutcome::Failed).unwrap();
+    assert_eq!(e.diagnostics().phase, "action_wait");
+    assert_eq!(e.diagnostics().hold_reason, None);
+}
+
+#[test]
 fn a_page_with_no_handler_is_held_with_its_reason() {
     let mut e = engine();
     let effects = e.observe(observation(PageKind::Procedure), 0).unwrap();

@@ -40,7 +40,7 @@ pub mod journal_log;
 mod log_segments;
 pub mod update_job;
 use ceh_core::profiles::ProfileCatalog;
-use ceh_core::time::{Timestamp, parse_rfc3339};
+use ceh_core::{time::Timestamp, wire::parse_rfc3339};
 use ceh_store::profiles::{DesktopPreferences, read_profiles};
 use serde::Serialize;
 use serde_json::Value;
@@ -51,6 +51,9 @@ pub struct ProfileSummary {
     pub label: String,
     pub procedure: String,
     pub province: String,
+    /// The office of a Recogida de TIE profile (a public office name); empty for the other services.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub office: String,
     pub valid: bool,
 }
 #[derive(Serialize)]
@@ -79,6 +82,12 @@ static CATALOG: LazyLock<ProfileCatalog> = LazyLock::new(|| {
         provinces: options("provinces"),
         nationalities: options("nationalities"),
         barcelona_offices: options("barcelona_offices"),
+        recoger_offices: serde_json::from_value(
+            serde_json::from_str::<Value>(include_str!("../../../catalogs/recogida-offices-2026-12-09.json"))
+                .expect("shipped Recogida catalog")["provinces"]
+                .clone(),
+        )
+        .expect("Recogida catalog provinces"),
         timezones: ceh_core::time::TimeZone::available_names(),
     }
 });
@@ -363,6 +372,7 @@ pub fn bootstrap(root: &Path, language: &str) -> Result<Bootstrap, &'static str>
                 label: draft.label.clone(),
                 procedure: draft.procedure.clone(),
                 province: draft.province.clone(),
+                office: if draft.procedure == "recoger" { draft.office.clone() } else { String::new() },
                 valid: profile.validation.errors.is_empty(),
             }
         })
@@ -410,6 +420,8 @@ pub struct ProfileEditor {
     pub protection: ceh_core::appointment_budget::AppointmentPolicy,
     pub provinces: Vec<String>,
     pub nationalities: Vec<String>,
+    /// Offices that offer Recogida de TIE, by province.
+    pub recoger_offices: std::collections::BTreeMap<String, Vec<String>>,
 }
 pub fn profile_editor(root: &Path, id: Option<&str>) -> Result<ProfileEditor, &'static str> {
     use ceh_core::profiles::ProfileDraft;
@@ -475,6 +487,7 @@ pub fn profile_editor(root: &Path, id: Option<&str>) -> Result<ProfileEditor, &'
         revision: bundle.revision().to_owned(),
         provinces: catalog().provinces.clone(),
         nationalities: catalog().nationalities.clone(),
+        recoger_offices: catalog().recoger_offices.clone(),
     })
 }
 

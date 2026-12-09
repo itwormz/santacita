@@ -622,6 +622,11 @@ fn run_owned(
         let mut read_document: Option<String> = None;
         // When the cursor next stirs while the page is only waited on.
         let mut idle_at = Instant::now() + Duration::from_secs(3);
+        // A person's own input while the app only waits: a scroll stills the cursor for a minute, typing or a
+        // click pauses the search. `person_watched` is false until the current wait has been looked at once.
+        let mut person_watched = false;
+        let mut person_at = Instant::now();
+        let mut still_until = Instant::now();
         // The page the search last saw, and the document of an action the browser did not complete: when the page is
         // read again and is still that document, the search starts a new pass (Python `recover_timeout`).
         let mut last_kind: Option<PageKind> = None;
@@ -998,7 +1003,26 @@ fn run_owned(
                 // So does it end a silence of the page: time spent paused is not the page's silence.
                 unresponsive_ended |= unresponsive.answered();
             }
-            if !paused && !manual && (wait || Instant::now() < retry_at) && Instant::now() >= idle_at {
+            let waiting = !paused && !manual && (wait || Instant::now() < retry_at);
+            if !waiting {
+                person_watched = false;
+            } else if Instant::now() >= person_at {
+                person_at = Instant::now() + Duration::from_millis(700);
+                match browser.connection().person_activity(&context, !person_watched) {
+                    ceh_browser::bidi::PersonActivity::Acts => {
+                        // The page is the person's now: nothing of the app's may move or type on it.
+                        driver.pause(mono()).map_err(|_| "search_control_failed")?;
+                        stats.set_phase(&mut db, "paused", wall()?, mono()).map_err(|_| "statistics_unavailable")?;
+                        journal.event(JournalEvent::Pause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
+                        person_watched = false;
+                        continue;
+                    }
+                    ceh_browser::bidi::PersonActivity::Looks => still_until = Instant::now() + Duration::from_secs(60),
+                    ceh_browser::bidi::PersonActivity::None => {}
+                }
+                person_watched = true;
+            }
+            if waiting && Instant::now() >= idle_at && Instant::now() >= still_until {
                 let seed = u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().map_err(|_| "search_unavailable")?);
                 idle_at = Instant::now() + Duration::from_millis(driver.idle_motion(browser.connection(), &context, seed).unwrap_or(4000));
             }
@@ -1189,6 +1213,11 @@ fn run_owned(
                 if !before.offices.is_empty() {
                     journal.offices(before.offices.clone(), None);
                 }
+                if before.observation.kind == PageKind::ServiceInfo && !before.observation.variant.is_empty() {
+                    journal.lot(&before.observation.variant);
+                    let lot = before.observation.variant.clone();
+                    update(state, |s| s.lot = Some(lot))?;
+                }
                 if cfg!(debug_assertions)
                     && std::env::var("CEH_PREVIEW_FIREFOX").as_deref() == Ok("applicant")
                     && matches!(before.observation.kind, PageKind::Applicant | PageKind::ApplicantNoSlots)
@@ -1342,6 +1371,9 @@ fn run_owned(
                         if let Some(reason) = ceh_browser::take_preparation_reason() {
                             row["entry_stopped"] = serde_json::json!(reason);
                         }
+                        if let Some(reason) = ceh_browser::take_prepare_reason() {
+                            row["selection_stopped"] = serde_json::json!(reason);
+                        }
                         let reason = row["detail"].as_str().map(str::to_owned);
                         diagnostics.step(row);
                         if crate::session_report::with(|recorder| recorder.stale(&crate::session_timeline::madrid_text(None), reason.as_deref())) {
@@ -1389,6 +1421,12 @@ fn run_owned(
                 // Where a field entry stopped (a fixed check name and the field, never a typed value).
                 if let Some(reason) = ceh_browser::take_preparation_reason() {
                     row["entry_stopped"] = serde_json::json!(reason);
+                }
+                // Why the office/service step stopped (`office_not_found` | `service_not_offered`).
+                // The flow already holds with this reason; the hold path saves the stop report, so only
+                // the diagnostics row records the name here.
+                if let Some(reason) = ceh_browser::take_prepare_reason() {
+                    row["selection_stopped"] = serde_json::json!(reason);
                 }
                 diagnostics.step(row);
                 crate::session_report::with(|recorder| recorder.progressed());
@@ -1834,7 +1872,7 @@ mod certificate_restart_tests {
 #[cfg(test)]
 mod budget_snapshot_tests {
     use super::*;
-    use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, time::parse_rfc3339};
+    use ceh_core::{appointment_budget::{AppointmentBudget, AppointmentPolicy}, wire::parse_rfc3339};
 
     #[test]
     fn snapshot_carries_the_budget_summary_and_clears_it_when_the_search_ends() {

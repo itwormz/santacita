@@ -180,7 +180,7 @@ impl LearningRecorder {
             return;
         }
         self.noted = Some(event.to_owned());
-        let at = crate::current_time().map(|now| ceh_core::time::rfc3339_auto(&now)).unwrap_or_default();
+        let at = crate::current_time().map(|now| ceh_core::wire::rfc3339_auto(&now)).unwrap_or_default();
         eprintln!("learning mode: {event}");
         let _ = private_file(true)
             .open(self.directory.join("events.jsonl"))
@@ -213,7 +213,7 @@ impl LearningRecorder {
             return None;
         }
         let index = self.index + 1;
-        let at = crate::current_time().map(|now| ceh_core::time::rfc3339_auto(&now)).unwrap_or_default();
+        let at = crate::current_time().map(|now| ceh_core::wire::rfc3339_auto(&now)).unwrap_or_default();
         let file = json!({"index": index, "at": at, "page": page});
         let transition = json!({
             "from": self.last.as_ref().map(|last| last.index), "to": index,

@@ -96,7 +96,7 @@ fn startup_report_is_private_bounded_and_scrubbed_again_on_copy() {
     let mut sanitizer = Sanitizer::default();
     sanitizer.register(["FICTITIOUS_PRIVATE".into()]);
     let reports = StartupReports::new(directory.path(), sanitizer, "/Users/Fictional");
-    let at = ceh_core::time::parse_rfc3339("2026-10-30T12:00:00Z")
+    let at = ceh_core::wire::parse_rfc3339("2026-10-30T12:00:00Z")
         .unwrap();
     let mut last = String::new();
     for _ in 0..12 {

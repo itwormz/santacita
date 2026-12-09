@@ -80,6 +80,28 @@ fn step_scripts_never_mutate_the_page_directly() {
 }
 
 #[test]
+fn the_selection_script_normalises_service_labels_and_still_dispatches_one_input_and_one_change() {
+    let code = scripts()
+        .into_iter()
+        .find(|(n, _)| n == "selection-step.js")
+        .unwrap()
+        .1;
+    // The service-label normaliser: NFD decomposition with combining marks stripped, spaces around
+    // `-` removed, repeated whitespace collapsed, edges trimmed, case folded.
+    assert!(code.contains(".normalize('NFD')"), "no unicode decomposition");
+    assert!(code.contains(r"[\u0300-\u036f]"), "combining marks are not stripped");
+    assert!(code.contains(r".replace(/\s*-\s*/g, '-')"), "spaces around '-' are not removed");
+    assert!(code.contains(r".replace(/\s+/g, ' ')"), "repeated spaces are not collapsed");
+    assert!(code.contains(".trim()"), "edges are not trimmed");
+    assert!(code.contains(".toLowerCase()"), "case is not folded");
+    // The option choice itself is unchanged: exactly one input and one change event, no focus.
+    assert_eq!(code.matches("new Event('input', {bubbles: true, composed: true})").count(), 1);
+    assert_eq!(code.matches("new Event('change', {bubbles: true})").count(), 1);
+    assert_eq!(code.matches("dispatchEvent").count(), 2);
+    assert!(!code.contains(".focus("));
+}
+
+#[test]
 fn a_select_is_chosen_exactly_like_python_with_one_input_and_one_change_event() {
     for name in ["selection-step.js", "applicant-step.js"] {
         let code = scripts().into_iter().find(|(n, _)| n == name).unwrap().1;

@@ -32,6 +32,35 @@ pub struct PageShape {
     pub buttons: u64,
     pub inputs: [u64; 7],
 }
+/// The office `<select>` that shares a `<form>` with the service `<select>` (the Madrid `selectSede`
+/// page): the currently chosen office text, the office option texts and the service option texts.
+/// Bounded so a hostile page cannot blow up the snapshot; never contains values, only visible labels.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Prefilter {
+    pub selected: String,
+    pub options: Vec<String>,
+    pub service_options: Vec<String>,
+}
+/// At most this many office or service options are taken from the page.
+const PREFILTER_MAX_OPTIONS: usize = 64;
+/// Each option or selected label is truncated to this many characters.
+const PREFILTER_MAX_LABEL: usize = 200;
+fn bounded_label(text: &str) -> String {
+    text.trim().chars().take(PREFILTER_MAX_LABEL).collect()
+}
+fn bounded_labels(labels: &[String]) -> Vec<String> {
+    labels.iter().take(PREFILTER_MAX_OPTIONS).cloned().collect()
+}
+impl Prefilter {
+    /// Build a prefilter from already-bounded page texts, clamping counts and lengths.
+    pub fn new(selected: &str, options: Vec<String>, service_options: Vec<String>) -> Self {
+        Self {
+            selected: bounded_label(selected),
+            options: bounded_labels(&options),
+            service_options: bounded_labels(&service_options),
+        }
+    }
+}
 #[derive(Deserialize)]
 pub struct PageSnapshot {
     pub visible: Vec<String>,
@@ -55,6 +84,10 @@ pub struct PageSnapshot {
     pub pending_action: Option<String>,
     #[serde(default)]
     pub shape: PageShape,
+    /// The office select that shares the service form (Madrid `selectSede`); `None` when no such select
+    /// is in the same `<form>` as `select[id^="tramiteGrupo["]`. `#[serde(default)]` keeps old fixtures readable.
+    #[serde(default)]
+    pub prefilter: Option<Prefilter>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Recognition {
@@ -303,6 +336,8 @@ pub fn recognize(snapshot: &PageSnapshot) -> Result<Recognition, InvalidSnapshot
         PageKind::Procedure
     } else if visible("#btnAccesoClave") {
         PageKind::Auth
+    } else if snapshot.endpoint == "acInfo" && visible("#btnEntrar") {
+        PageKind::ServiceInfo
     } else if applicant {
         if no_slots {
             PageKind::ApplicantNoSlots
@@ -358,6 +393,10 @@ pub fn recognize(snapshot: &PageSnapshot) -> Result<Recognition, InvalidSnapshot
     }
     if result.kind == PageKind::Unknown {
         result.variant = shape_hash(&snapshot.shape);
+    }
+    // The Recogida information page names the office's last lot: public, and the only thing kept of its text.
+    if result.kind == PageKind::ServiceInfo {
+        result.variant = super::lot::last_lot(&snapshot.frames[0].text).unwrap_or_default();
     }
     if matches!(
         result.kind,

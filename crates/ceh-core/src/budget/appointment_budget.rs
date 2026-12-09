@@ -1,7 +1,10 @@
 //! Per-profile daily appointment budget. The browser adapter supplies observations
 //! and submission receipts; this state does not interact with the browser.
 //! Behaviour follows Python 0.3.6 (`app/appointment_budget.py`).
-use crate::appointment_schedule::{attempt_windows, earliest_submission};
+use crate::appointment_schedule::{
+    DayPlan, PLANNED_DAY_CAP, attempt_windows, earliest_submission, next_working_start, planned_windows,
+    within_working_hours,
+};
 use crate::model::PageKind;
 use crate::time::{SignedDuration, Timestamp, civil};
 
@@ -28,6 +31,11 @@ pub struct AppointmentPolicy {
     pub distribute_attempts: bool,
     pub retry_after_office: bool,
     pub minimum_pause_minutes: u32,
+    /// `HH:MM-HH:MM` (Madrid): set, it makes the day planned — attempts only by plan, never more than ten, none
+    /// outside the plan. Empty for the fingerprint and regreso flows, whose behaviour does not change.
+    pub working_hours: String,
+    /// `HH:MM` moments separated by spaces; each takes two attempts of a planned day.
+    pub hot_moments: String,
 }
 
 impl Default for AppointmentPolicy {
@@ -41,6 +49,8 @@ impl Default for AppointmentPolicy {
             distribute_attempts: false,
             retry_after_office: true,
             minimum_pause_minutes: 15,
+            working_hours: String::new(),
+            hot_moments: String::new(),
         }
     }
 }
@@ -54,7 +64,32 @@ impl AppointmentPolicy {
     }
     pub fn is_valid(&self) -> bool {
         // The minimum pause is not a setting any more (see `without_minimum_pause`), so it is not checked.
-        self.daily_target > 0 && (1..=3600).contains(&self.applicant_banner_delay_seconds)
+        let planned = self.working_hours.is_empty() && self.hot_moments.is_empty()
+            || self.day_plan().is_some_and(|plan| {
+                self.daily_target <= PLANNED_DAY_CAP && plan.hot.len() as u32 * 2 <= self.daily_target
+            });
+        self.daily_target > 0 && (1..=3600).contains(&self.applicant_banner_delay_seconds) && planned
+    }
+    /// The planned day, when the policy has working hours.
+    pub fn day_plan(&self) -> Option<DayPlan> {
+        (!self.working_hours.is_empty()).then(|| DayPlan::parse(&self.working_hours, &self.hot_moments)).flatten()
+    }
+    /// The policy of a Recogida de TIE profile: a planned day (08:00–20:00 unless set), at most ten attempts,
+    /// no adaptive estimate.
+    pub fn planned_day(mut self) -> Self {
+        if self.working_hours.is_empty() {
+            self.working_hours = "08:00-20:00".to_owned();
+        }
+        self.daily_target = self.daily_target.min(PLANNED_DAY_CAP);
+        self.adaptive_target = false;
+        self.distribute_attempts = true;
+        self
+    }
+    /// The policy of any other service: no planned day, even when the profile was a Recogida one before.
+    pub fn unplanned(mut self) -> Self {
+        self.working_hours.clear();
+        self.hot_moments.clear();
+        self
     }
 }
 
@@ -83,6 +118,8 @@ pub struct RestrictionEpisode {
 #[serde(rename_all = "snake_case")]
 pub enum WaitReason {
     Window,
+    /// A planned day has no attempts left: the search waits for the next day's working hours.
+    DayDone,
     MinimumPause,
     CodOper,
 }
@@ -176,11 +213,23 @@ impl AppointmentBudget {
             self.windows.clear();
             self.target_override = self.next_target.take();
         } else if self.windows.first().is_some_and(|(_, end)| now > *end) {
-            self.windows = attempt_windows(now, self.remaining(policy)).unwrap_or_default();
+            self.windows = self.plan_windows(now, policy);
         }
     }
 
+    fn plan_windows(&self, now: Timestamp, policy: &AppointmentPolicy) -> Vec<(Timestamp, Timestamp)> {
+        let remaining = self.remaining(policy);
+        match policy.day_plan() {
+            Some(plan) => planned_windows(now, remaining, &plan),
+            None => attempt_windows(now, remaining),
+        }
+        .unwrap_or_default()
+    }
+
     pub fn target(&self, policy: &AppointmentPolicy) -> u32 {
+        if policy.day_plan().is_some() {
+            return self.manual_target.unwrap_or(policy.daily_target).min(PLANNED_DAY_CAP);
+        }
         if let Some(manual) = self.manual_target {
             return manual;
         }
@@ -211,6 +260,9 @@ impl AppointmentBudget {
     }
 
     pub fn distributes(&self, policy: &AppointmentPolicy) -> bool {
+        if policy.day_plan().is_some() {
+            return true;
+        }
         !self.distribution_disabled && (policy.distribute_attempts || self.distribution_enabled_today)
     }
 
@@ -281,11 +333,34 @@ impl AppointmentBudget {
             SignedDuration::seconds(i64::from(policy.minimum_pause_minutes) * 60).expect("minutes in range");
         let ready = earliest_submission(self.last_submission, restriction, pause)
         .map_or(now, |deadline| now.max(deadline));
+        let remaining = self.remaining(policy);
+        if let Some(plan) = policy.day_plan() {
+            // A planned day never sends more than its target and nothing outside its plan.
+            // Without a start for tomorrow (it cannot be computed) a used-up day still waits a full day.
+            let tomorrow = next_working_start(now, &plan)
+                .or_else(|| now.checked_add_signed(SignedDuration::seconds(86_400)?))
+                .unwrap_or(ready);
+            if remaining == 0 {
+                return tomorrow.max(ready);
+            }
+            // The quick retry after an office is not taken: every attempt of a planned day is one of ten.
+            // The day's first attempt goes at once when the search starts inside the working hours.
+            if self.immediate_attempt || (self.sent == 0 && within_working_hours(now, &plan)) {
+                return ready;
+            }
+            if self.windows.is_empty() {
+                self.windows = self.plan_windows(now, policy);
+            }
+            return self
+                .windows
+                .iter()
+                .find(|(_, end)| ready <= *end)
+                .map_or(tomorrow.max(ready), |(start, _)| ready.max(*start));
+        }
         let distributes = self.distributes(policy);
         if !distributes {
             self.windows.clear();
         }
-        let remaining = self.remaining(policy);
         if self.immediate_attempt
             || self.first_cod_oper.is_some()
             || self.sent == 0
@@ -310,7 +385,7 @@ impl AppointmentBudget {
         self.immediate_attempt = false;
         self.last_submission = Some(now);
         self.windows = if self.distributes(policy) {
-            attempt_windows(now, self.remaining(policy)).unwrap_or_default()
+            self.plan_windows(now, policy)
         } else {
             Vec::new()
         };
@@ -400,7 +475,8 @@ impl AppointmentBudget {
 
     pub fn summary(&mut self, now: Timestamp, policy: &AppointmentPolicy, hot: bool) -> BudgetSummary {
         let ready = self.next_submission(now, policy, hot);
-        let attempt_window = if self.sent > 0
+        let planned = policy.day_plan().is_some();
+        let attempt_window = if (self.sent > 0 || planned)
             && !self.immediate_attempt
             && self.distributes(policy)
             && !hot
@@ -416,7 +492,9 @@ impl AppointmentBudget {
                 let pause = SignedDuration::seconds(i64::from(policy.minimum_pause_minutes) * 60)?;
                 last.checked_add_signed(pause)
             });
-            if !self.immediate_attempt && self.restriction_until.is_some_and(|until| until >= ready) {
+            if planned && self.remaining(policy) == 0 {
+                WaitReason::DayDone
+            } else if !self.immediate_attempt && self.restriction_until.is_some_and(|until| until >= ready) {
                 WaitReason::CodOper
             } else if minimum.is_some_and(|minimum| minimum >= ready) {
                 WaitReason::MinimumPause
@@ -426,6 +504,8 @@ impl AppointmentBudget {
         });
         let target_source = if self.manual_target.is_some() {
             TargetSource::Manual
+        } else if planned {
+            TargetSource::Base
         } else if policy.adaptive_target && self.target_override.is_some() {
             TargetSource::Adaptive
         } else {

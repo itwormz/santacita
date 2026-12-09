@@ -1,8 +1,9 @@
+use ceh_core::wire;
 use ceh_core::appointment_schedule::{attempt_windows, earliest_submission};
-use ceh_core::time::{parse_rfc3339, SignedDuration, Timestamp};
+use ceh_core::time::{SignedDuration, Timestamp};
 
 fn utc(text: &str) -> Timestamp {
-    parse_rfc3339(text).expect("RFC 3339")
+    wire::parse_rfc3339(text).expect("RFC 3339")
 }
 
 fn minutes(value: i64) -> SignedDuration {
@@ -71,3 +72,82 @@ fn huge_target_returns_bounded_windows_quickly() {
     assert!(!windows.is_empty() && windows.len() <= 24 * 60);
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
 }
+
+fn seconds(value: i64) -> SignedDuration {
+    SignedDuration::seconds(value).expect("seconds in range")
+}
+
+#[test]
+fn a_planned_day_reads_working_hours_and_hot_moments() {
+    use ceh_core::appointment_schedule::DayPlan;
+    let plan = DayPlan::parse("08:00-20:00", "14:00 09:00,09:00").unwrap();
+    assert_eq!((plan.from, plan.until, plan.hot), (480, 1200, vec![540, 840]));
+    assert!(DayPlan::parse("08:00-24:00", "").is_some());
+    for (hours, hot) in [("20:00-08:00", ""), ("8:00-20:00", ""), ("08:00-20:00", "24:00"), ("08:00-20:00", "9:00"), ("08:60-20:00", "")] {
+        assert!(DayPlan::parse(hours, hot).is_none(), "{hours} / {hot}");
+    }
+}
+
+#[test]
+fn a_planned_day_puts_two_attempts_after_each_hot_moment_and_spreads_the_rest_over_working_hours() {
+    use ceh_core::appointment_schedule::{DayPlan, planned_windows};
+    let plan = DayPlan::parse("08:00-20:00", "09:00 14:00").unwrap();
+    // 07:00 in Madrid (UTC+1 in December), ten attempts left.
+    let windows = planned_windows(utc("2026-12-10T06:00:00Z"), 10, &plan).unwrap();
+    assert_eq!(windows.len(), 10);
+    assert!(windows.windows(2).all(|pair| pair[0].0 <= pair[1].0), "earliest first");
+    for hot in ["2026-12-10T08:00:30Z", "2026-12-10T08:02:30Z", "2026-12-10T13:00:30Z", "2026-12-10T13:02:30Z"] {
+        assert!(windows.contains(&(utc(hot), utc(hot) + seconds(60))), "{hot}");
+    }
+    // The six others: evenly over 08:00–20:00 (centres 09:00, 11:00, … 19:00), each within ten minutes.
+    for centre in ["2026-12-10T08:00:00Z", "2026-12-10T10:00:00Z", "2026-12-10T12:00:00Z", "2026-12-10T14:00:00Z", "2026-12-10T16:00:00Z", "2026-12-10T18:00:00Z"] {
+        let centre = utc(centre);
+        assert!(
+            windows.iter().any(|(start, end)| *end - *start == minutes(10) && (*start - centre).abs() <= minutes(10)),
+            "{centre:?}"
+        );
+    }
+    assert_eq!(planned_windows(utc("2026-12-10T06:00:00Z"), 10, &plan), Some(windows), "the same plan all day");
+}
+
+#[test]
+fn a_planned_day_started_late_keeps_only_what_is_still_ahead() {
+    use ceh_core::appointment_schedule::{DayPlan, next_working_start, planned_windows};
+    let plan = DayPlan::parse("08:00-20:00", "09:00 14:00").unwrap();
+    // 13:01 in Madrid, three attempts left: 09:00 is gone, both 14:00 attempts and one ordinary one remain.
+    let windows = planned_windows(utc("2026-12-10T12:01:00Z"), 3, &plan).unwrap();
+    assert_eq!(windows.len(), 3);
+    assert_eq!(windows[0].0, utc("2026-12-10T13:00:30Z"));
+    assert_eq!(windows[1].0, utc("2026-12-10T13:02:30Z"));
+    assert!((windows[2].0 - utc("2026-12-10T15:30:30Z")).abs() <= minutes(10));
+    // Only one left: the hot moment takes it first.
+    assert_eq!(planned_windows(utc("2026-12-10T12:01:00Z"), 1, &plan).unwrap()[0].0, utc("2026-12-10T13:00:30Z"));
+    // After the working hours and the last hot moment nothing is left today; tomorrow starts at 08:00.
+    assert!(planned_windows(utc("2026-12-10T19:30:00Z"), 5, &plan).unwrap().is_empty());
+    assert!(planned_windows(utc("2026-12-10T06:00:00Z"), 0, &plan).unwrap().is_empty());
+    assert_eq!(next_working_start(utc("2026-12-10T19:30:00Z"), &plan), Some(utc("2026-12-11T07:00:00Z")));
+}
+
+#[test]
+fn a_planned_day_started_near_closing_does_not_crowd_its_attempts() {
+    use ceh_core::appointment_schedule::{DayPlan, planned_windows};
+    let plan = DayPlan::parse("08:00-20:00", "").unwrap();
+    // 19:50 in Madrid: ten minutes left, less than the spacing, so nothing more today.
+    assert!(planned_windows(utc("2026-12-10T18:50:00Z"), 9, &plan).unwrap().is_empty());
+    // 19:00: one hour fits three attempts at twenty minutes, and none ends after 20:00.
+    let windows = planned_windows(utc("2026-12-10T18:00:00Z"), 9, &plan).unwrap();
+    assert_eq!(windows.len(), 3);
+    assert!(windows.iter().all(|(_, end)| *end <= utc("2026-12-10T19:00:00Z")));
+    assert!(windows.windows(2).all(|pair| pair[1].0 - pair[0].0 >= minutes(10)));
+}
+
+#[test]
+fn a_key_moment_in_the_skipped_spring_hour_keeps_the_days_plan() {
+    use ceh_core::appointment_schedule::{DayPlan, planned_windows};
+    // 28 March 2027: Madrid skips 02:00-03:00. A moment at 02:30 is read as 03:30 and the rest of the plan stays.
+    let plan = DayPlan::parse("08:00-20:00", "02:30").unwrap();
+    let windows = planned_windows(utc("2027-03-27T23:30:00Z"), 10, &plan).unwrap();
+    assert_eq!(windows.len(), 10);
+    assert_eq!(windows[0].0, utc("2027-03-28T01:30:30Z"));
+}
+

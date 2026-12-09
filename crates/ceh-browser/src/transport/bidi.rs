@@ -82,6 +82,8 @@ pub struct BidiConnection {
     pending: Option<(Ticket, Instant)>,
     timeout: Duration,
     failed: bool,
+    /// A best-effort command given up on at its deadline (`call_or_abandon`): its late answer is skipped once.
+    abandoned: Option<u64>,
     events: Vec<Value>,
     event_bytes: usize,
     /// Learning mode while a person drives: nobody reads the events then, so a flood is dropped, not fatal.
@@ -131,6 +133,7 @@ impl BidiConnection {
             pending: None,
             timeout,
             failed: false,
+            abandoned: None,
             drop_events_on_overflow: false,
             event_gap: false,
             preserve_dialogs: false,
@@ -166,6 +169,7 @@ impl BidiConnection {
             pending: None,
             timeout,
             failed: false,
+            abandoned: None,
             drop_events_on_overflow: false,
             event_gap: false,
             preserve_dialogs: false,
@@ -281,6 +285,10 @@ impl BidiConnection {
             let value: Value =
                 serde_json::from_str(&text).map_err(|_| ProtocolError::InvalidData)?;
             if value.get("id").is_some() {
+                if self.abandoned.is_some() && value["id"].as_u64() == self.abandoned {
+                    self.abandoned = None;
+                    continue;
+                }
                 if value["id"].as_u64() != Some(ticket.0) {
                     return Err(ProtocolError::InvalidData);
                 }
@@ -330,6 +338,27 @@ impl BidiConnection {
         let result=self.receive(ticket)?;
         if method=="session.new"{self.native_select_commit=result["capabilities"]["browserName"]=="firefox";}
         Ok(result)
+    }
+    /// A best-effort command whose answer may never come (bringing a window forward that the system keeps
+    /// behind): when it times out the connection stays usable and its late answer is skipped. Any other
+    /// failure poisons the connection as usual. Not for commands that change the page.
+    pub fn call_or_abandon(&mut self, method: &str, params: Value, deadline: Instant) -> Result<Value, ProtocolError> {
+        let ticket = self.send(method, params)?;
+        if self.cdp.is_some() {
+            return self.receive(ticket);
+        }
+        let mut until = deadline;
+        if let Some((_, pending_deadline)) = &mut self.pending {
+            *pending_deadline = (*pending_deadline).min(deadline);
+            until = *pending_deadline;
+        }
+        let result = self.receive(ticket);
+        // Only a wait that ran out is forgiven; a closed or garbled socket stays poisoned.
+        if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some() {
+            self.failed = false;
+            self.abandoned = Some(ticket.0);
+        }
+        result
     }
     /// The time one command may take (a hidden window completes a click slowly); applies to the next commands.
     pub fn set_command_timeout(&mut self, timeout: Duration) {
@@ -389,6 +418,26 @@ impl BidiConnection {
         self.cursor = sent.then_some(end);
         Some(motion.next_in_ms)
     }
+    /// What a person did on the page since the last look, while the app only waits on it. The app's own idle
+    /// moves are pointer moves only, so a key, a click, a typed value or a wheel turn is the person's. `restart`
+    /// forgets anything seen before (the app's own typing and clicks before the wait). Unknown on a failed read.
+    pub fn person_activity(&mut self, context: &str, restart: bool) -> PersonActivity {
+        let expression = format!(
+            "(()=>{{const g=globalThis;if(!g.__cehPerson){{const s={{act:0,look:0}};g.__cehPerson=s;\
+for(const t of ['keydown','input','mousedown','touchstart'])document.addEventListener(t,()=>{{s.act=1}},true);\
+document.addEventListener('wheel',()=>{{s.look=1}},{{capture:true,passive:true}});}}\
+const s=g.__cehPerson;const seen={restart}?'':s.act?'act':s.look?'look':'';s.act=0;s.look=0;return seen;}})()"
+        );
+        let result = self.call(
+            "script.evaluate",
+            serde_json::json!({"expression":expression,"target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}),
+        );
+        match result.ok().and_then(|value| value["result"]["value"].as_str().map(str::to_owned)).as_deref() {
+            Some("act") => PersonActivity::Acts,
+            Some("look") => PersonActivity::Looks,
+            _ => PersonActivity::None,
+        }
+    }
     /// The pause between wheel notches for the next scrolls (the profile's scroll timing).
     pub fn set_scroll_pause(&mut self, pause_ms: (u64, u64)) {
         if pause_ms.0 <= pause_ms.1 {
@@ -426,4 +475,14 @@ impl BidiConnection {
     pub(crate) fn pending_events(&self) -> &[Value] {
         &self.events
     }
+}
+
+/// A person's own input on a page the app only waits on (see [`BidiConnection::person_activity`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonActivity {
+    None,
+    /// Scrolls the page: the app keeps its pointer still for a while.
+    Looks,
+    /// Types, clicks or fills a field: the page is the person's, the app pauses.
+    Acts,
 }

@@ -123,6 +123,15 @@ fn unsupported_effects_and_actions_do_not_become_executable_commands() {
 }
 
 #[test]
+fn recoger_serialises_as_recoger() {
+    assert_eq!(serde_json::to_value(Procedure::Recoger).unwrap(), json!("recoger"));
+    assert_eq!(
+        serde_json::from_value::<Procedure>(json!("recoger")).unwrap(),
+        Procedure::Recoger
+    );
+}
+
+#[test]
 fn browser_actions_require_explicit_session_and_document_guards() {
     let raw = json!({"type":"browser_action", "guard":{"session":"session-1","epoch":0,"document":"doc-1","expected_page":"request_menu"}, "action":"request"});
     let effect: Effect = serde_json::from_value(raw.clone()).unwrap();

@@ -1,5 +1,5 @@
 //! Validated local appointment note. No browser access and no public export here.
-use ceh_core::time::{TimeZone, Timestamp, parse_naive_date, parse_naive_time, parse_rfc3339};
+use ceh_core::{time::{TimeZone, Timestamp}, wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 #[derive(Deserialize)]
@@ -24,14 +24,14 @@ pub enum AppointmentError {
 impl AppointmentDraft {
     /// The trusted profile/store supplies timezone; it is never accepted from the UI draft.
     pub fn validated(&self, timezone: &str) -> Result<Value, AppointmentError> {
-        let date = parse_naive_date(&self.date, "%Y-%m-%d")
+        let date = wire::parse_date(&self.date)
             .filter(|value| {
                 value.year() > 0
                     && value.year() <= 9999
                     && value.to_string() == self.date
             })
             .ok_or(AppointmentError::Date)?;
-        let time = parse_naive_time(&self.time, "%H:%M")
+        let time = wire::parse_time(&self.time)
             .filter(|value| value.to_string() == self.time)
             .ok_or(AppointmentError::Time)?;
         if TimeZone::get(timezone).is_none() {
@@ -127,7 +127,7 @@ fn records(root: &std::path::Path, id: &str) -> Result<Vec<Value>, &'static str>
         .list(id)
         .map_err(|_| "achievements_unavailable")?;
     rows.into_iter().map(|r|{
-  if !r["id"].as_str().is_some_and(|s|!s.is_empty()&&s.len()<=128)||!r["recorded_at"].as_str().is_some_and(|s|parse_rfc3339(s).is_some())||!r["statistics"].is_object()||!r["appointment"].is_object(){return Err("achievements_unavailable");}
+  if !r["id"].as_str().is_some_and(|s|!s.is_empty()&&s.len()<=128)||!r["recorded_at"].as_str().is_some_and(|s|wire::parse_rfc3339(s).is_some())||!r["statistics"].is_object()||!r["appointment"].is_object(){return Err("achievements_unavailable");}
   let mut value=json!({"id":r["id"],"recorded_at":r["recorded_at"],"statistics":r["statistics"],"appointment":ceh_services::exports::appointment_data(&r["appointment"])});
   if let Some(quality)=r.get("statistics_provenance"){value["statistics_provenance"]=quality.clone();}
   Ok(value)

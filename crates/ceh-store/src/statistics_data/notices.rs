@@ -1,8 +1,8 @@
 //! Recovering applicant "no appointments" notices from presentation journals (Python 0.3.3+
 //! `ProfileStatistics.restore_applicant_notices`). Journals are append-only JSON lines under
 //! `<root>/sessions/<profile>-*/journal.jsonl`; documents are kept only as SHA-256 digests.
+use ceh_core::wire;
 use crate::statistics_format::StoreError;
-use ceh_core::time::{parse_naive_datetime, parse_rfc3339, rfc3339_micros, rfc3339_secs, Timestamp};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -18,13 +18,8 @@ fn digest(value: &str) -> String {
 
 /// Python `_stamp`: ISO 8601 (a trailing `Z` or a missing offset means UTC) as `isoformat()` in UTC.
 fn stamp(value: &str) -> Option<String> {
-    let time = parse_rfc3339(value)
-        .or_else(|| parse_naive_datetime(value, "%Y-%m-%dT%H:%M:%S%.f").and_then(Timestamp::from_utc))?;
-    Some(if time.subsec_micros() == 0 {
-        rfc3339_secs(&time)
-    } else {
-        rfc3339_micros(&time)
-    })
+    let time = wire::parse_store_stamp(value)?;
+    Some(wire::store_stamp(&time))
 }
 
 fn journals(root: &Path, profile: &str) -> Vec<PathBuf> {

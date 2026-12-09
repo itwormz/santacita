@@ -1,6 +1,6 @@
 //! The report a person copies is built at that moment: this app's version, what the search is doing and the app's
 //! own recent events, never a report some earlier run saved, and never a value the person typed.
-use ceh_core::time::parse_rfc3339;
+use ceh_core::wire;
 use ceh_desktop::{app_events, startup_report};
 use serde_json::json;
 
@@ -27,7 +27,7 @@ fn a_profile_save_names_the_changed_settings_and_not_their_values() {
 fn the_copied_report_is_current_and_carries_the_events() {
     let root = tempfile::tempdir().unwrap();
     // A report an older version once saved must not be what is copied.
-    let old = parse_rfc3339("2026-12-04T22:23:34Z").unwrap();
+    let old = wire::parse_rfc3339("2026-12-04T22:23:34Z").unwrap();
     startup_report::save_session_stop(root.path(), "", json!({"version": "0.4.11-dev.14", "error_type": "search_browser_lost"}), old).unwrap();
     app_events::record(root.path(), "search_ended", json!({"result": "browser_profile_busy", "browser": "firefox", "held_by": "firefox"}));
     let text = startup_report::live_text(root.path(), "/Users/Fictional", json!({"state": "idle", "error": "browser_profile_busy", "checks": 0}), 0).unwrap();

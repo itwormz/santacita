@@ -13,3 +13,11 @@ test('an error box sets its own text colour for each theme, so the message stays
  assert.match(css,/\.app-shell\{[^}]*--error-bg:#3A2422;--error-text:#F2C9C5/);
  assert.match(css,/\.app-shell\.light\{[^}]*--error-bg:#FDECEA;--error-text:#8C2A21/);
 });
+
+test('the key-moment mark takes the warning colour from the theme of each shell',async()=>{
+ const css=(await readFile(new URL('../src/theme.css',import.meta.url),'utf8'));
+ assert.match(css,/\.app-shell\{[^}]*--warning:/);
+ assert.match(css,/\.app-shell\.light\{[^}]*--warning:/);
+ const editor=(await readFile(new URL('../src/ProfileEditor.svelte',import.meta.url),'utf8'));
+ assert.match(editor,/\.day-mark\.hot\{background:var\(--warning\)\}/);
+});

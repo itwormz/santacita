@@ -5,7 +5,8 @@ use ceh_core::{
     flow::FlowEffect,
     model::{ActionKind, DispatchOutcome, DocumentId, PageKind, RequestMethod},
     recovery::RecoveryAction,
-    time::{TimeZone, Timestamp, rfc3339_millis_offset},
+    time::{TimeZone, Timestamp},
+    wire::zoned_stamp,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 pub fn madrid_text(epoch_ms: Option<i64>) -> String {
     let instant = epoch_ms.and_then(Timestamp::from_millis).or_else(|| crate::current_time().ok());
     instant
-        .map(|at| rfc3339_millis_offset(&at, TimeZone::madrid()))
+        .map(|at| zoned_stamp(&at, TimeZone::madrid()))
         .unwrap_or_default()
 }
 fn snake<T: serde::Serialize>(value: &T) -> String {

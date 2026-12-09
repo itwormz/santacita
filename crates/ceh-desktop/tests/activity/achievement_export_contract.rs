@@ -1,4 +1,4 @@
-use ceh_core::time::parse_rfc3339;
+use ceh_core::wire;
 use serde_json::json;
 fn root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
@@ -12,7 +12,7 @@ fn root() -> tempfile::TempDir {
 #[test]
 fn exports_resolve_local_record_and_never_include_booking_secrets_in_public_model() {
     let root = root();
-    let at = parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
+    let at = wire::parse_rfc3339("2026-10-31T15:00:00Z").unwrap();
     let row=ceh_services::exports::AchievementStore::new(&root.path().join("data/achievements.json")).record("fixture",&json!({"checks":48}),&json!({"date":"2026-11-12","time":"10:15","office":"PRIVATE-OFFICE","address":"PRIVATE-ADDRESS","confirmation":"PRIVATE-CONFIRMATION","timezone":"Europe/Madrid"}),at).unwrap();
     let id = row["id"].as_str().unwrap();
     let model =

@@ -1,5 +1,5 @@
 //! Bounded YAML syntax with the legacy PyYAML scalar schema. No source snippets in errors.
-use ceh_core::time::{civil, parse_naive_date};
+use ceh_core::{time::civil, wire};
 use num_bigint::BigInt;
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -214,7 +214,7 @@ fn timestamp(text: &str) -> Result<String, ReadError> {
         if text.starts_with("0000") {
             return Err(ReadError::InvalidScalar);
         }
-        parse_naive_date(text, "%Y-%m-%d").ok_or(ReadError::InvalidScalar)?;
+        wire::parse_date(text).ok_or(ReadError::InvalidScalar)?;
         return Ok(text.into());
     }
     let c = TIMESTAMP.captures(text).ok_or(ReadError::InvalidScalar)?;

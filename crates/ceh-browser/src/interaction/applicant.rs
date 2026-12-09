@@ -17,6 +17,7 @@ const SCRIPT: &str = include_str!("applicant-step.js");
 /// Never Debug/serialize this object: private profile data goes only to its own browser.
 pub struct ApplicantInput {
     regreso: bool,
+    has_nationality: bool,
     copy: bool,
     continue_empty: bool,
     document_type: String,
@@ -29,7 +30,7 @@ fn bounded(value: &str, max: usize) -> bool {
 }
 impl ApplicantInput {
     pub fn from_profile(profile: &ProfileDraft) -> Result<Self, BrowserError> {
-        if !matches!(profile.procedure.as_str(), "huellas" | "regreso")
+        if !matches!(profile.procedure.as_str(), "huellas" | "regreso" | "recoger")
             || !matches!(profile.fill_mode.as_str(), "manual" | "copy")
             || !matches!(
                 profile.applicant_no_slots_mode.as_str(),
@@ -39,6 +40,8 @@ impl ApplicantInput {
             return Err(BrowserError::Unsupported);
         }
         let regreso = profile.procedure == "regreso";
+        // Only huellas shows a nationality list; regreso and recoger never fill or verify one.
+        let has_nationality = profile.procedure == "huellas";
         let copy = profile.fill_mode == "copy";
         if copy && !matches!(profile.access_mode.as_str(), "certificate" | "clave") {
             return Err(BrowserError::Unsupported);
@@ -46,6 +49,10 @@ impl ApplicantInput {
         let kind = if regreso {
             profile.document_type.as_str()
         } else {
+            // Huellas and recoger always use the N.I.E. radio; recoger must not carry another type.
+            if profile.procedure == "recoger" && profile.document_type != "NIE" {
+                return Err(BrowserError::Unsupported);
+            }
             "NIE"
         };
         if !copy
@@ -55,11 +62,12 @@ impl ApplicantInput {
         {
             return Err(BrowserError::Unsupported);
         }
-        if !regreso && !bounded(&profile.nationality, 256) {
+        if has_nationality && !bounded(&profile.nationality, 256) {
             return Err(BrowserError::Unsupported);
         }
         Ok(Self {
             regreso,
+            has_nationality,
             copy,
             continue_empty: profile.applicant_no_slots_mode == "continue",
             document_type: if copy { String::new() } else { kind.to_owned() },
@@ -73,10 +81,10 @@ impl ApplicantInput {
             } else {
                 profile.full_name.clone()
             },
-            nationality: if regreso {
-                String::new()
-            } else {
+            nationality: if has_nationality {
                 profile.nationality.clone()
+            } else {
+                String::new()
             },
         })
     }
@@ -87,7 +95,7 @@ impl ApplicantInput {
         self.field_payload(operation, "", "")
     }
     fn field_payload(&self, operation: &str, field: &str, prefix: &str) -> Value {
-        json!({"operation":operation,"field":field,"prefix":prefix,"fillMode":self.mode(),"regreso":self.regreso,"copy":self.copy,"documentType":self.document_type,"number":self.number,"name":self.name,"nationality":self.nationality})
+        json!({"operation":operation,"field":field,"prefix":prefix,"fillMode":self.mode(),"regreso":self.regreso,"nationality":self.has_nationality,"copy":self.copy,"documentType":self.document_type,"number":self.number,"name":self.name,"nationalityValue":self.nationality})
     }
 }
 fn fresh_page(
@@ -182,7 +190,7 @@ pub fn prepare_applicant(
     } else {
         vec!["document_type", "number", "name"]
     };
-    if !input.regreso {
+    if input.has_nationality {
         operations.push("nationality");
     }
     for operation in operations {

@@ -2,7 +2,7 @@
 export interface BudgetOffice {at:string;names:string[];result:string|null}
 export interface BudgetEpisode {first:string;last:string;recovered:string|null;offices:BudgetOffice[]}
 export interface BudgetSummary {
- wait_reason:'window'|'minimum_pause'|'cod_oper'|null;attempt_window:[string,string]|null;target_source:'manual'|'adaptive'|'base';
+ wait_reason:'window'|'day_done'|'minimum_pause'|'cod_oper'|null;attempt_window:[string,string]|null;target_source:'manual'|'adaptive'|'base';
  manual_target:number|null;adaptive_enabled:boolean;adaptive_target:number|null;base_target:number;target:number;sent:number;remaining:number;
  disabled:boolean;banners:number;no_slots:number;immediate_attempt:boolean;cod_oper_count:number;ready:string;restricted:boolean;offices:number;
  next_target:number|null;episode_history:BudgetEpisode[];episode_offices:BudgetOffice[];first_cod_oper:string|null;last_cod_oper:string|null;
@@ -35,7 +35,7 @@ export function budgetLine(b:BudgetSummary,t:Translate):string{
 }
 export function sourceKey(b:BudgetSummary):string{return {manual:'Задан вручную',adaptive:'Адаптивный бюджет',base:'Базовый бюджет'}[b.target_source]??'Базовый бюджет';}
 export function waitReasonKey(reason:BudgetSummary['wait_reason']|undefined):string|null{
- return reason?({window:'Ждём окно распределения',minimum_pause:'Пауза между попытками',cod_oper:'Пауза после cod. oper'}[reason]??null):null;
+ return reason?({window:'Ждём окно распределения',day_done:'Попытки на сегодня закончились',minimum_pause:'Пауза между попытками',cod_oper:'Пауза после cod. oper'}[reason]??null):null;
 }
 export function attemptWindowLabel(b:BudgetSummary|null|undefined):{caption:string;text:string;visible:boolean}{
  if(!b)return {caption:'Окно',text:'',visible:false};

@@ -85,7 +85,7 @@ pub fn save_failure_with(root: &Path, home: &str, code: &str, facts: &StartFacts
     let browser = browser_facts(facts);
     let report = json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "time": ceh_core::time::rfc3339_auto(&now),
+        "time": ceh_core::wire::rfc3339_auto(&now),
         "system": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,
         "frozen": false,

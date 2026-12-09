@@ -25,6 +25,40 @@ fn empty_frame_list_is_rejected_instead_of_panicking() {
     assert!(recognize(&snapshot).is_err());
 }
 
+#[test]
+fn the_madrid_select_sede_snapshot_carries_the_office_prefilter() {
+    // Real facts of the Madrid `selectSede` page (2026-11-26), synthetic labels only, no personal data:
+    // one office select `sede` shares the `acInfo` form with the service select `tramiteGrupo[0]`.
+    let snapshot: PageSnapshot = serde_json::from_str(
+        r##"{
+          "visible": ["body", "#form", "select[id^=\"tramiteGrupo[\"]"],
+          "frames": [{"text": "Seleccione una oficina", "status": 200, "response_matches": true}],
+          "official": true,
+          "endpoint": "selectSede",
+          "prefilter": {
+            "selected": "",
+            "options": ["Seleccione una oficina", "MADRID", "ALICANTE", "99 = Cualquier oficina"],
+            "service_options": ["Extranjería", "Policía"]
+          }
+        }"##,
+    )
+    .unwrap();
+    let prefilter = snapshot.prefilter.expect("the office select shares the service form");
+    assert_eq!(prefilter.selected, "");
+    assert_eq!(prefilter.options.len(), 4);
+    assert_eq!(prefilter.service_options, vec!["Extranjería", "Policía"]);
+}
+
+#[test]
+fn an_old_snapshot_without_a_prefilter_field_still_deserialises() {
+    // `#[serde(default)]` keeps fixtures written before the office filter readable.
+    let snapshot: PageSnapshot = serde_json::from_str(
+        r#"{"visible": ["body"], "frames": [{"text": "x"}], "official": true, "endpoint": "acCitar"}"#,
+    )
+    .unwrap();
+    assert!(snapshot.prefilter.is_none());
+}
+
 fn kind_of(text: &str, status: Option<u16>, matches: bool) -> ceh_core::model::PageKind {
     let snapshot: PageSnapshot = serde_json::from_value(serde_json::json!({
         "visible": ["body", "#form"],
@@ -105,4 +139,27 @@ fn the_error_page_of_a_browser_that_could_not_open_the_site_is_its_own_state_wit
     // A page without an error code is recognized as before.
     let plain: PageSnapshot = serde_json::from_value(serde_json::json!({"visible": ["body"], "frames": [{"text": "x"}]})).unwrap();
     assert_ne!(recognize(&plain).unwrap().kind, PageKind::Unreachable);
+}
+
+fn info_page(endpoint: &str, visible: &[&str]) -> ceh_core::model::PageKind {
+    // The Recogida de TIE `acInfo` page (2026-12-09): the lot line, the notes and «Entrar» / «Volver» in the
+    // `acEntrada` form; synthetic lot number.
+    let snapshot: PageSnapshot = serde_json::from_value(serde_json::json!({
+        "visible": visible, "endpoint": endpoint,
+        "frames": [{"text": "CITA PREVIA EXTRANJERÍA POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE) \
+            EL ÚLTIMO LOTE RECIBIDO EN LA OFICINA SELECCIONADA ES EL 2026/123 Entrar Volver"}]
+    }))
+    .unwrap();
+    recognize(&snapshot).unwrap().kind
+}
+
+#[test]
+fn the_recogida_information_page_with_entrar_is_its_own_page() {
+    use ceh_core::model::PageKind;
+    assert_eq!(info_page("acInfo", &["body", "#btnEntrar"]), PageKind::ServiceInfo);
+    // The Cl@ve entry of the fingerprint flow keeps its meaning even if «Entrar» is also shown.
+    assert_eq!(info_page("acInfo", &["body", "#btnAccesoClave", "#btnEntrar"]), PageKind::Auth);
+    // «Entrar» is only trusted on `acInfo`: anywhere else the page stays unknown.
+    assert_eq!(info_page("acCitar", &["body", "#btnEntrar"]), PageKind::Unknown);
+    assert_eq!(info_page("acInfo", &["body"]), PageKind::Unknown);
 }

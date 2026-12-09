@@ -1,6 +1,7 @@
 //! Replays scenarios recorded from Python 0.3.6 (tests/contracts/budget_reference.py).
+use ceh_core::wire;
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError};
-use ceh_core::time::{Timestamp, parse_rfc3339};
+use ceh_core::time::{Timestamp};
 use serde_json::Value;
 
 pub const FIXTURE: &str = include_str!("../../../../contracts/fixtures/budget-0.3.6.json");
@@ -18,7 +19,7 @@ pub fn scenarios_in_group(group: &str) -> Vec<Value> {
 }
 
 fn time(value: &Value) -> Timestamp {
-    parse_rfc3339(value.as_str().unwrap()).unwrap()
+    wire::parse_rfc3339(value.as_str().unwrap()).unwrap()
 }
 
 fn policy(scenario: &Value, step: &Value) -> AppointmentPolicy {
@@ -34,7 +35,7 @@ fn policy(scenario: &Value, step: &Value) -> AppointmentPolicy {
 /// Datetimes compare within one millisecond (Python rounds timedelta division to microseconds).
 pub fn same(expected: &Value, actual: &Value, path: &str) -> Result<(), String> {
     if let (Some(a), Some(b)) = (expected.as_str(), actual.as_str())
-        && let (Some(a), Some(b)) = (parse_rfc3339(a), parse_rfc3339(b))
+        && let (Some(a), Some(b)) = (wire::parse_rfc3339(a), wire::parse_rfc3339(b))
     {
         let difference = a - b;
         return if difference.abs().num_milliseconds() <= 1 {

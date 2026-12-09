@@ -87,6 +87,28 @@ fn live_phase_heartbeat_extends_same_page_and_loading_does_not_clear_error() {
 }
 
 #[test]
+fn a_recoger_session_context_is_kept() {
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../src/statistics_data/schema.sql")).unwrap();
+    db.execute_batch("ALTER TABLE episodes ADD COLUMN recognition TEXT DEFAULT 'known';ALTER TABLE episodes ADD COLUMN evidence TEXT DEFAULT '[]';ALTER TABLE episodes ADD COLUMN variant TEXT DEFAULT '';").unwrap();
+    let mut writer = StatisticsWriter::new(&mut db);
+    writer
+        .start_session(
+            &scope(),
+            1793361600000,
+            &serde_json::json!({"procedure": "recoger"}),
+        )
+        .unwrap();
+    let context: String = db
+        .query_row("SELECT context FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&context).unwrap()["procedure"],
+        "recoger"
+    );
+}
+
+#[test]
 fn stored_events_and_serial_episodes_match_python() {
     let corpus: serde_json::Value = serde_json::from_str(include_str!(
         "../../../contracts/fixtures/statistics-writes.json"

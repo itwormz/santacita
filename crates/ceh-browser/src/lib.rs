@@ -58,6 +58,8 @@ pub use interaction::contact;
 pub use interaction::cookies;
 use interaction::dispatch;
 #[cfg(feature = "bidi")]
+pub use interaction::enter;
+#[cfg(feature = "bidi")]
 pub use interaction::exit;
 #[cfg(feature = "bidi")]
 use interaction::mutation;
@@ -80,6 +82,8 @@ pub use recovery::refresh;
 
 #[cfg(feature = "bidi")]
 pub use trusted_input::{take_scroll_fallback, take_stale_reason};
+#[cfg(feature = "bidi")]
+pub use selection::take_prepare_reason;
 #[cfg(test)]
 thread_local! {
     /// Tests only: a local test server that page scripts accept as the site, so a whole field entry runs on a

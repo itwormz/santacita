@@ -41,6 +41,7 @@ fn loading_a_chosen_file_does_not_rewrite_it_or_touch_secret_store() {
         provinces: vec![],
         nationalities: vec![],
         barcelona_offices: vec![],
+        recoger_offices: Default::default(),
         timezones: vec!["Europe/Madrid".into()],
     };
     let bundle = read_profiles(&path, &catalog, "en").unwrap();
@@ -61,6 +62,7 @@ fn missing_file_is_a_clean_first_start_without_creating_it() {
         provinces: vec![],
         nationalities: vec![],
         barcelona_offices: vec![],
+        recoger_offices: Default::default(),
         timezones: vec!["Europe/Madrid".into()],
     };
     let bundle = read_profiles(&path, &catalog, "es").unwrap();
@@ -88,6 +90,58 @@ fn loaded_with_protection(protection: &str) -> LoadedProfile {
         .into_iter()
         .next()
         .unwrap()
+}
+
+#[test]
+fn the_recoger_label_loads_as_recoger() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../contracts/fixtures/legacy-profiles.json"
+    ))
+    .unwrap();
+    let mut catalog: ProfileCatalog = serde_json::from_value(fixture["catalog"].clone()).unwrap();
+    catalog.recoger_offices.insert("Fixture Province".into(), vec!["Oficina Fixture".into()]);
+    for label in [
+        "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+        "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+    ] {
+        let source = format!(
+            "tasks:\n- id: fixture\n  label: Fixture\n  request:\n    province: Fixture Province\n    procedure: {label}\n    office: Oficina Fixture\n    access_mode: certificate\n  applicant:\n    document_type: NIE\n    document_number: X0000000T\n    full_name: FICTITIOUS PERSON\n    nationality: FIXTURE NATIONALITY\n    contact:\n      phone: '600000000'\n      email: fixture@example.test\n"
+        );
+        let loaded = decode_profiles(source.as_bytes(), &catalog, "en")
+            .unwrap()
+            .profiles
+            .into_iter()
+            .next()
+            .unwrap();
+        assert!(
+            loaded.validation.errors.is_empty(),
+            "{label}: {:?}",
+            loaded.validation.errors
+        );
+        assert_eq!(loaded.validation.normalized.procedure, "recoger");
+        // The file says certificate; a Recogida profile signs in with nothing and types its data.
+        assert_eq!((loaded.validation.normalized.access_mode.as_str(), loaded.validation.normalized.fill_mode.as_str()), ("without_clave", "manual"));
+        // Recogida always runs a planned day: 08:00–20:00 by default, at most ten attempts.
+        let policy = loaded.appointment_policy.expect("policy");
+        assert_eq!((policy.working_hours.as_str(), policy.daily_target, policy.adaptive_target), ("08:00-20:00", 10, false));
+    }
+}
+
+#[test]
+fn a_former_recogida_profile_switched_to_another_service_has_no_planned_day() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../contracts/fixtures/legacy-profiles.json"
+    ))
+    .unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(fixture["catalog"].clone()).unwrap();
+    let procedure = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013";
+    let source = format!(
+        "tasks:\n- id: fixture\n  label: Fixture\n  request:\n    province: Fixture Province\n    procedure: {procedure}\n    access_mode: certificate\n    appointment_protection:\n      daily_target: 250\n      working_hours: 08:00-20:00\n      hot_moments: '09:00'\n  applicant:\n    document_type: NIE\n    document_number: X0000000T\n    full_name: FICTITIOUS PERSON\n    nationality: FIXTURE NATIONALITY\n    contact:\n      phone: '600000000'\n      email: fixture@example.test\n"
+    );
+    let loaded = decode_profiles(source.as_bytes(), &catalog, "en").unwrap().profiles.into_iter().next().unwrap();
+    let policy = loaded.appointment_policy.expect("the hours left behind do not make the policy invalid");
+    assert!(policy.day_plan().is_none());
+    assert_eq!(policy.daily_target, 250);
 }
 
 #[test]
@@ -120,7 +174,7 @@ fn non_boolean_distribute_attempts_is_rejected() {
 
 #[test]
 fn python_beta_opt_in_is_loaded_strictly_and_survives_saving(){
-    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],timezones:vec!["Europe/Madrid".into()]};
+    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],recoger_offices:Default::default(),timezones:vec!["Europe/Madrid".into()]};
     for (value,expected) in [("true",true),("false",false),("'false'",false),("1",false),("null",false)]{
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("tasks.yml");
         std::fs::write(&path,format!("tasks: []\ndesktop: {{beta_updates: {value}}}\n")).unwrap();
@@ -155,7 +209,7 @@ fn banner_modes_read_new_settings_and_use_five_seconds_when_no_delay_is_saved() 
 
 #[test]
 fn keeping_the_computer_awake_is_on_by_default_and_a_choice_survives_saving(){
-    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],timezones:vec!["Europe/Madrid".into()]};
+    let catalog=ProfileCatalog{provinces:vec![],nationalities:vec![],barcelona_offices:vec![],recoger_offices:Default::default(),timezones:vec!["Europe/Madrid".into()]};
     for (desktop,expected) in [("{}",true),("{prevent_sleep: false}",false),("{prevent_sleep: true}",true)]{
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("tasks.yml");
         std::fs::write(&path,format!("tasks: []\ndesktop: {desktop}\n")).unwrap();

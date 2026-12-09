@@ -7,7 +7,7 @@
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0;
   };
-  const selectors = ['body', '#form', '#btnAccesoClave', '#txtIdCitado', '#btnCopiar', '#btnEnviar',
+  const selectors = ['body', '#form', '#btnAccesoClave', '#btnEntrar', '#txtIdCitado', '#btnCopiar', '#btnEnviar',
     '#idSede', "select[name='idSede']", '#txtTelefonoCitado', '#emailUNO', '#emailDOS',
     "input[name*='fecha']", "select[name*='fecha']", "input[name*='hora']", "select[name*='hora']",
     '.ui-datepicker', "input[type='radio'][name*='cita' i]", '#captcha', "input[name*='captcha' i]",
@@ -28,10 +28,27 @@
   const restart = document.querySelector('form[action="salirInicio"] #btnSubmit');
   const request = document.querySelector('#btnEnviar');
   const button = shown(restart) ? restart : request;
+  // The office select that shares the service form (Madrid `selectSede`): only a `sede`/`idSede` select
+  // inside the very same `<form>` as `select[id^="tramiteGrupo["]` counts. Read only, bounded, labels only.
+  const prefilter = (() => {
+    const service = Array.from(document.querySelectorAll('select[id^="tramiteGrupo["]')).find(shown);
+    if (!service || !service.form) return null;
+    const office = Array.from(service.form.querySelectorAll('select#sede, select[name="sede"], select#idSede, select[name="idSede"]'))
+      .find(el => el.tagName === 'SELECT' && !el.disabled && shown(el));
+    if (!office) return null;
+    const texts = select => Array.from(select.options).filter(o => !o.disabled).slice(0, 64).map(o => String(o.text).trim().slice(0, 200));
+    const selected = office.selectedOptions[0] ? String(office.selectedOptions[0].text).trim().slice(0, 200) : '';
+    // After the office is chosen the site may keep more than one service group (Málaga: Extranjería and
+    // Policía): the wanted service can be in any of them, so all groups of the form count.
+    const services = Array.from(service.form.querySelectorAll('select[id^="tramiteGrupo["]')).filter(shown);
+    const serviceTexts = services.flatMap(select => texts(select)).slice(0, 64);
+    return { selected, options: texts(office), service_options: serviceTexts };
+  })();
   return JSON.stringify({visible, frames:[{text}], official:location.hostname==='icp.administracionelectronica.gob.es', network_error:networkError,
     endpoint:location.pathname.split('/').pop() ?? '', fill_mode:fillMode,
     applicant_editable:!!applicant && !applicant.disabled && !applicant.readOnly && applicant.type!=='hidden',
     button_label:button ? (button.getAttribute('value') || button.innerText || '').trim() : '',
+    prefilter,
     shape:{forms:document.forms.length,selects:document.querySelectorAll('select').length,
       buttons:document.querySelectorAll('button,input[type=submit]').length,
       inputs:['text','password','checkbox','radio','email','tel','date'].map(type=>document.querySelectorAll('input[type="'+type+'"]').length)}

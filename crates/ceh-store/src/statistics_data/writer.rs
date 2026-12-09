@@ -3,7 +3,8 @@ use crate::statistics_format::{StoreError, parse_time};
 use ceh_core::{
     model::{DocumentId, Observation},
     statistics::{EventScope, EvidenceId, PublicEvent},
-    time::{rfc3339_micros, rfc3339_secs, SignedDuration, TimeZone, Timestamp},
+    time::{SignedDuration, TimeZone, Timestamp},
+    wire,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -12,24 +13,20 @@ fn digest(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 fn at(value: i64) -> Result<String, StoreError> {
-    let time = Timestamp::from_millis(value)
-        .filter(|time| (1..=9999).contains(&time.to_utc_datetime().year()))
-        .ok_or(StoreError::InvalidTimestamp)?;
-    Ok(if time.subsec_micros() == 0 {
-        rfc3339_secs(&time)
-    } else {
-        rfc3339_micros(&time)
-    })
+    Timestamp::from_millis(value)
+        .filter(|time| (1..=9999).contains(&time.to_utc_datetime().date().year()))
+        .map(|time| wire::store_stamp(&time))
+        .ok_or(StoreError::InvalidTimestamp)
 }
 /// `format("%Y-%m-%dT%H")` of the UTC calendar time: the hour bucket a segment starts in.
 fn utc_hour(value: Timestamp) -> String {
     let local = value.to_utc_datetime();
     format!(
         "{:04}-{:02}-{:02}T{:02}",
-        local.year(),
-        local.month(),
-        local.day(),
-        local.hour()
+        local.date().year(),
+        local.date().month(),
+        local.date().day(),
+        local.time().hour()
     )
 }
 fn name<T: serde::Serialize>(value: &T) -> Result<String, StoreError> {
@@ -68,11 +65,7 @@ impl Segment {
     }
 }
 fn format_time(value: Timestamp) -> String {
-    if value.subsec_micros() == 0 {
-        rfc3339_secs(&value)
-    } else {
-        rfc3339_micros(&value)
-    }
+    wire::store_stamp(&value)
 }
 /// Merges the one-row-per-heartbeat active time that earlier versions wrote into long segments, with the same
 /// rule as `add_active`, and marks the file (`PRAGMA user_version=1`) in the same transaction. Returns how many rows
@@ -142,7 +135,7 @@ fn activity_days(
             "INSERT OR IGNORE INTO activity_days VALUES (?1,?2)",
             params![scope.profile.as_str(), day.to_string()],
         )?;
-        day = day.succ_opt().ok_or(StoreError::InvalidTimestamp)?;
+        day = day.add_days(1).ok_or(StoreError::InvalidTimestamp)?;
     }
     Ok(())
 }
@@ -373,7 +366,7 @@ impl<'a> StatisticsWriter<'a> {
             ("clave_method", &["movil", "permanente"]),
             ("no_slots_mode", &["salir", "reload", "repeat"]),
             ("applicant_no_slots_mode", &["wait", "continue"]),
-            ("procedure", &["huellas", "regreso"]),
+            ("procedure", &["huellas", "regreso", "recoger"]),
             ("browser", &["firefox", "chrome", "brave", "edge", "chromium", "camoufox"]),
             ("app_version", &["historical"]),
         ] {
@@ -526,7 +519,7 @@ impl<'a> StatisticsWriter<'a> {
         let last: Option<(i64, String, String, f64)> = tx
             .query_row(
                 "SELECT id,start,end,seconds FROM active WHERE profile=?1 AND start>=?2 AND start<=?3 AND session=?4 ORDER BY start DESC LIMIT 1",
-                params![scope.profile.as_str(), rfc3339_micros(&lower), format(start), scope.session.as_str()],
+                params![scope.profile.as_str(), wire::store_stamp(&lower), format(start), scope.session.as_str()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;

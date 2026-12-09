@@ -1,9 +1,10 @@
+use ceh_core::wire;
 use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, BudgetError, TargetSource};
 use ceh_core::budget_commands::{BudgetCommand, apply_budget_command};
-use ceh_core::time::{SignedDuration, Timestamp, parse_rfc3339};
+use ceh_core::time::{SignedDuration, Timestamp};
 
 fn utc(text: &str) -> Timestamp {
-    parse_rfc3339(text).expect("RFC 3339")
+    wire::parse_rfc3339(text).expect("RFC 3339")
 }
 
 fn minutes(value: i64) -> SignedDuration {
@@ -134,4 +135,53 @@ fn without_a_minimum_pause_the_next_attempt_is_never_held_back_by_the_previous_o
     assert_eq!(budget.summary(soon, &policy, false).wait_reason, None);
     // Python's own default is unchanged, so the recorded Python scenarios still replay.
     assert_eq!(AppointmentPolicy::default().minimum_pause_minutes, 15);
+}
+
+#[test]
+fn a_planned_day_never_goes_past_ten_attempts_or_outside_its_plan() {
+    use ceh_core::appointment_budget::{AppointmentBudget, AppointmentPolicy, WaitReason};
+    let utc = |text: &str| ceh_core::wire::parse_rfc3339(text).unwrap();
+    let policy = AppointmentPolicy { daily_target: 50, hot_moments: "09:00".into(), ..Default::default() }
+        .planned_day()
+        .without_minimum_pause();
+    assert!(policy.is_valid());
+    assert_eq!((policy.daily_target, policy.working_hours.as_str()), (10, "08:00-20:00"));
+    let mut budget = AppointmentBudget::default();
+    // 07:00 in Madrid: even the first attempt waits for the plan (the first ordinary one near 08:40, or 09:00:30).
+    let early = utc("2026-12-10T06:00:00Z");
+    let first = budget.next_submission(early, &policy, false);
+    assert!(first >= utc("2026-12-10T07:00:00Z") && first <= utc("2026-12-10T08:00:30Z"), "{first:?}");
+    // A manual target for today above ten is still ten.
+    budget.set_daily_target(Some(20), early, &policy).unwrap();
+    assert_eq!(budget.target(&policy), 10);
+    // The quick retry after an office does not jump the plan.
+    assert_eq!(budget.next_submission(early, &policy, true), first);
+    let noon = utc("2026-12-10T11:00:00Z");
+    for _ in 0..10 {
+        budget.submitted(noon, &policy);
+    }
+    assert_eq!(budget.next_submission(noon, &policy, false), utc("2026-12-11T07:00:00Z"));
+    assert_eq!(budget.summary(noon, &policy, false).wait_reason, Some(WaitReason::DayDone));
+    // A policy with bad hours or more hot moments than attempts for them is invalid.
+    let bad = AppointmentPolicy { working_hours: "20:00-08:00".into(), ..Default::default() };
+    assert!(!bad.is_valid());
+    let crowded = AppointmentPolicy { daily_target: 4, hot_moments: "09:00 10:00 11:00".into(), ..Default::default() }.planned_day();
+    assert!(!crowded.is_valid());
+}
+
+#[test]
+fn a_planned_days_first_attempt_goes_at_once_inside_the_working_hours() {
+    let utc = |text: &str| ceh_core::wire::parse_rfc3339(text).unwrap();
+    let policy = AppointmentPolicy::default().planned_day().without_minimum_pause();
+    let mut budget = AppointmentBudget::default();
+    // 18:01 in Madrid: nothing sent today, so the pass starts now instead of waiting for a planned spot.
+    let start = utc("2026-12-09T17:01:00Z");
+    assert_eq!(budget.next_submission(start, &policy, false), start);
+    // After it, the next one waits for the plan.
+    budget.submitted(start, &policy);
+    assert!(budget.next_submission(start, &policy, false) > start);
+    // 21:00 in Madrid: outside the hours even the first one waits for tomorrow's start.
+    let late = utc("2026-12-10T20:00:00Z");
+    let mut fresh = AppointmentBudget::default();
+    assert_eq!(fresh.next_submission(late, &policy, false), utc("2026-12-11T07:00:00Z"));
 }

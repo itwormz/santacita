@@ -1,6 +1,6 @@
 //! The page state the browser adapter adds to a report must reach the copied text without any page-controlled value.
 #![cfg(feature = "shell")]
-use ceh_core::time::parse_rfc3339;
+use ceh_core::wire;
 use ceh_desktop::startup_report::{clipboard_text, save_session_stop};
 use serde_json::json;
 
@@ -20,7 +20,7 @@ fn an_identifier_in_the_page_address_never_reaches_the_copied_report() {
         "session": {"stop": {"reason": "r"}, "recent": [{"kind": "page", "page": "province", "detail": {"page": page}}]},
     });
     let root = tempfile::tempdir().unwrap();
-    let at = parse_rfc3339("2026-11-18T10:00:00Z").unwrap();
+    let at = wire::parse_rfc3339("2026-11-18T10:00:00Z").unwrap();
     let id = save_session_stop(root.path(), "/Users/Fictional", report, at).unwrap();
     let text = clipboard_text(root.path(), "/Users/Fictional", &id).unwrap();
     assert!(text.contains("\"endpoint\": \"unknown\""), "{text}");

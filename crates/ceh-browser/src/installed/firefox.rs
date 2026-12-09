@@ -541,7 +541,9 @@ impl OwnedFirefox {
             return Err(StartFailure::Fail(FirefoxError::Cancelled));
         }
         // A window opened behind others reads as hidden to the page and cannot complete a click: bring it forward.
-        let _ = connection.call_before("browsingContext.activate", json!({"context":owned.context}), deadline);
+        // Best effort: when the system keeps the window behind (a launch from a background process), the
+        // answer may never come; the connection must survive that.
+        let _ = connection.call_or_abandon("browsingContext.activate", json!({"context":owned.context}), deadline.min(Instant::now() + Duration::from_secs(5)));
         owned.connection = Some(connection);
         Ok(owned)
     }

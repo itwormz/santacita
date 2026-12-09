@@ -1,5 +1,5 @@
 //! Notification data and transport. Never drives or inspects the browser.
-use ceh_core::time::{self as ctime, parse_naive_date};
+use ceh_core::{time as ctime, wire::parse_date};
 use regex::Regex;
 use reqwest::{
     Url,
@@ -778,7 +778,7 @@ pub fn make_event(
         province,
         language,
         &uuid::Uuid::new_v4().to_string(),
-        &ctime::rfc3339_auto(&now),
+        &ceh_core::wire::rfc3339_auto(&now),
     )
 }
 pub fn make_event_with_metadata(
@@ -884,7 +884,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
     let offers = details["offers"].as_array().map(Vec::as_slice).unwrap_or_default();
     if offers.len() > 8 || days.iter().any(|(_, times)| times.len() > 3) {
         for (day, mut times) in days {
-            let Some(day) = parse_naive_date(&day, "%Y-%m-%d") else { continue };
+            let Some(day) = parse_date(&day) else { continue };
             if times.len() > 3 {
                 times = vec![times[0].clone(), times[(times.len() - 1) / 2].clone(), times[times.len() - 1].clone()];
             }
@@ -894,7 +894,7 @@ pub fn telegram_message(event: &Value, language: &str, details: &Value, offices:
         for offer in offers {
             let normalized = ceh_core::booking::normalize_booking_details(&json!({"offers":[offer]}));
             if let Some(offer) = normalized.offers.first()
-                && let Some(day) = parse_naive_date(&offer.date, "%Y-%m-%d")
+                && let Some(day) = parse_date(&offer.date)
             {
                 rows.push(format!("• {:02}.{:02}.{:04} — {}", day.day(), day.month(), day.year(), offer.time));
             }
@@ -928,6 +928,7 @@ fn page_title(name: &str) -> Option<&'static str> {
         "procedure" => "Выбор услуги",
         "auth" => "Вход с Cl@ve",
         "auth_wait" => "Авторизация",
+        "service_info" => "Сведения об услуге",
         "applicant" => "Форма заявителя",
         "applicant_no_slots" => "Форма заявителя · сит нет",
         "request_menu" => "Меню запроса",
@@ -968,6 +969,8 @@ fn reason_phrase(code: &str) -> Option<&'static str> {
         "browser_auth_entry_unconfirmed" | "browser_auth_entry_unavailable" => "не удалось нажать «Войти с Cl@ve»",
         "browser_unsupported" => "этот браузер пока не поддерживается",
         "repeat_request_unsafe" => "повторить запрос на этой странице небезопасно",
+        "office_not_found" => "офис из профиля не найден на странице",
+        "service_not_offered" => "в выбранном офисе нет услуги Recoger TIE",
         "statistics_unavailable" | "search_control_failed" | "appointment_budget_unavailable" | "budget_in_use" | "profile_invalid" | "profile_not_found"
         | "notification_secrets_unavailable" | "notification_transport_unavailable" => "внутренняя ошибка приложения",
         _ => return None,

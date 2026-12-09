@@ -1199,3 +1199,38 @@ fn repeat_checks_the_budget_and_resends_only_a_known_request() {
         }
     }
 }
+
+#[test]
+fn the_recogida_information_page_is_entered_with_entrar_not_with_a_request() {
+    let mut e = engine();
+    let effects = e.observe(observation(PageKind::ServiceInfo), 0).unwrap();
+    let FlowEffect::Activate { guard, action } = &effects[0] else {
+        panic!("missing «Entrar»")
+    };
+    assert_eq!(*action, ActionKind::Enter, "«Entrar» is not «Solicitar Cita»");
+    assert_eq!(guard.expected_page, PageKind::ServiceInfo);
+    e.acknowledge_dispatch(guard, *action, DispatchOutcome::Dispatched)
+        .unwrap();
+    assert_eq!(
+        e.dispatch_record(guard, *action).unwrap().outcome,
+        Some(DispatchOutcome::Dispatched)
+    );
+}
+
+#[test]
+fn a_recogida_pass_waits_before_entrar_and_fills_the_form_at_once() {
+    let mut e = engine();
+    let facts = PageFacts { appointment_ready_at: Some(15_000), ..Default::default() };
+    let info = observation(PageKind::ServiceInfo);
+    assert_eq!(e.observe_with_facts(info.clone(), facts, 0).unwrap(), vec![FlowEffect::WaitUntil(15_000)]);
+    let effects = e.observe_with_facts(info, facts, 15_000).unwrap();
+    let [FlowEffect::Activate { guard, action: ActionKind::Enter }] = effects.as_slice() else {
+        panic!("«Entrar» once the wait is over: {effects:?}")
+    };
+    e.acknowledge_dispatch(guard, ActionKind::Enter, DispatchOutcome::Dispatched).unwrap();
+    // A later plan does not hold the form: the wait belongs before «Entrar».
+    let later = PageFacts { appointment_ready_at: Some(90_000), ..Default::default() };
+    let form = Observation { document: DocumentId::new("form").unwrap(), ..observation(PageKind::Applicant) };
+    let effects = e.observe_with_facts(form, later, 16_000).unwrap();
+    assert!(matches!(effects.as_slice(), [FlowEffect::Prepare { action: ActionKind::Applicant, .. }]), "{effects:?}");
+}

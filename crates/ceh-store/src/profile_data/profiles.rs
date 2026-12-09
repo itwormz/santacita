@@ -18,6 +18,8 @@ use std::{
 const TIE: &str =
     "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013";
 const REGRESO: &str = "AUTORIZACIÓN DE REGRESO";
+const RECOGER: &str = "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)";
+const RECOGER_ACCENTED: &str = "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)";
 const MAX_NORMALIZED: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileLoadError {
@@ -312,10 +314,8 @@ fn parse_appointment_policy(
             fields.insert(key.clone(), value);
         }
     }
+    // Validity is checked by the caller once the service's own rules (planned day or none) are applied.
     let policy: AppointmentPolicy = serde_json::from_value(Value::Object(fields)).map_err(|_| ProfileLoadError::Settings)?;
-    if !policy.is_valid() {
-        return Err(ProfileLoadError::Settings);
-    }
     Ok(policy.without_minimum_pause())
 }
 
@@ -336,6 +336,7 @@ fn convert(
     let procedure = match procedure.as_str() {
         TIE => "huellas".into(),
         REGRESO => "regreso".into(),
+        RECOGER | RECOGER_ACCENTED => "recoger".into(),
         _ => procedure,
     };
     let sub = request.get("subprocedure");
@@ -386,6 +387,11 @@ fn convert(
         None => Some(ceh_core::appointment_budget::AppointmentPolicy::default().without_minimum_pause()),
         Some(raw) => parse_appointment_policy(raw, budget).ok(),
     };
+    // Recogida de TIE always runs a planned day: ten attempts at most, by plan, within working hours. Any other
+    // service never does, even with the hours a former Recogida profile left in the file.
+    let appointment_policy = appointment_policy
+        .map(|policy| if validation.normalized.procedure == "recoger" { policy.planned_day() } else { policy.unplanned() })
+        .filter(|policy| policy.is_valid());
     if appointment_policy.is_none() {
         validation.errors.push("Invalid appointment protection settings".into());
     }

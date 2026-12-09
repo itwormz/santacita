@@ -129,7 +129,7 @@ function changePreference(key:keyof Preferences,value:boolean|string){if(key==='
 async function chooseProfile(id:string){if(!selectionWrites)return;selected=id;profileMenu=false;const controller=selectionWrites;const result=await controller.set(id);if(controller.isCurrent(result)){selected=result.value;if(!result.ok)error='Не удалось сохранить выбор профиля';else if(error==='Не удалось сохранить выбор профиля')error='';}}
 async function openFolder(){try{await openDiagnostics();}catch{error='Не удалось открыть папку диагностики';}}
 
-const service=(procedure:string)=>t(procedure==='regreso'?'Autorización de regreso':'Toma de huellas / TIE');
+const service=(procedure:string)=>t(procedure==='regreso'?'Autorización de regreso':procedure==='recoger'?'Recogida de TIE':'Toma de huellas / TIE');
 // The track recording is on (turned on in the developer window): a red dot says so, so it is not left on by accident.
 let recording=$state(false);
 onMount(()=>{const check=async()=>{try{recording=(await developerState()).learning.on;}catch{/* preview */}};void check();const timer=setInterval(()=>void check(),3000);return()=>clearInterval(timer);});
@@ -158,7 +158,8 @@ function keyboard(event:KeyboardEvent){if(event.key==='Escape'){profileMenu=fals
  {#if data?.import_incomplete}<p class="error" role="alert">{t('Импорт старых данных не завершён. Повторите импорт в настройках.')}</p>{/if}
  {#if tab==='work'}
  <div class="profile-row"><label for="profile-trigger">{t('Профиль')}</label><div class="profile-picker"><button id="profile-trigger" disabled={Boolean(search?.active)} class="profile-trigger" aria-expanded={profileMenu} aria-haspopup="listbox" onclick={()=>profileMenu=!profileMenu}><span>{profile?.label??t('Выбрать профиль')}</span><Icon name="chevron-down" size={16}/></button>{#if profileMenu}<div class="popup profile-options" role="listbox" aria-label={t('Профиль')} tabindex="-1">{#each data?.profiles??[] as option}<button role="option" aria-selected={selected===option.id} onclick={()=>chooseProfile(option.id)}>{option.label}</button>{:else}<span class="empty-option">{t('Профилей пока нет')}</span>{/each}</div>{/if}</div></div>
- <div class="service"><Icon name="id" size={16}/><span>{profile?service(profile.procedure):'—'}</span></div>
+ <div class="service"><Icon name="id" size={16}/><span>{profile?service(profile.procedure):'—'}{profile?.office?` · ${profile.office}`:''}</span></div>
+ {#if search?.lot&&search.profile===profile?.id}<div class="service lot"><Icon name="flag" size={16}/><span>{fillText(t('Последний лот в офисе: {lot}'),{lot:search.lot})}</span></div>{/if}
  <section class="status" aria-label={t('Состояние поиска')}>
   <div class="status-lines"><span class="caption">{t('Страница')}</span><strong>{t(currentPage)}</strong><span class="caption">{t('Бот')}</span><strong class:muted={!search?.active} class:attention={search?.attention||health!==null} title={t(searchStatus)}>{t(searchStatus)}</strong><span class="caption">{t('Далее')}</span><strong>{t(nextShown)}</strong></div>
   <div class="timer"><b>{countdown(health?null:search?.deadline??null,now)}</b><span>{t('до следующего действия')}</span></div>

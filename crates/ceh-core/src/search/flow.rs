@@ -105,6 +105,8 @@ enum Phase {
     ActionCooldown { deadline: u64 },
     Dispatched,
     OfficeChoice,
+    /// A preparation that named a stable page fact: the next turn announces the hold with that reason.
+    HoldPending(&'static str),
     Held,
 }
 impl Phase {
@@ -120,7 +122,27 @@ impl Phase {
             Self::ActionWait { .. } => "action_wait",
             Self::ActionCooldown { .. } => "action_cooldown",
             Self::Dispatched => "dispatched",
-            Self::OfficeChoice | Self::Held => "held",
+            Self::OfficeChoice | Self::HoldPending(_) | Self::Held => "held",
+        }
+    }
+}
+
+/// A stable page fact that ends preparation without a retry: named so the flow can hold with exactly
+/// this reason (and the stop report and Telegram phrase recognise it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreparationStop {
+    /// The office from the profile is not among the page's office options.
+    OfficeNotFound,
+    /// The chosen office does not offer the wanted service.
+    ServiceNotOffered,
+}
+impl PreparationStop {
+    /// The fixed name recorded in `FlowDiagnostics::hold_reason` and the journal.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OfficeNotFound => "office_not_found",
+            Self::ServiceNotOffered => "service_not_offered",
         }
     }
 }
@@ -131,6 +153,9 @@ pub enum PreparationOutcome {
     Completed,
     Failed,
     Unknown,
+    /// The page states a fixed fact (`office_not_found` / `service_not_offered`): the flow holds at
+    /// once with that name instead of replaying the step as an unsent click.
+    Held(PreparationStop),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,6 +233,9 @@ pub struct FlowEngine {
     recovery_jitter: f64,
     timings: AssistTimings,
     recovery_attempts: Vec<((PageKind, bool), usize)>,
+    /// The pass has an office information page before the form (Recogida de TIE): the wait for the next
+    /// attempt happens there, before «Entrar», and the form is filled as soon as it opens.
+    waits_before_entry: bool,
     /// Where the flow last stopped to wait for a person (a fixed code, see `hold`).
     hold_reason: std::cell::Cell<Option<&'static str>>,
 }
@@ -239,6 +267,7 @@ impl FlowEngine {
             timings: AssistTimings::default(),
             recovery_jitter: AssistTimings::default().recovery_jitter_seconds()[0],
             recovery_attempts: vec![],
+            waits_before_entry: false,
             hold_reason: std::cell::Cell::new(None),
         }
     }
@@ -598,8 +627,14 @@ impl FlowEngine {
         // typing, a refused focus click, time ran out) is tried again on a fresh observation like an unsent click, and
         // the person is called only when the retries are used up. An entry whose last step is unknown keeps its gate
         // reservation, so the same page cannot be prepared again: it gets the result wait and the recovery as before.
+        // An outcome that names a stable page fact (`office_not_found` / `service_not_offered`) holds at once with
+        // that reason, like any other stop that waits for a person.
         self.phase = Some(match outcome {
             PreparationOutcome::Completed => Phase::Prepared(action),
+            PreparationOutcome::Held(reason) => {
+                self.hold_reason.set(Some(reason.name()));
+                Phase::HoldPending(reason.name())
+            }
             PreparationOutcome::Failed => {
                 let attempt = self.unsent_attempts.iter().find(|(key, _)| key == &(guard.document.clone(), action)).map_or(0, |(_, n)| *n);
                 let seconds = self.timings.recovery_delay(RetryKind::UnsentClick, attempt, self.recovery_jitter).map_err(|_| FlowError::InvalidDelay)?;
@@ -920,6 +955,7 @@ impl FlowEngine {
             PageKind::Province
                 | PageKind::Procedure
                 | PageKind::Auth
+                | PageKind::ServiceInfo
                 | PageKind::Applicant
                 | PageKind::ApplicantNoSlots
                 | PageKind::Contact
@@ -1087,8 +1123,13 @@ impl FlowEngine {
         }
         let rechecking_form = observed.kind == PageKind::Applicant && self.round_saw_banner
             && facts.applicant_banner_reload_seconds.is_some();
-        if matches!(observed.kind, PageKind::Applicant | PageKind::RequestMenu)
-            && !rechecking_form
+        self.waits_before_entry |= observed.kind == PageKind::ServiceInfo;
+        let wait_page = if self.waits_before_entry {
+            observed.kind == PageKind::ServiceInfo
+        } else {
+            matches!(observed.kind, PageKind::Applicant | PageKind::RequestMenu) && !rechecking_form
+        };
+        if wait_page
             && matches!(self.phase, None | Some(Phase::Prepared(ActionKind::Applicant)))
             && let Some(deadline) = facts.appointment_ready_at.filter(|deadline| now < *deadline)
         {
@@ -1221,6 +1262,11 @@ impl FlowEngine {
                 self.phase = Some(Phase::Held);
                 return Ok(vec![self.hold("dispatched_page_unchanged")]);
             }
+            // Announced like every other stop, so the window marks it and the stop report is saved.
+            Some(Phase::HoldPending(reason)) => {
+                self.phase = Some(Phase::Held);
+                return Ok(vec![self.hold(reason)]);
+            }
             Some(Phase::OfficeChoice | Phase::Held) => return Ok(vec![]),
             None => {}
         }
@@ -1267,6 +1313,23 @@ impl FlowEngine {
                 Ok(vec![FlowEffect::EnterAuthentication {
                     guard,
                     mode: facts.authentication,
+                }])
+            }
+            PageKind::ServiceInfo => {
+                // «Entrar» sends nothing; still one click per document, like every other dispatched action.
+                if self
+                    .attempted
+                    .contains(&(observed.document.clone(), ActionKind::Enter))
+                {
+                    self.phase = Some(Phase::Held);
+                    return Ok(vec![self.hold("enter_already_attempted")]);
+                }
+                self.attempted
+                    .push((observed.document.clone(), ActionKind::Enter));
+                self.phase = Some(Phase::Dispatched);
+                Ok(vec![FlowEffect::Activate {
+                    guard,
+                    action: ActionKind::Enter,
                 }])
             }
             PageKind::RequestMenu => {

@@ -1,5 +1,5 @@
 //! The statistics command restores applicant notices from journals into an existing migrated database.
-use ceh_core::time::parse_rfc3339;
+use ceh_core::wire;
 use ceh_store::migrate::{MigrationOptions, migrate_paths};
 use std::{fs, path::Path};
 
@@ -30,7 +30,7 @@ fn journal(root: &Path, folder: &str) {
     .unwrap();
 }
 fn banners(root: &Path) -> i64 {
-    let now = parse_rfc3339("2026-10-30T12:00:00Z").unwrap();
+    let now = wire::parse_rfc3339("2026-10-30T12:00:00Z").unwrap();
     ceh_desktop::profile_statistics_at(root, "fixture", now).unwrap().unwrap().all["banners"].as_i64().unwrap()
 }
 
@@ -54,7 +54,7 @@ fn without_a_database_the_statistics_command_creates_nothing() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("tasks.yml"), "tasks:\n  - id: fixture\n    label: Fixture\n").unwrap();
     journal(root.path(), "debug");
-    let now = parse_rfc3339("2026-10-30T12:00:00Z").unwrap();
+    let now = wire::parse_rfc3339("2026-10-30T12:00:00Z").unwrap();
     assert!(ceh_desktop::profile_statistics_at(root.path(), "fixture", now).unwrap().is_none());
     assert!(!root.path().join("data").exists());
 }
