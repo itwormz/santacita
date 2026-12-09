@@ -127,3 +127,16 @@ fn a_planned_day_started_late_keeps_only_what_is_still_ahead() {
     assert!(planned_windows(utc("2026-12-10T06:00:00Z"), 0, &plan).unwrap().is_empty());
     assert_eq!(next_working_start(utc("2026-12-10T19:30:00Z"), &plan), Some(utc("2026-12-11T07:00:00Z")));
 }
+
+#[test]
+fn a_planned_day_started_near_closing_does_not_crowd_its_attempts() {
+    use ceh_core::appointment_schedule::{DayPlan, planned_windows};
+    let plan = DayPlan::parse("08:00-20:00", "").unwrap();
+    // 19:50 in Madrid: ten minutes left, less than the spacing, so nothing more today.
+    assert!(planned_windows(utc("2026-12-10T18:50:00Z"), 9, &plan).unwrap().is_empty());
+    // 19:00: one hour fits three attempts at twenty minutes, and none ends after 20:00.
+    let windows = planned_windows(utc("2026-12-10T18:00:00Z"), 9, &plan).unwrap();
+    assert_eq!(windows.len(), 3);
+    assert!(windows.iter().all(|(_, end)| *end <= utc("2026-12-10T19:00:00Z")));
+    assert!(windows.windows(2).all(|pair| pair[1].0 - pair[0].0 >= minutes(10)));
+}

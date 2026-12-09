@@ -69,6 +69,8 @@ const HOT_GRACE_SECS: i64 = 60;
 const SPREAD_JITTER_SECS: i64 = 600;
 /// An ordinary planned attempt may still start this many seconds after its time.
 const SPREAD_GRACE_SECS: i64 = 600;
+/// Ordinary planned attempts are never planned closer than this to each other.
+const MIN_SPREAD_GAP_SECS: i64 = 20 * 60;
 const MINUTES_PER_DAY: u16 = 24 * 60;
 
 /// The working hours and hot moments of a planned day, in minutes after Madrid midnight.
@@ -157,16 +159,23 @@ pub fn planned_windows(now: Timestamp, remaining: u32, plan: &DayPlan) -> Option
             }
         }
     }
-    let spread = remaining.saturating_sub(windows.len() as u32).min(MAX_WINDOWS);
     let start = local.max(at_minute(date, plan.from)?);
     let end = at_minute(date, plan.until)?;
-    if spread > 0 && start < end {
+    if start < end {
         let span = i128::from((end - start).num_microseconds()?);
+        // A late start does not crowd the rest of the day into its last minutes: what does not fit at the
+        // minimum spacing waits for tomorrow.
+        let fits = (span / (i128::from(MIN_SPREAD_GAP_SECS) * 1_000_000)) as u32;
+        let spread = remaining.saturating_sub(windows.len() as u32).min(MAX_WINDOWS).min(fits);
         for index in 0..spread {
             let center = start
                 + SignedDuration::microseconds((span * i128::from(2 * index + 1) / i128::from(2 * spread)) as i64)?;
-            let at = (center + SignedDuration::seconds(jitter(date, index, spread))?).max(start).min(end);
-            windows.push((at, at + SignedDuration::seconds(SPREAD_GRACE_SECS)?));
+            // The shift stays within a quarter of the spacing, so neighbours never come closer than half of it.
+            let limit = (span / i128::from(spread) / 4_000_000) as i64;
+            let shift = jitter(date, index, spread).clamp(-limit, limit);
+            let at = (center + SignedDuration::seconds(shift)?).max(start).min(end);
+            // An attempt may start late, but never after the working hours.
+            windows.push((at, (at + SignedDuration::seconds(SPREAD_GRACE_SECS)?).min(end)));
         }
     }
     windows.sort();
