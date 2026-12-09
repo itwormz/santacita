@@ -38,7 +38,11 @@
     if (!office) return null;
     const texts = select => Array.from(select.options).filter(o => !o.disabled).slice(0, 64).map(o => String(o.text).trim().slice(0, 200));
     const selected = office.selectedOptions[0] ? String(office.selectedOptions[0].text).trim().slice(0, 200) : '';
-    return { selected, options: texts(office), service_options: texts(service) };
+    // After the office is chosen the site may keep more than one service group (Málaga: Extranjería and
+    // Policía): the wanted service can be in any of them, so all groups of the form count.
+    const services = Array.from(service.form.querySelectorAll('select[id^="tramiteGrupo["]')).filter(shown);
+    const serviceTexts = services.flatMap(select => texts(select)).slice(0, 64);
+    return { selected, options: texts(office), service_options: serviceTexts };
   })();
   return JSON.stringify({visible, frames:[{text}], official:location.hostname==='icp.administracionelectronica.gob.es', network_error:networkError,
     endpoint:location.pathname.split('/').pop() ?? '', fill_mode:fillMode,
