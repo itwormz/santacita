@@ -336,6 +336,8 @@ pub fn recognize(snapshot: &PageSnapshot) -> Result<Recognition, InvalidSnapshot
         PageKind::Procedure
     } else if visible("#btnAccesoClave") {
         PageKind::Auth
+    } else if snapshot.endpoint == "acInfo" && visible("#btnEntrar") {
+        PageKind::ServiceInfo
     } else if applicant {
         if no_slots {
             PageKind::ApplicantNoSlots

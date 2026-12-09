@@ -1240,7 +1240,9 @@
     "✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.": "✋ The code is typed, but the app could not tick the confirmation. Tick the boxes and press “Confirmar” in the browser yourself.",
     "повторить запрос на этой странице небезопасно": "repeating the request on this page is not safe",
     "офис из профиля не найден на странице": "the office from the profile is not on the page",
-    "в выбранном офисе нет услуги Recoger TIE": "the chosen office does not offer the Recoger TIE service"
+    "в выбранном офисе нет услуги Recoger TIE": "the chosen office does not offer the Recoger TIE service",
+    "Сведения об услуге": "Service information",
+    "Открываем форму заявителя": "Opening the applicant form"
   },
   "es": {
     "Нужна ваша помощь: страница не отвечает": "Se necesita su ayuda: la página no responde",
@@ -2483,6 +2485,8 @@
     "✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.": "✋ El código está escrito, pero la aplicación no pudo marcar la confirmación. Marque las casillas y pulse «Confirmar» usted mismo en el navegador.",
     "повторить запрос на этой странице небезопасно": "repetir la solicitud en esta página no es seguro",
     "офис из профиля не найден на странице": "la oficina del perfil no está en la página",
-    "в выбранном офисе нет услуги Recoger TIE": "la oficina elegida no ofrece el trámite Recoger TIE"
+    "в выбранном офисе нет услуги Recoger TIE": "la oficina elegida no ofrece el trámite Recoger TIE",
+    "Сведения об услуге": "Información del trámite",
+    "Открываем форму заявителя": "Abriendo el formulario del solicitante"
   }
 }

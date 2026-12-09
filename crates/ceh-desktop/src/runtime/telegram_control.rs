@@ -56,6 +56,7 @@ fn status(snapshot: Option<&SearchSnapshot>, profile: &str, valid: bool) -> Stat
             Some(
                 PageKind::Province
                     | PageKind::Procedure
+                    | PageKind::ServiceInfo
                     | PageKind::Applicant
                     | PageKind::ApplicantNoSlots
                     | PageKind::RequestMenu

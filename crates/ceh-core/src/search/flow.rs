@@ -951,6 +951,7 @@ impl FlowEngine {
             PageKind::Province
                 | PageKind::Procedure
                 | PageKind::Auth
+                | PageKind::ServiceInfo
                 | PageKind::Applicant
                 | PageKind::ApplicantNoSlots
                 | PageKind::Contact
@@ -1303,6 +1304,23 @@ impl FlowEngine {
                 Ok(vec![FlowEffect::EnterAuthentication {
                     guard,
                     mode: facts.authentication,
+                }])
+            }
+            PageKind::ServiceInfo => {
+                // «Entrar» sends nothing; still one click per document, like every other dispatched action.
+                if self
+                    .attempted
+                    .contains(&(observed.document.clone(), ActionKind::Enter))
+                {
+                    self.phase = Some(Phase::Held);
+                    return Ok(vec![self.hold("enter_already_attempted")]);
+                }
+                self.attempted
+                    .push((observed.document.clone(), ActionKind::Enter));
+                self.phase = Some(Phase::Dispatched);
+                Ok(vec![FlowEffect::Activate {
+                    guard,
+                    action: ActionKind::Enter,
                 }])
             }
             PageKind::RequestMenu => {

@@ -1130,6 +1130,12 @@ impl SessionDriver {
                             guard,
                             &crate::contact::ContactInput::from_profile(&self.profile)?,
                         ),
+                        ActionKind::Enter => crate::enter::activate_enter(
+                            connection,
+                            &mut self.observer,
+                            &self.gate,
+                            guard,
+                        ),
                         ActionKind::Request => crate::request::activate_request(
                             connection,
                             &mut self.observer,

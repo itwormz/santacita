@@ -453,7 +453,9 @@
     "Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.": "A zip in Downloads: the last session's steps and requests, the work log, the latest crash report and the environment. It holds no pages: it is meant to be sent to the developer.",
     "Во время поиска": "During a search",
     "Не давать компьютеру засыпать": "Keep the computer awake",
-    "Пока идёт поиск, компьютер не уходит в сон сам: иначе браузер и поиск останавливаются. Экран гаснет и блокируется как обычно. Закрытая крышка ноутбука всё равно его усыпит, как и команда «Сон» на macOS и Windows. На Linux «Сон» сработает, когда поиск остановлен или настройка выключена.": "While a search runs, the computer does not go to sleep on its own: otherwise the browser and the search stop. The screen still turns off and locks as usual. Closing a laptop's lid still puts it to sleep, and so does choosing Sleep on macOS and Windows. On Linux, Sleep works once the search is stopped or this setting is off."
+    "Пока идёт поиск, компьютер не уходит в сон сам: иначе браузер и поиск останавливаются. Экран гаснет и блокируется как обычно. Закрытая крышка ноутбука всё равно его усыпит, как и команда «Сон» на macOS и Windows. На Linux «Сон» сработает, когда поиск остановлен или настройка выключена.": "While a search runs, the computer does not go to sleep on its own: otherwise the browser and the search stop. The screen still turns off and locks as usual. Closing a laptop's lid still puts it to sleep, and so does choosing Sleep on macOS and Windows. On Linux, Sleep works once the search is stopped or this setting is off.",
+    "Сведения об услуге": "Service information",
+    "Открываем форму заявителя": "Opening the applicant form"
   },
   "es": {
     "Доп. пауза восстановления": "Pausa adicional de recuperación",
@@ -909,6 +911,8 @@
     "Архив в «Загрузках»: шаги и запросы последней сессии, журнал работы, последний отчёт о сбое и окружение. Страниц в нём нет: он для отправки разработчику.": "Un zip en Descargas: los pasos y peticiones de la última sesión, el registro de trabajo, el último informe de error y el entorno. No contiene páginas: sirve para enviarlo al desarrollador.",
     "Во время поиска": "Durante la búsqueda",
     "Не давать компьютеру засыпать": "No dejar que el ordenador se suspenda",
-    "Пока идёт поиск, компьютер не уходит в сон сам: иначе браузер и поиск останавливаются. Экран гаснет и блокируется как обычно. Закрытая крышка ноутбука всё равно его усыпит, как и команда «Сон» на macOS и Windows. На Linux «Сон» сработает, когда поиск остановлен или настройка выключена.": "Mientras la búsqueda está en marcha, el ordenador no se suspende solo: si lo hiciera, el navegador y la búsqueda se detendrían. La pantalla se apaga y se bloquea como siempre. Cerrar la tapa del portátil lo suspende igualmente, igual que elegir Suspender en macOS y Windows. En Linux, Suspender funciona cuando la búsqueda está detenida o este ajuste está desactivado."
+    "Пока идёт поиск, компьютер не уходит в сон сам: иначе браузер и поиск останавливаются. Экран гаснет и блокируется как обычно. Закрытая крышка ноутбука всё равно его усыпит, как и команда «Сон» на macOS и Windows. На Linux «Сон» сработает, когда поиск остановлен или настройка выключена.": "Mientras la búsqueda está en marcha, el ordenador no se suspende solo: si lo hiciera, el navegador y la búsqueda se detendrían. La pantalla se apaga y se bloquea como siempre. Cerrar la tapa del portátil lo suspende igualmente, igual que elegir Suspender en macOS y Windows. En Linux, Suspender funciona cuando la búsqueda está detenida o este ajuste está desactivado.",
+    "Сведения об услуге": "Información del trámite",
+    "Открываем форму заявителя": "Abriendo el formulario del solicitante"
   }
 }

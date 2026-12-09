@@ -7,7 +7,7 @@
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0;
   };
-  const selectors = ['body', '#form', '#btnAccesoClave', '#txtIdCitado', '#btnCopiar', '#btnEnviar',
+  const selectors = ['body', '#form', '#btnAccesoClave', '#btnEntrar', '#txtIdCitado', '#btnCopiar', '#btnEnviar',
     '#idSede', "select[name='idSede']", '#txtTelefonoCitado', '#emailUNO', '#emailDOS',
     "input[name*='fecha']", "select[name*='fecha']", "input[name*='hora']", "select[name*='hora']",
     '.ui-datepicker', "input[type='radio'][name*='cita' i]", '#captcha', "input[name*='captcha' i]",

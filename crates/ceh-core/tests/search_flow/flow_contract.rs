@@ -1199,3 +1199,20 @@ fn repeat_checks_the_budget_and_resends_only_a_known_request() {
         }
     }
 }
+
+#[test]
+fn the_recogida_information_page_is_entered_with_entrar_not_with_a_request() {
+    let mut e = engine();
+    let effects = e.observe(observation(PageKind::ServiceInfo), 0).unwrap();
+    let FlowEffect::Activate { guard, action } = &effects[0] else {
+        panic!("missing «Entrar»")
+    };
+    assert_eq!(*action, ActionKind::Enter, "«Entrar» is not «Solicitar Cita»");
+    assert_eq!(guard.expected_page, PageKind::ServiceInfo);
+    e.acknowledge_dispatch(guard, *action, DispatchOutcome::Dispatched)
+        .unwrap();
+    assert_eq!(
+        e.dispatch_record(guard, *action).unwrap().outcome,
+        Some(DispatchOutcome::Dispatched)
+    );
+}

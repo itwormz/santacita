@@ -58,6 +58,8 @@ pub use interaction::contact;
 pub use interaction::cookies;
 use interaction::dispatch;
 #[cfg(feature = "bidi")]
+pub use interaction::enter;
+#[cfg(feature = "bidi")]
 pub use interaction::exit;
 #[cfg(feature = "bidi")]
 use interaction::mutation;

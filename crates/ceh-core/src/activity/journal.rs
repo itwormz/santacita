@@ -102,7 +102,8 @@ fn expected(from: PageKind, to: PageKind) -> bool {
     use PageKind::*;
     match from {
         Province => to == Procedure,
-        Procedure => matches!(to, Auth | AuthWait | Applicant | ApplicantNoSlots),
+        Procedure => matches!(to, Auth | AuthWait | ServiceInfo | Applicant | ApplicantNoSlots),
+        ServiceInfo => matches!(to, Applicant | ApplicantNoSlots),
         Auth => matches!(to, AuthWait | Applicant | ApplicantNoSlots),
         AuthWait => matches!(to, Applicant | ApplicantNoSlots | RequestMenu),
         ApplicantNoSlots => matches!(to, Applicant | ApplicantNoSlots),

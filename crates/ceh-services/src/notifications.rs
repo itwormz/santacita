@@ -928,6 +928,7 @@ fn page_title(name: &str) -> Option<&'static str> {
         "procedure" => "Выбор услуги",
         "auth" => "Вход с Cl@ve",
         "auth_wait" => "Авторизация",
+        "service_info" => "Сведения об услуге",
         "applicant" => "Форма заявителя",
         "applicant_no_slots" => "Форма заявителя · сит нет",
         "request_menu" => "Меню запроса",

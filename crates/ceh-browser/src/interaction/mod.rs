@@ -8,6 +8,8 @@ pub mod contact;
 pub mod cookies;
 pub(crate) mod dispatch;
 #[cfg(feature = "bidi")]
+pub mod enter;
+#[cfg(feature = "bidi")]
 pub mod exit;
 #[cfg(feature = "bidi")]
 pub(crate) mod mutation;

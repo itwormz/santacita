@@ -70,6 +70,8 @@ pub enum PageKind {
     Procedure,
     Auth,
     AuthWait,
+    /// The service information page (`acInfo`) with a single «Entrar» button and no Cl@ve entry: Recogida de TIE.
+    ServiceInfo,
     Applicant,
     ApplicantNoSlots,
     RequestMenu,
@@ -151,6 +153,8 @@ pub enum ActionKind {
     Province,
     Procedure,
     Auth,
+    /// «Entrar» on the service information page (`acInfo`): opens the applicant form, sends no data.
+    Enter,
     Applicant,
     Request,
     Office,

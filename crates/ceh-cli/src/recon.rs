@@ -198,6 +198,7 @@ pub fn may_execute(kind: PageKind) -> bool {
         | PageKind::ApplicantNoSlots
         | PageKind::Auth
         | PageKind::AuthWait
+        | PageKind::ServiceInfo
         | PageKind::Captcha
         | PageKind::Booking
         | PageKind::Contact
@@ -529,6 +530,7 @@ mod tests {
             (PageKind::Unknown, true),
             (PageKind::Auth, false),
             (PageKind::AuthWait, false),
+            (PageKind::ServiceInfo, false),
             (PageKind::Applicant, false),
             (PageKind::ApplicantNoSlots, false),
             (PageKind::RequestMenu, false),

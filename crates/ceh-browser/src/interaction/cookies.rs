@@ -14,6 +14,7 @@ fn allowed(page: &ObservedPage) -> bool {
             PageKind::Province
                 | PageKind::Procedure
                 | PageKind::Auth
+                | PageKind::ServiceInfo
                 | PageKind::Applicant
                 | PageKind::ApplicantNoSlots
                 | PageKind::Contact
