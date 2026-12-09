@@ -127,6 +127,11 @@ pub fn validate_profile(mut value: ProfileDraft, catalog: &ProfileCatalog) -> Va
     value.full_name = value.full_name.trim_matches(is_space).to_owned();
     value.phone = value.phone.trim_matches(is_space).replace(' ', "");
     value.email = value.email.trim_matches(is_space).to_owned();
+    // Recogida de TIE has no sign-in and an empty form to type into, whatever an imported or hand-edited file says.
+    if value.procedure == "recoger" {
+        value.access_mode = "without_clave".into();
+        value.fill_mode = "manual".into();
+    }
     let mut errors = Vec::new();
     let mut reject = |message: &str| errors.push(message.to_owned());
     if !matches!(value.browser.as_str(), "firefox" | "chrome" | "brave" | "edge" | "chromium") {

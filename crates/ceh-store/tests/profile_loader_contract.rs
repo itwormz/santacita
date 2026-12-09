@@ -119,6 +119,8 @@ fn the_recoger_label_loads_as_recoger() {
             loaded.validation.errors
         );
         assert_eq!(loaded.validation.normalized.procedure, "recoger");
+        // The file says certificate; a Recogida profile signs in with nothing and types its data.
+        assert_eq!((loaded.validation.normalized.access_mode.as_str(), loaded.validation.normalized.fill_mode.as_str()), ("without_clave", "manual"));
         // Recogida always runs a planned day: 08:00–20:00 by default, at most ten attempts.
         let policy = loaded.appointment_policy.expect("policy");
         assert_eq!((policy.working_hours.as_str(), policy.daily_target, policy.adaptive_target), ("08:00-20:00", 10, false));

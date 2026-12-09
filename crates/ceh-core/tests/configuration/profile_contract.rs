@@ -69,6 +69,18 @@ fn a_recoger_profile_needs_an_office() {
 }
 
 #[test]
+fn a_recoger_profile_always_types_its_data_without_signing_in() {
+    let corpus: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json")).unwrap();
+    let catalog: ProfileCatalog = serde_json::from_value(corpus["catalog"].clone()).unwrap();
+    let mut draft = recoger_draft(&corpus);
+    draft.access_mode = "certificate".into();
+    draft.fill_mode = "copy".into();
+    let report = validate_profile(draft, &catalog);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!((report.normalized.access_mode.as_str(), report.normalized.fill_mode.as_str()), ("without_clave", "manual"));
+}
+
+#[test]
 fn a_recoger_profile_needs_no_nationality() {
     let corpus: Value = serde_json::from_str(include_str!("../../../../contracts/fixtures/profile-validation.json")).unwrap();
     let catalog: ProfileCatalog = serde_json::from_value(corpus["catalog"].clone()).unwrap();
