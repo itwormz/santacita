@@ -148,7 +148,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
 .day-bar{position:absolute;left:0;right:0;top:12px;height:8px;border-radius:4px;background:var(--surface);border:1px solid var(--line)}
 .day-work{position:absolute;top:12px;height:8px;border-radius:4px;background:var(--selection)}
 .day-mark{position:absolute;top:8px;width:2px;height:16px;margin-left:-1px;background:var(--accent-text)}
-.day-mark.hot{background:#E8B04B}
+.day-mark.hot{background:var(--warning)}
 .day-hour{position:absolute;top:28px;font-size:10px;color:var(--muted);transform:translateX(-50%)}
 .day-hour:first-of-type{transform:none}
 </style>
