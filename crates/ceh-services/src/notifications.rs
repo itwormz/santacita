@@ -278,12 +278,12 @@ pub enum BookingAction {
     ReadRecovery(std::sync::mpsc::SyncSender<Option<ceh_core::booking::BookingRecovery>>),
     Restart,
     /// `handoff` names the button the app could not press after typing the code, left to the person. For a day of
-    /// a calendar page, `chosen` gets the time the app picked with the number of free ones, or `None` when the day
-    /// has none left (the code stays typed).
+    /// a calendar page, `chosen` gets the time the app picked with the number of free ones, or the day that was
+    /// pressed when it has none left (empty: no day of the table has any; the code stays typed).
     FillCaptcha {
         target: ceh_core::booking::BookingTarget, image: String, code: zeroize::Zeroizing<String>,
         handoff: std::sync::mpsc::SyncSender<&'static str>,
-        chosen: std::sync::mpsc::SyncSender<Option<(ceh_core::booking::Offer, usize)>>,
+        chosen: std::sync::mpsc::SyncSender<Result<(ceh_core::booking::Offer, usize), String>>,
     },
     Decline,
 }

@@ -832,7 +832,7 @@ fn run_owned(
                                         driver.submit_booking_captcha(browser.connection(), &context, &request.document,
                                             target, image, code, request.expires, || !cancelled.load(Ordering::Acquire),
                                             |stage| diagnostics.telegram_booking_stage(stage, started),
-                                            |picked| { let _ = chosen.try_send(picked.map(|(offer, free)| (offer.clone(), free))); })
+                                            |picked| { let _ = chosen.try_send(picked.map(|(offer, free)| (offer.clone(), free)).map_err(str::to_owned)); })
                                     } else {
                                         BookingSubmit::Failed
                                     };

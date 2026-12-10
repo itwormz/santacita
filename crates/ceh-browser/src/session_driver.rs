@@ -612,14 +612,15 @@ impl SessionDriver {
     }
 
     /// Presses the day on the calendar, so the site reads its free times again, and picks one of them: the chosen
-    /// time with the number of free ones, `Some(None)` when the day has none left, `None` when the page could not be
-    /// read or the search ended. `day` `None`: the first day of the
-    /// table with a free time. Where the site does not reload the table, the free times it already shows are used.
+    /// time with the number of free ones, `Some(Err(day))` when the pressed day has none left (an empty day: no day
+    /// of the table has any), `None` when the page could not be read or the search ended. `day` `None`: the first
+    /// day of the table with a free time. Where the site does not reload the table, the free times it already shows
+    /// are used.
     #[allow(clippy::too_many_arguments)]
     fn open_calendar_day(
         &self, connection: &mut BidiConnection, context: &str, document: &str, day: Option<&str>, deadline: Instant,
         current: &impl Fn() -> bool, progress: &mut impl FnMut(&'static str),
-    ) -> Option<Option<(ceh_core::booking::Offer, usize)>> {
+    ) -> Option<Result<(ceh_core::booking::Offer, usize), String>> {
         use serde_json::json;
         let call = |connection: &mut BidiConnection, payload: serde_json::Value| {
             connection.call_before("script.callFunction", json!({
@@ -631,15 +632,17 @@ impl SessionDriver {
         let free = |connection: &mut BidiConnection, day: Option<&str>| -> Option<(String, Vec<String>)> {
             let reply = call(connection, json!({"phase":"free","date":day}))?;
             let value: serde_json::Value = serde_json::from_str(reply["result"]["value"].as_str()?).ok()?;
-            let times = value["times"].as_array()?.iter().filter_map(|time| time.as_str().map(str::to_owned)).collect();
-            Some((value["date"].as_str()?.to_owned(), times))
+            let times: Vec<String> = value["times"].as_array()?.iter().filter_map(|time| time.as_str().map(str::to_owned)).collect();
+            // No day with a free time comes without a date.
+            let date = if times.is_empty() { value["date"].as_str().unwrap_or_default() } else { value["date"].as_str()? };
+            Some((date.to_owned(), times))
         };
         // The day to press: the one asked for, or the first one the table shows free times for.
         let press = match day {
             Some(day) => day.to_owned(),
             None => match free(connection, None)? {
                 (date, times) if !times.is_empty() => date,
-                _ => return Some(None),
+                _ => return Some(Err(String::new())),
             },
         };
         let table = |connection: &mut BidiConnection| call(connection, json!({"phase":"table"}))
@@ -672,12 +675,13 @@ impl SessionDriver {
         if !current() {
             return None;
         }
-        let (date, times) = free(connection, day)?;
+        // The day that was pressed, also for "any day": its free times are the ones the site has just given.
+        let (date, times) = free(connection, Some(&press))?;
         let unit = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map_or(0.5, |time| f64::from(time.subsec_nanos() % 1_000_000) / 1_000_000.0);
-        let Some(index) = ceh_core::booking::choose_free_slot(times.len(), unit) else { return Some(None) };
+        let Some(index) = ceh_core::booking::choose_free_slot(times.len(), unit) else { return Some(Err(press)) };
         let count = times.len();
-        Some(Some((ceh_core::booking::Offer { date, time: times.into_iter().nth(index)? }, count)))
+        Some(Ok((ceh_core::booking::Offer { date, time: times.into_iter().nth(index)? }, count)))
     }
 
     /// The pause of a person who reads the page before the next click: the profile's delay between actions.
@@ -693,7 +697,7 @@ impl SessionDriver {
     pub fn submit_booking_captcha(
         &mut self, connection: &mut BidiConnection, context: &str, document: &str,
         target: &BookingTarget, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
-        mut progress: impl FnMut(&'static str), mut chosen: impl FnMut(Option<(&ceh_core::booking::Offer, usize)>),
+        mut progress: impl FnMut(&'static str), mut chosen: impl FnMut(Result<(&ceh_core::booking::Offer, usize), &str>),
     ) -> BookingSubmit {
         use serde_json::json;
         use BookingSubmit::{Applied, DayEmpty, Failed, Unclicked};
@@ -746,14 +750,14 @@ impl SessionDriver {
             BookingTarget::Slot(offer) => offer,
             BookingTarget::Day(day) => {
                 match self.open_calendar_day(connection, context, document, day.as_deref(), deadline, &current, &mut progress) {
-                    Some(Some((offer, free))) => {
-                        chosen(Some((&offer, free)));
+                    Some(Ok((offer, free))) => {
+                        chosen(Ok((&offer, free)));
                         picked = offer;
                         &picked
                     }
-                    Some(None) if current() => {
+                    Some(Err(empty)) if current() => {
                         progress("calendar_day_empty");
-                        chosen(None);
+                        chosen(Err(&empty));
                         return DayEmpty;
                     }
                     _ => return Failed,

@@ -286,18 +286,17 @@ impl DayPrompt {
         });
         if sent {
             match picked.recv_timeout(FILL_BUDGET + RESULT_GRACE) {
-                Ok(Some((Offer { date, time }, free))) => say(
+                Ok(Ok((Offer { date, time }, free))) => say(
                     tr("🔎 {day}: свободно {count} · 🖱 бронирую {time}…", &self.language)
                         .replace("{day}", &day_name(&date, &self.language))
                         .replace("{count}", &free.to_string()).replace("{time}", &time)),
-                Ok(None) => {
-                    let day = match &target { BookingTarget::Day(Some(day)) => Some(day.clone()), _ => None };
+                // The day pressed (the chosen one, or the one "any day" came to) had no free time left.
+                Ok(Err(day)) => {
                     let _ = response.recv_timeout(RESULT_GRACE);
-                    if let Some(day) = day {
+                    if !day.is_empty() {
                         say(tr("😕 {day}: свободных уже нет.", &self.language).replace("{day}", &day_name(&day, &self.language)));
-                        return Booked::RanOut(day);
                     }
-                    return Booked::RanOut(String::new());
+                    return Booked::RanOut(day);
                 }
                 Err(_) => {}
             }
