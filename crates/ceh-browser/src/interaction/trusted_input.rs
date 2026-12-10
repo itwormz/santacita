@@ -501,7 +501,15 @@ pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm
     }
     let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, pace);
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
-    connection.call("input.performActions", params).is_ok()
+    performed(connection, params)
+}
+/// Sends a pointer gesture; when the browser does not take it, the tracked cursor no longer claims its end point.
+fn performed(connection: &mut BidiConnection, params: Value) -> bool {
+    let taken = connection.call("input.performActions", params).is_ok();
+    if !taken {
+        connection.forget_cursor();
+    }
+    taken
 }
 /// The cursor travels to the element and rests over it, without a press, so the click that follows is short.
 /// Only an element already in view is approached: the page is never scrolled for it. Returns whether it moved.
@@ -517,7 +525,7 @@ pub(crate) fn person_hover(connection: &mut BidiConnection, context: &str, realm
         .map(|step| json!({"type":"pointerMove","duration":step.ms,"x":step.x,"y":step.y,"origin":origin}))
         .collect();
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":moves}]});
-    connection.call("input.performActions", params).is_ok()
+    performed(connection, params)
 }
 /// Selects all and deletes in the focused field with the platform shortcut, keys held and paused like a person's.
 pub(crate) fn person_clear(connection: &mut BidiConnection, context: &str) -> bool {

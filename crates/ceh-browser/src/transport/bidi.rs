@@ -388,6 +388,11 @@ impl BidiConnection {
         }
         plan
     }
+    /// The browser did not take a planned gesture: where the pointer stopped is unknown, and the next path starts
+    /// as a session's first one rather than from a point it never reached.
+    pub(crate) fn forget_cursor(&mut self) {
+        self.cursor = None;
+    }
     /// A few small cursor movements while the page is only being waited on. Does nothing (and sends nothing)
     /// unless the app drives the page and the pointer position is known. Returns the wait until the next ones.
     pub(crate) fn idle_motion(&mut self, mode: ceh_core::control::ControlMode, context: &str, seed: u64) -> Option<u64> {
