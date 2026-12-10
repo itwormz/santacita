@@ -25,7 +25,8 @@ export interface CardContext {
 }
 export type IconPainter = (name: string, x: number, y: number, size: number, color: string) => Promise<void> | void;
 
-const FAMILY = 'Plex';
+/** Plex draws Latin and Cyrillic; the bundled Noto Sans SC subset draws the Chinese catalog. */
+export const FAMILY = `Plex, 'SantaCita SC'`;
 const MINIMUM_SIZE = 18;
 const LINE_HEIGHT = 1.3;
 
