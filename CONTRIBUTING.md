@@ -73,8 +73,10 @@ changed placeholder. Chinese is drawn by a bundled Noto Sans SC subset: a new
 Chinese character needs `node packaging/cjk-font.mjs <NotoSansSC[wght].ttf>`.
 
 A new language is an entry in `assets/locales/languages.json`, its catalog
-`assets/locales/<code>.json`, a `README.<code>.md` linked from the other READMEs
-and `packaging/check-docs.mjs`, and a font if Plex lacks its script.
+`assets/locales/<code>.json` registered in `desktop-ui/src/i18n.ts` and
+`crates/ceh-core/src/text/i18n.rs` (a test keeps both lists equal to the registry),
+a `README.<code>.md` linked from the other READMEs and `packaging/check-docs.mjs`,
+and a font if Plex lacks its script.
 
 ## Development and checks
 
