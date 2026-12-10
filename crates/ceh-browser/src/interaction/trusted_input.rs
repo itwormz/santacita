@@ -264,7 +264,7 @@ fn activate(
         gate.begin_preparation(guard, &current.observation, action)?
     };
     let geometry = element_geometry(connection, realm, &shared);
-    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre);
+    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(&shared, &plan)}]});
     let mut ticket = None;
     let sent = permit.send(&current.observation, || {
@@ -488,7 +488,8 @@ fn pinned_to_window(connection: &mut BidiConnection, realm: &ceh_core::model::Do
 /// then the cursor travels a planned path from where it was, hovers, presses and releases inside the element,
 /// exactly as the search's own clicks do. Never a jump to the element's centre with an instant press.
 /// Returns whether the browser took the gesture.
-pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str) -> bool {
+/// `pace` is the share of the usual travel time ([`ceh_core::input::HURRIED_PACE`] when racing for a free time).
+pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str, pace: f64) -> bool {
     let before = element_geometry(connection, realm, shared);
     if before.centre.is_none() {
         return false;
@@ -498,7 +499,7 @@ pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm
     if geometry.centre.is_none() {
         return false;
     }
-    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre);
+    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, pace);
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
     connection.call("input.performActions", params).is_ok()
 }

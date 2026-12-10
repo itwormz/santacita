@@ -511,7 +511,7 @@ impl SessionDriver {
             return false;
         }
         self.think();
-        crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio)
+        crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio, 1.0)
             && probe(connection, true).and_then(|reply| ticked_radio(&reply)).is_some_and(|id| {
                 self.booking_radio = id;
                 true
@@ -637,7 +637,7 @@ impl SessionDriver {
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return None };
         if let Some(link) = link {
             self.think();
-            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &link) {
+            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE) {
                 return None;
             }
             progress("calendar_day_pressed");
@@ -693,6 +693,9 @@ impl SessionDriver {
             return Failed;
         }
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return Failed };
+        // On a calendar page other bookers race for the same free times: the cursor moves as fast as a person's
+        // in a hurry.
+        let pace = if matches!(target, BookingTarget::Day(_)) { ceh_core::input::HURRIED_PACE } else { 1.0 };
         if facts["focused"] != true {
             // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
             let field = connection.call_before("script.callFunction", json!({
@@ -701,7 +704,7 @@ impl SessionDriver {
             }), deadline).ok();
             let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return Failed };
             self.think();
-            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field) {
+            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field, pace) {
                 return Failed;
             }
         }
@@ -779,13 +782,13 @@ impl SessionDriver {
             None
         };
         // A person reads what the page shows before every click.
-        let click = |connection: &mut BidiConnection, realm: &str, shared: &str| {
+        let click = |connection: &mut BidiConnection, realm: &str, shared: &str, pace: f64| {
             let Ok(realm) = ceh_core::model::DocumentId::new(realm) else { return false };
             if !current() || Instant::now() >= deadline {
                 return false;
             }
             self.think();
-            crate::trusted_input::person_click(connection, context, &realm, shared)
+            crate::trusted_input::person_click(connection, context, &realm, shared, pace)
         };
         // A button the page does not offer within a few seconds is left to the person, who still has the time.
         let Some((_, next)) = wait_target(connection, "next", Some(document), Instant::now() + HAND_OVER_AFTER) else {
@@ -793,7 +796,7 @@ impl SessionDriver {
             return if current() { Unclicked("Siguiente") } else { Failed };
         };
         progress("filled_field_verified");
-        if !click(connection, document, &next) {
+        if !click(connection, document, &next, pace) {
             return Failed;
         }
         progress("next_click_dispatched");
@@ -802,7 +805,7 @@ impl SessionDriver {
             return if current() { Unclicked("Sí") } else { Failed };
         };
         progress("reserve_dialog_verified");
-        if !click(connection, document, &reserve) {
+        if !click(connection, document, &reserve, pace) {
             return Failed;
         }
         progress("reservation_click_dispatched");
@@ -844,7 +847,7 @@ impl SessionDriver {
                         continue;
                     }
                     ready = false;
-                    if answered >= 3 || !click(connection, &seen, &step) {
+                    if answered >= 3 || !click(connection, &seen, &step, 1.0) {
                         return Failed;
                     }
                     answered += 1;
@@ -859,7 +862,7 @@ impl SessionDriver {
                 review = Some(seen);
                 break;
             }
-            if !click(connection, &seen, &found) {
+            if !click(connection, &seen, &found, 1.0) {
                 return Failed;
             }
         }
@@ -874,7 +877,7 @@ impl SessionDriver {
             progress("final_click_withheld");
             return Applied;
         }
-        if !click(connection, &review, &confirm) {
+        if !click(connection, &review, &confirm, 1.0) {
             return Failed;
         }
         progress("final_click_dispatched");

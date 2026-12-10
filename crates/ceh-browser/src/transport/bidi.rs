@@ -377,11 +377,12 @@ impl BidiConnection {
         reach: ceh_core::input::Reach,
         size: ceh_core::input::ElementBox,
         centre: Option<(f64, f64)>,
+        pace: f64,
     ) -> ceh_core::input::ClickPlan {
         let from = centre.zip(self.cursor).map(|((cx, cy), (x, y))| {
             ((x - cx).round() as i32, (y - cy).round() as i32)
         });
-        let plan = ceh_core::input::click_plan(seed, reach, size, from);
+        let plan = ceh_core::input::click_plan_at(seed, reach, size, from, pace);
         if let Some((cx, cy)) = centre {
             self.cursor = Some((cx + plan.end.0 as f64, cy + plan.end.1 as f64));
         }

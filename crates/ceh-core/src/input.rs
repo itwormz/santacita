@@ -97,6 +97,13 @@ fn clamp_to(point: (f64, f64), reach: Reach) -> (i32, i32) {
 /// Then it hovers 15-90 ms (people click almost as soon as the cursor stops) and holds the button 50-140 ms. The browser's own pointer input performs it, so
 /// every move reaches the page as a trusted `mousemove`.
 pub fn click_plan(seed: u64, reach: Reach, element: ElementBox, from: Option<(i32, i32)>) -> ClickPlan {
+    click_plan_at(seed, reach, element, from, 1.0)
+}
+/// How much of the usual travel time a person in a hurry takes: someone racing other bookers for a free time
+/// moves the mouse about twice as fast, along the same kind of path.
+pub const HURRIED_PACE: f64 = 0.55;
+/// [`click_plan`] whose travel takes `pace` of the Fitts time; the hover, the press and the path stay the same.
+pub fn click_plan_at(seed: u64, reach: Reach, element: ElementBox, from: Option<(i32, i32)>, pace: f64) -> ClickPlan {
     let mut rng = Rng::new(seed);
     let end = clamp_to(click_point(&mut rng, element), reach);
     let start = match from {
@@ -122,7 +129,7 @@ pub fn click_plan(seed: u64, reach: Reach, element: ElementBox, from: Option<(i3
         end
     };
     let width = element.width.min(element.height).max(8.0);
-    let fitts = (250.0 + 120.0 * (distance / width + 1.0).log2()) * rng.range(0.8, 1.2);
+    let fitts = (250.0 + 120.0 * (distance / width + 1.0).log2()) * rng.range(0.8, 1.2) * pace.clamp(0.3, 1.0);
     let steps = ((fitts / 16.0).round() as usize).clamp(8, 64);
     // Unequal step times that add up to the Fitts time.
     let weights: Vec<f64> = (0..steps).map(|_| rng.range(0.7, 1.3)).collect();
