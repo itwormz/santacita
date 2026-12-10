@@ -151,14 +151,16 @@ mod calendar_day_tests {
 <td class="ui-datepicker-unselectable ui-state-disabled"><span>19</span></td></tr></table></div>
 <div id="comp19_captcha"><img alt="captcha" src="data:image/png;base64,AAAA"><input id="captcha" type="text"></div>
 <div id="CitaMAP_HORAS"></div></form><script>
-const cell = (column, free) => `<td class="colFecha${column}">${free ? '<a role="button" href="#">LIBRE</a>' : 'OCUPADO'}</td>`;
-const table = (days, rows) => `<table id="VistaMapa_Datatable"><thead><tr><td></td>${days.map((day, i) => `<th class="colFecha${i}">${day}/12/2026</th>`).join("")}</tr></thead><tbody>${rows.map(([time, ...free]) => `<tr><th>${time}</th>${free.map((f, i) => cell(i, f)).join("")}</tr>`).join("")}</tbody></table>`;
+// 1: a free time; 2: a LIBRE the site has switched off, which the booking step would not press.
+const libre = (free, id) => `<a role="button" href="#" onclick="confirmarHueco(this, ${id});">LIBRE</a>`;
+const cell = (column, free, id) => `<td class="colFecha${column}">${free === 2 ? `<div aria-disabled="true">${libre(free, id)}</div>` : free ? libre(free, id) : 'OCUPADO'}</td>`;
+const table = (days, rows) => `<table id="VistaMapa_Datatable"><thead><tr><td></td>${days.map((day, i) => `<th class="colFecha${i}">${day}/12/2026</th>`).join("")}</tr></thead><tbody>${rows.map(([time, ...free]) => `<tr><th>${time}</th>${free.map((f, i) => cell(i, f, 100 + i)).join("")}</tr>`).join("")}</tbody></table>`;
 CitaMAP_HORAS.innerHTML = table([15, 16, 17], [["08:00", 0, 1, 0], ["08:05", 0, 1, 1], ["12:20", 0, 0, 1]]);
 document.querySelectorAll("#datepicker a").forEach(link => link.addEventListener("click", event => {
   event.preventDefault();
   CitaMAP_HORAS.style.display = "none";
   setTimeout(() => {
-    CitaMAP_HORAS.innerHTML = table([16, 17, 18], [["08:00", 1, 0, 0], ["08:05", 0, 0, 0], ["12:20", 1, 1, 0], ["12:25", 1, 0, 0]]);
+    CitaMAP_HORAS.innerHTML = table([16, 17, 18], [["08:00", 1, 0, 0], ["08:05", 0, 0, 0], ["12:20", 1, 1, 0], ["12:25", 1, 0, 0], ["12:30", 2, 0, 0]]);
     CitaMAP_HORAS.style.display = "";
   }, 300);
 }));

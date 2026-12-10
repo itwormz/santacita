@@ -36,8 +36,10 @@ raw => {
     const time = row.querySelector(":scope > th")?.innerText.trim();
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time || "")) return [];
     const cells = [...row.querySelectorAll(":scope > td")].filter(cell => cell.classList.contains(column) && visible(cell));
+    // Only a time the booking step can press counts: the same test as booking-calendar-slot.js.
     const libre = cells.flatMap(cell => [...cell.querySelectorAll("a[role=button]")]).filter(link =>
-      visible(link) && link.innerText.trim().toUpperCase() === "LIBRE");
+      visible(link) && !link.closest("[disabled],[aria-disabled=true]") && link.innerText.trim().toUpperCase() === "LIBRE"
+      && /^confirmarHueco\(\s*this\s*,\s*(?:\d+|"\d+"|\x27\d+\x27)\s*\)\s*;?$/.test(link.getAttribute("onclick") || ""));
     return libre.length === 1 ? [time] : [];
   });
   const chosen = date ? columns.filter(entry => entry.date === date) : columns;
