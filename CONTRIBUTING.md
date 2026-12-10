@@ -58,9 +58,10 @@ outside this project's scope.
    synthetic pages. Screenshots must show fictitious data.
 6. **Update the documentation** the change touches: every README stays
    consistent, so a change of behaviour is described in all of them.
-7. **Answer the review.** CodeRabbit reviews every pull request; fix each comment in
-   its own commit or reply why it does not apply. The first workflow run of a new
-   contributor waits for the maintainer's approval.
+7. **Answer the review.** The maintainer reviews pull requests into `dev`, and
+   CodeRabbit reviews the release pull request that carries them into `main`; fix
+   each comment in its own commit or reply why it does not apply. The first
+   workflow run of a new contributor waits for the maintainer's approval.
 
 ## Texts and languages
 
