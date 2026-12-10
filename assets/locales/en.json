@@ -1595,5 +1595,6 @@
   "⌨️ Ввожу код и открываю день…": "⌨️ Typing the code and opening the day…",
   "🔎 {day}: свободно {count} · 🖱 бронирую {time}…": "🔎 {day}: {count} free · 🖱 booking {time}…",
   "😕 {day}: свободных уже нет.": "😕 {day}: nothing free any more.",
-  "😕 Свободных нет ни в один день.": "😕 Nothing free on any day."
+  "😕 Свободных нет ни в один день.": "😕 Nothing free on any day.",
+  "⚠️ Новую CAPTCHA отправить не удалось. Завершите запись в браузере.": "⚠️ The new CAPTCHA could not be sent. Finish the booking in the browser."
 }

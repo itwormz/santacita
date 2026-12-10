@@ -256,7 +256,11 @@ impl DayPrompt {
                             && let Some(prompt) = Self::from_details(&details, &self.profile, &self.language)
                             && let Some(image) = read_captcha(handler, &document, expires, current)
                         {
-                            return prompt.run(telegram, http, &[chat], &document, image, handler, expires, cancellation);
+                            // The new page is the only one left to book on: never back to the old prompt's offers.
+                            if !prompt.run(telegram, http, &[chat], &document, image, handler, expires, cancellation) {
+                                let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+                                    "text":tr("⚠️ Новую CAPTCHA отправить не удалось. Завершите запись в браузере.", &self.language)}), || true);
+                            }
                         }
                         return true;
                     }
