@@ -163,10 +163,15 @@ impl DayPrompt {
         if prompts.is_empty() {
             return false;
         }
+        // The caption and the buttons follow the choice; when the caption cannot be changed, the buttons still are.
         let refresh = |prompt: &Self, prompts: &BTreeMap<i64, i64>| {
             for (chat, message) in prompts {
-                let _ = telegram.call(http, "editMessageCaption", json!({"chat_id":chat,"message_id":message,
-                    "caption":prompt.caption(),"reply_markup":prompt.keyboard()}), current);
+                if telegram.call(http, "editMessageCaption", json!({"chat_id":chat,"message_id":message,
+                    "caption":prompt.caption(),"reply_markup":prompt.keyboard()}), current).is_err()
+                {
+                    let _ = telegram.call(http, "editMessageReplyMarkup", json!({"chat_id":chat,"message_id":message,
+                        "reply_markup":prompt.keyboard()}), current);
+                }
             }
         };
         let close = |prompts: &BTreeMap<i64, i64>| for (chat, message) in prompts {

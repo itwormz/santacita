@@ -1150,6 +1150,7 @@ impl Telegram {
             "answerCallbackQuery",
             "editMessageReplyMarkup",
             "editMessageText",
+            "editMessageCaption",
         ]
         .contains(&method)
         {
@@ -1685,6 +1686,19 @@ mod reason_tests {
         }
     }
 }
+#[cfg(test)]
+mod telegram_method_tests {
+    use super::Telegram;
+    #[test]
+    fn the_captcha_prompts_may_call_every_method_they_use() {
+        let telegram = Telegram::new("123456:FICTITIOUS").unwrap();
+        for method in ["sendMessage", "answerCallbackQuery", "editMessageReplyMarkup", "editMessageText", "editMessageCaption"] {
+            assert!(telegram.request(method, serde_json::json!({})).is_ok(), "{method}");
+        }
+        assert!(telegram.request("deleteWebhook", serde_json::json!({})).is_err());
+    }
+}
+
 #[cfg(test)]
 mod http_tests {
     use super::*;
