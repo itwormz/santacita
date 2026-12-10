@@ -8,3 +8,5 @@ export const sourceLanguage=registry.source;
 /** Translated catalogs; a test keeps them equal to the registry. */
 export const catalogs:Record<string,Record<string,string>>={en,es,zh};
 export function translate(key:string,language:string):string{return language===sourceLanguage?key:catalogs[language]?.[key]??key;}
+/** BCP 47 tag of `language` for the page, so Chinese text gets Chinese glyph forms. */
+export function languageTag(language:string):string{return languages.find(entry=>entry.code===language)?.tag??language;}

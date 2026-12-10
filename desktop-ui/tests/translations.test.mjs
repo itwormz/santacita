@@ -49,3 +49,8 @@ test('the interface and Rust read the same catalog list',async()=>{
  const rust=readFileSync(new URL('../../crates/ceh-core/src/text/i18n.rs',import.meta.url),'utf8');
  assert.deepEqual([...rust.matchAll(/\("([a-z]+)", include_str!/g)].map(match=>match[1]).sort(),Object.keys(catalogs).sort());
 });
+test('the page language tag gives Chinese its Simplified glyph forms',async()=>{
+ const {languageTag}=await import('../src/i18n.ts');
+ assert.equal(languageTag('zh'),'zh-Hans');
+ assert.equal(languageTag('es'),'es');
+});

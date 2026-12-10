@@ -15,7 +15,7 @@ import StatisticsPanel from './StatisticsPanel.svelte';
 import Icon from './Icon.svelte';import AboutDialog from './AboutDialog.svelte';
 import {bootstrap,loadEditor,savePreferences,selectProfile,openDiagnostics,type Bootstrap,type ProfileEditorData,type Preferences} from './bridge';
 import ProfileEditor from './ProfileEditor.svelte';
-import {translate,languages} from './i18n';
+import {translate,languages,languageTag} from './i18n';
 let data=$state<Bootstrap|null>(null);let native=$state(false);let error=$state('');let tab=$state('work');let journal=$state('timeline');let selected=$state<string|null>(null);let language=$state('ru');let dark=$state(true);let sound=$state(true);let diagnostics=$state(false);let preventSleep=$state(true);let automaticUpdates=$state(true);let betaUpdates=$state(false);let editor=$state<ProfileEditorData|null>(null);let editingId=$state<string|null>(null);let loadingEditor=$state(false);let profileMenu=$state(false);let languageMenu=$state(false);let about=$state(false);
 let search=$state<SearchSnapshot|null>(null);let searchBusy=$state(false);let now=$state(Date.now());let statsRefresh=$state(0);let checkSummary=$state<{profile:string;day:string;today:number|null;all:number|null}|null>(null);
 const statisticsDay=$derived(madridDayKey(now));const todayChecks=$derived(checkSummary?.profile===selected&&checkSummary.day===statisticsDay?checkSummary.today:null);const allChecks=$derived(checkSummary?.profile===selected?checkSummary.all:null);
@@ -24,6 +24,7 @@ let idleFor=$state<string|null>(null);let moreMenu=$state(false);let update=$sta
 const updateChecks=new LatestRequest<UpdateStatus>();
 async function runUpdateCheck(){updateState='checking';const result=await updateChecks.run(async()=>{await writes.settled();return checkUpdates();});if(!updateChecks.isCurrent(result))return;if(result.ok){update=result.value??null;updateState='idle';}else updateState='failed';}
 /* Python: a check at start and once a day while the app runs, when automatic checks are on. */
+$effect(()=>{document.documentElement.lang=languageTag(language);});
 $effect(()=>{if(native&&automaticUpdates&&!updateTried){updateTried=true;void runUpdateCheck();}});
 $effect(()=>{if(!native||!automaticUpdates)return;const timer=setInterval(()=>void runUpdateCheck(),24*60*60*1000);return()=>clearInterval(timer);});
 let history=$state<SearchRow[]>([]);let historyFor=$state<string|null>(null);
