@@ -15,6 +15,7 @@ body:
       options:
         - Toma de huellas / TIE
         - Autorización de regreso
+        - Recogida de TIE
         - Both / general application issue
         - Not sure
     validations:
