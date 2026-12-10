@@ -636,7 +636,7 @@ impl SessionDriver {
         let link = call(connection, json!({"phase":"day","date":press})).and_then(|reply| returned_node(&reply).map(str::to_owned));
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return None };
         if let Some(link) = link {
-            self.think();
+            // The code is typed and the person already knows the day: the press follows at once, in a hurry.
             if !current() || !crate::trusted_input::person_click(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE) {
                 return None;
             }
@@ -694,8 +694,9 @@ impl SessionDriver {
         }
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return Failed };
         // On a calendar page other bookers race for the same free times: the cursor moves as fast as a person's
-        // in a hurry.
-        let pace = if matches!(target, BookingTarget::Day(_)) { ceh_core::input::HURRIED_PACE } else { 1.0 };
+        // in a hurry, and only the free time itself is read before its click.
+        let hurried = matches!(target, BookingTarget::Day(_));
+        let pace = if hurried { ceh_core::input::HURRIED_PACE } else { 1.0 };
         if facts["focused"] != true {
             // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
             let field = connection.call_before("script.callFunction", json!({
@@ -781,13 +782,16 @@ impl SessionDriver {
             }
             None
         };
-        // A person reads what the page shows before every click.
-        let click = |connection: &mut BidiConnection, realm: &str, shared: &str, pace: f64| {
+        // A person reads what the page shows before a click, unless they are only answering what they just asked
+        // for (`read` false).
+        let click = |connection: &mut BidiConnection, realm: &str, shared: &str, read: bool, pace: f64| {
             let Ok(realm) = ceh_core::model::DocumentId::new(realm) else { return false };
             if !current() || Instant::now() >= deadline {
                 return false;
             }
-            self.think();
+            if read {
+                self.think();
+            }
             crate::trusted_input::person_click(connection, context, &realm, shared, pace)
         };
         // A button the page does not offer within a few seconds is left to the person, who still has the time.
@@ -796,7 +800,7 @@ impl SessionDriver {
             return if current() { Unclicked("Siguiente") } else { Failed };
         };
         progress("filled_field_verified");
-        if !click(connection, document, &next, pace) {
+        if !click(connection, document, &next, true, pace) {
             return Failed;
         }
         progress("next_click_dispatched");
@@ -805,7 +809,7 @@ impl SessionDriver {
             return if current() { Unclicked("Sí") } else { Failed };
         };
         progress("reserve_dialog_verified");
-        if !click(connection, document, &reserve, pace) {
+        if !click(connection, document, &reserve, !hurried, pace) {
             return Failed;
         }
         progress("reservation_click_dispatched");
@@ -847,7 +851,7 @@ impl SessionDriver {
                         continue;
                     }
                     ready = false;
-                    if answered >= 3 || !click(connection, &seen, &step, 1.0) {
+                    if answered >= 3 || !click(connection, &seen, &step, true, 1.0) {
                         return Failed;
                     }
                     answered += 1;
@@ -862,7 +866,7 @@ impl SessionDriver {
                 review = Some(seen);
                 break;
             }
-            if !click(connection, &seen, &found, 1.0) {
+            if !click(connection, &seen, &found, true, 1.0) {
                 return Failed;
             }
         }
@@ -877,7 +881,7 @@ impl SessionDriver {
             progress("final_click_withheld");
             return Applied;
         }
-        if !click(connection, &review, &confirm, 1.0) {
+        if !click(connection, &review, &confirm, true, 1.0) {
             return Failed;
         }
         progress("final_click_dispatched");
