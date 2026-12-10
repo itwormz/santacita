@@ -7,7 +7,7 @@ fn example() -> serde_json::Value {
 }
 #[test]
 fn public_sharing_never_contains_private_appointment_fields() {
-    for language in ["ru", "en", "es"] {
+    for language in ceh_core::i18n::languages().iter().map(|language| language.code.as_str()) {
         let value = example();
         let post = public_post(&value, language, true);
         assert!(!post.contains("PRIVATE"));
@@ -16,6 +16,24 @@ fn public_sharing_never_contains_private_appointment_fields() {
         assert!(public_duration(&value, language).contains("17"));
     }
     assert!(snapshot(&json!({"checks":42}))["actions_performed"].is_null());
+}
+#[test]
+fn the_post_and_the_card_are_fully_translated_in_every_catalog_language() {
+    use ceh_services::exports::card_layout;
+    let mut value = example();
+    value["statistics"]["first_office_seconds"] = json!(42);
+    value["statistics"]["first_office_active_quality"] = json!("minimum");
+    for language in ceh_core::i18n::catalog_languages() {
+        let mut texts = vec![public_post(&value, language, true)];
+        for duration in [json!("2026-09-27T12:00:00+00:00"), json!("2026-10-14T11:00:00+00:00")] {
+            value["statistics"]["started_at"] = duration;
+            texts.push(public_post(&value, language, false));
+        }
+        let card = card_layout(&value, language, false);
+        texts.extend(card["ops"].as_array().unwrap().iter().filter_map(|op| op["value"].as_str().map(str::to_owned)));
+        let russian: Vec<_> = texts.iter().filter(|text| text.chars().any(|c| ('а'..='я').contains(&c.to_lowercase().next().unwrap()))).collect();
+        assert!(russian.is_empty(), "{language}: {russian:?}");
+    }
 }
 #[test]
 fn calendar_escapes_folds_and_omits_confirmation() {

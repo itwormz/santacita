@@ -1,4 +1,4 @@
-import proverbs from './proverbs.json' with {type:'json'};
+import proverbs from '../../assets/locales/proverbs.json' with {type:'json'};
 export interface Point {x:number;y:number}
 export function escapePoint(width:number,height:number,cursor:Point,random= Math.random):Point{
  const maxX=Math.max(0,width-56),maxY=Math.max(0,height-56);

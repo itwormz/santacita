@@ -59,7 +59,7 @@ pub fn profile_history(
     id: &str,
     selection: &HistoryRange,
 ) -> Result<Option<HistorySnapshot>, &'static str> {
-    let profiles = crate::bootstrap(root, "ru")?;
+    let profiles = crate::bootstrap(root, crate::system_language())?;
     if !profiles.profiles.iter().any(|profile| profile.id == id) {
         return Err("profile_not_found");
     }
@@ -84,7 +84,7 @@ pub fn profile_selection(
     if ids.len() > 512 || ids.iter().any(|key| key.len() > 256) {
         return Err("invalid_selection");
     }
-    let profiles = crate::bootstrap(root, "ru")?;
+    let profiles = crate::bootstrap(root, crate::system_language())?;
     if !profiles.profiles.iter().any(|profile| profile.id == id) {
         return Err("profile_not_found");
     }

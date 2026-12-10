@@ -41,34 +41,6 @@ const LIGHT: Theme = Theme {
     gold: "#a56c00",
 };
 
-/// (Russian source, English, Spanish) of every card string.
-const TEXTS: [(&str, &str, &str); 24] = [
-    ("Сита получена", "Appointment booked", "Cita conseguida"),
-    ("Поиск завершён", "Search ended", "Búsqueda finalizada"),
-    ("Проверок сит", "Appointment checks", "Comprobaciones de citas"),
-    ("Активный поиск", "Active search", "Búsqueda activa"),
-    ("Дни с поиском", "Days with searches", "Días de búsqueda"),
-    ("Доступность", "Availability", "Disponibilidad"),
-    ("Появлений офисов", "Office appearances", "Apariciones de oficinas"),
-    ("Разных офисов", "Unique offices", "Oficinas distintas"),
-    ("Появления выбора даты", "Date selection appearances", "Apariciones de selección de fecha"),
-    ("«Сит нет» до запроса", "“No appointments” before requesting", "«No hay citas» antes de solicitar"),
-    ("Ответы «Сит нет» на запрос записи", "No-appointments replies to booking requests", "Respuestas sin citas a solicitudes de cita"),
-    ("Ошибки и восстановление", "Errors and recovery", "Errores y recuperación"),
-    ("Ошибок сервера", "Server errors", "Errores del servidor"),
-    ("Ограничений HTTP 429", "HTTP 429 limits", "Límites HTTP 429"),
-    ("Ограничения доступа", "Access restrictions", "Restricciones de acceso"),
-    ("Повторные проходы", "Restarts from the beginning", "Reinicios desde el principio"),
-    ("Ответы «Сит нет» с cod. oper", "No-appointments replies with cod. oper", "Respuestas sin citas con cod. oper"),
-    ("Автоматизация", "Automation", "Automatización"),
-    ("Действий выполнено", "Actions performed", "Acciones realizadas"),
-    ("Страниц обработано", "Pages processed", "Páginas procesadas"),
-    ("Первый офис", "First office", "Primera oficina"),
-    ("Первый выбор даты", "First date selection", "Primera selección de fecha"),
-    ("{duration} поиска", "{duration} of search", "{duration} de búsqueda"),
-    ("с", "s", "s"),
-];
-
 struct Card {
     language: String,
     theme: &'static Theme,
@@ -82,16 +54,7 @@ fn number(value: f64, integral: bool) -> Value {
 
 impl Card {
     fn t(&self, source: &str) -> String {
-        TEXTS
-            .iter()
-            .find(|row| row.0 == source)
-            .map(|row| match self.language.as_str() {
-                "ru" => row.0,
-                "es" => row.2,
-                _ => row.1,
-            })
-            .unwrap_or(source)
-            .to_string()
+        ceh_core::i18n::tr(source, &self.language)
     }
     #[allow(clippy::too_many_arguments)]
     fn rectangle(&mut self, x: i64, y: i64, w: Value, h: i64, color: &str, border: Option<&str>, radius: i64) {

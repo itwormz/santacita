@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {metricValue,formatDuration,firstEvent,stamp} from '../src/statistics.ts';
+import {languages} from '../src/i18n.ts';
 const t=key=>key;
 test('legacy unknown zero differs from observed zero and positive observations survive',()=>{
  const legacy={checks:42,active_seconds:0,days:0,server_errors:0,actions_performed:2,legacy_unknown_fields:['active_seconds','server_errors','started_at','actions_performed']};
@@ -24,4 +25,4 @@ test('duration is compact and first facts preserve precision and evidence qualit
  assert.equal(firstEvent({first_booking_status:'unknown'},'first_booking','all','ru',t).value,'Дата неизвестна');
 });
 
-test('timestamps retain a four-digit year and 24-hour clock in every supported language',()=>{for(const language of ['ru','en','es']){const value=stamp('2026-10-20T12:45:00Z',language);assert.match(value,/2026/);assert.match(value,/14:45:00/);}assert.match(stamp('2026-10-20T12:45:00Z','en'),/20\/10\/2026/);});
+test('timestamps retain a four-digit year and 24-hour clock in every supported language',()=>{for(const {code:language} of languages){const value=stamp('2026-10-20T12:45:00Z',language);assert.match(value,/2026/);assert.match(value,/14:45:00/);}assert.match(stamp('2026-10-20T12:45:00Z','en'),/20\/10\/2026/);});

@@ -1,5 +1,6 @@
 //! Offline public achievement models and private calendar exports.
 use ceh_core::{time::{civil, LocalInstant, Timestamp, TimeZone}, wire};
+use ceh_core::i18n::tr;
 use serde_json::{Value, json};
 mod card;
 pub use card::card_layout;
@@ -16,39 +17,8 @@ const COUNTS: &[&str] = &[
     "pages_processed",
 ];
 const TITLE: &str = "Extranjería — Cita";
-const EN: [&str; 14] = [
-    "Appointment booked",
-    "days of searching",
-    "Checks",
-    "Active search",
-    "Office appearances",
-    "Unique offices",
-    "Booking screens",
-    "First availability",
-    "Server errors",
-    "HTTP 429 responses",
-    "Blocked responses",
-    "Passes from the start",
-    "Actions performed",
-    "Pages processed",
-];
-const ES: [&str; 14] = [
-    "Cita conseguida",
-    "días de búsqueda",
-    "Comprobaciones",
-    "Búsqueda activa",
-    "Apariciones de oficinas",
-    "Oficinas distintas",
-    "Pantallas de cita",
-    "Primera disponibilidad",
-    "Errores del servidor",
-    "Respuestas HTTP 429",
-    "Bloqueos",
-    "Recorridos desde el inicio",
-    "Acciones realizadas",
-    "Páginas procesadas",
-];
-const RU: [&str; 14] = [
+/// Russian source labels of the legacy public card, translated through the catalog.
+const LABELS: [&str; 14] = [
     "Сита получена",
     "дней поиска",
     "Проверки",
@@ -209,11 +179,7 @@ fn duration(value: &Value, language: &str) -> String {
         return "—".into();
     };
     let minutes = (seconds as u64) / 60;
-    let (hour, minute) = if language == "ru" {
-        ("ч", "мин")
-    } else {
-        ("h", "min")
-    };
+    let (hour, minute) = (tr("ч", language), tr("мин", language));
     if minutes >= 60 && minutes.is_multiple_of(60) {
         format!("{} {hour}", minutes / 60)
     } else if minutes >= 60 {
@@ -233,47 +199,29 @@ pub fn public_duration(achievement: &Value, language: &str) -> String {
         return "—".into();
     };
     if days == 0 {
-        return match language {
-            "ru" => "<1 дня поиска",
-            "es" => "<1 día de búsqueda",
-            _ => "<1 day of searching",
+        return tr("<1 дня поиска", language);
+    }
+    // Russian has three forms; every other language reads the "one" form only for exactly one day.
+    let key = if language == ceh_core::i18n::source_language() {
+        if days % 10 == 1 && days % 100 != 11 {
+            "{days} день поиска"
+        } else if [2, 3, 4].contains(&(days % 10)) && ![12, 13, 14].contains(&(days % 100)) {
+            "{days} дня поиска"
+        } else {
+            "{days} дней поиска"
         }
-        .into();
-    }
-    match language {
-        "ru" => {
-            let form = if days % 10 == 1 && days % 100 != 11 {
-                "день"
-            } else if [2, 3, 4].contains(&(days % 10)) && ![12, 13, 14].contains(&(days % 100)) {
-                "дня"
-            } else {
-                "дней"
-            };
-            format!("{days} {form} поиска")
-        }
-        "es" => format!(
-            "{days} {} de búsqueda",
-            if days == 1 { "día" } else { "días" }
-        ),
-        _ => format!(
-            "{days} {} of searching",
-            if days == 1 { "day" } else { "days" }
-        ),
-    }
+    } else if days == 1 {
+        "{days} день поиска"
+    } else {
+        "{days} дней поиска"
+    };
+    tr(key, language).replace("{days}", &days.to_string())
 }
-fn labels(language: &str) -> &'static [&'static str; 14] {
-    match language {
-        "ru" => &RU,
-        "es" => &ES,
-        _ => &EN,
-    }
+fn labels(language: &str) -> Vec<String> {
+    LABELS.iter().map(|label| tr(label, language)).collect()
 }
-fn credit(language: &str) -> &'static str {
-    match language {
-        "ru" => "Получено с помощью SantaCita",
-        "es" => "Conseguido con SantaCita",
-        _ => "Obtained with SantaCita",
-    }
+fn credit(language: &str) -> String {
+    tr("Получено с помощью SantaCita", language)
 }
 /// The public statistics of an achievement; fields the legacy import could not know stay unknown.
 fn public_stats(achievement: &Value) -> Value {
@@ -353,7 +301,7 @@ fn post_value(stats: &Value, key: &str, language: &str) -> String {
     }
     let seconds = value.as_f64().unwrap_or(0.0);
     let text = if seconds < 60.0 {
-        format!("{} {}", seconds as i64, crate::notifications::tr("с", language))
+        format!("{} {}", seconds as i64, tr("с", language))
     } else {
         duration(value, language)
     };
@@ -376,12 +324,12 @@ pub fn public_post(achievement: &Value, language: &str, detailed: bool) -> Strin
         for (key, label, icon) in POST_METRICS {
             lines.push(format!(
                 "{icon} {}: {}",
-                crate::notifications::tr(label, language),
+                tr(label, language),
                 post_value(&stats, key, language)
             ));
         }
     }
-    lines.push(credit(language).into());
+    lines.push(credit(language));
     lines.join("\n")
 }
 pub fn share_url(network: &str) -> Option<&'static str> {

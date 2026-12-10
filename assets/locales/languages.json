@@ -1,0 +1,29 @@
+{
+  "source": "ru",
+  "languages": [
+    {
+      "code": "ru",
+      "tag": "ru",
+      "name": "Русский",
+      "readme": "README.ru.md"
+    },
+    {
+      "code": "en",
+      "tag": "en",
+      "name": "English",
+      "readme": "README.md"
+    },
+    {
+      "code": "es",
+      "tag": "es",
+      "name": "Español",
+      "readme": "README.es.md"
+    },
+    {
+      "code": "zh",
+      "tag": "zh-Hans",
+      "name": "简体中文",
+      "readme": "README.zh.md"
+    }
+  ]
+}

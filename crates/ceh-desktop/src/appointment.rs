@@ -60,7 +60,7 @@ pub fn record_at(
     at: Timestamp,
 ) -> Result<Value, &'static str> {
     let profiles =
-        ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
+        ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language())
             .map_err(|_| "profiles_unavailable")?;
     let profile = profiles
         .profiles
@@ -107,7 +107,7 @@ fn profile(
     id: &str,
 ) -> Result<ceh_core::profiles::ProfileDraft, &'static str> {
     let profiles =
-        ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
+        ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language())
             .map_err(|_| "profiles_unavailable")?;
     profiles
         .profiles

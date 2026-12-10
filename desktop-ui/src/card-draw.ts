@@ -25,7 +25,8 @@ export interface CardContext {
 }
 export type IconPainter = (name: string, x: number, y: number, size: number, color: string) => Promise<void> | void;
 
-const FAMILY = 'Plex';
+/** Plex draws Latin and Cyrillic; the bundled Noto Sans SC subset draws the Chinese catalog. */
+export const FAMILY = `Plex, 'SantaCita SC'`;
 const MINIMUM_SIZE = 18;
 const LINE_HEIGHT = 1.3;
 
@@ -33,15 +34,45 @@ function font(size: number, bold: boolean): string {
   return `${bold ? 600 : 400} ${size}px ${FAMILY}`;
 }
 
+/** Han, kana and full-width characters: a line may break before any of them, spaces or not. */
+const CJK = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
+/** Closing punctuation stays with the character before it, opening punctuation with the one after it. */
+const NO_LINE_START = /[，。、：；！？）」』”’》〉】]/u;
+const NO_LINE_END = /[（「『“‘《〈【]/u;
+
+/** Words and single CJK characters of `value`; `space` tells whether a space separates a piece from the one before. */
+function pieces(value: string): {text: string; space: boolean}[] {
+  const result: {text: string; space: boolean}[] = [];
+  let space = false;
+  let latin = false;
+  for (const character of value) {
+    if (/\s/u.test(character)) {
+      space = result.length > 0;
+      latin = false;
+      continue;
+    }
+    const cjk = CJK.test(character);
+    const last = result[result.length - 1];
+    if (last && !space && (NO_LINE_START.test(character) || NO_LINE_END.test(last.text.slice(-1)) || (latin && !cjk))) {
+      last.text += character;
+    } else {
+      result.push({text: character, space});
+    }
+    space = false;
+    latin = !cjk;
+  }
+  return result;
+}
+
 /** Break `value` into lines no wider than `width`; a single word wider than that stays on its own line. */
 export function wrapLines(ctx: Pick<CardContext, 'measureText'>, value: string, width: number): string[] {
   const lines: string[] = [];
   let current = '';
-  for (const word of value.split(/\s+/).filter(Boolean)) {
-    const candidate = current ? `${current} ${word}` : word;
+  for (const piece of pieces(value)) {
+    const candidate = current ? current + (piece.space ? ' ' : '') + piece.text : piece.text;
     if (current && ctx.measureText(candidate).width > width) {
       lines.push(current);
-      current = word;
+      current = piece.text;
     } else {
       current = candidate;
     }

@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::path::Path;
 fn language(value: &str) -> Result<(), &'static str> {
-    if ["ru", "en", "es"].contains(&value) {
+    if ceh_core::i18n::is_language(value) {
         Ok(())
     } else {
         Err("export_invalid")
@@ -166,11 +166,7 @@ impl NativeExports {
             }
             ExportAction::SaveCalendar => {
                 let bytes = calendar_bytes(root, id, key)?;
-                let title = match lang {
-                    "ru" => "Сохранить .ics",
-                    "es" => "Guardar .ics",
-                    _ => "Save .ics",
-                };
+                let title = ceh_core::i18n::tr("Сохранить .ics", lang);
                 let Some(path) = rfd::FileDialog::new()
                     .set_parent(window)
                     .set_title(title)
@@ -196,11 +192,7 @@ impl NativeExports {
             }
             ExportAction::SaveImage { png } => {
                 let bytes = clean_png(&png)?;
-                let title = match lang {
-                    "ru" => "Сохранить PNG",
-                    "es" => "Guardar PNG",
-                    _ => "Save PNG",
-                };
+                let title = ceh_core::i18n::tr("Сохранить PNG", lang);
                 let Some(path) = rfd::FileDialog::new()
                     .set_parent(window)
                     .set_title(title)
@@ -281,11 +273,7 @@ pub fn public_link(target: PublicLink, lang: &str) -> Result<String, &'static st
         PublicLink::Github => repo.into(),
         PublicLink::Readme => format!(
             "{repo}/blob/main/{}",
-            match lang {
-                "ru" => "README.ru.md",
-                "es" => "README.es.md",
-                _ => "README.md",
-            }
+            ceh_core::i18n::language(lang).and_then(|language| language.readme.as_deref()).unwrap_or("README.md")
         ),
         PublicLink::Issues => format!("{repo}/issues/new"),
         PublicLink::Firefox => "https://www.mozilla.org/firefox/new/".into(),

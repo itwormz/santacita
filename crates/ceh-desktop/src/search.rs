@@ -188,7 +188,7 @@ impl SearchController {
         if !self.snapshot()?.active {
             return Err("search_not_running");
         }
-        let bundle = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
+        let bundle = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language())
             .map_err(|_| "profiles_unavailable")?;
         let loaded = bundle
             .profiles
@@ -252,7 +252,7 @@ impl SearchController {
             return Err("search_already_running");
         }
         let bundle =
-            ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
+            ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language())
                 .map_err(|_| "profiles_unavailable")?;
         let language = bundle.preferences.language.clone();
         let loaded = bundle
@@ -399,7 +399,7 @@ impl SearchController {
                 let enabled = ceh_store::profiles::read_profiles(
                     &root.join("tasks.yml"),
                     crate::catalog(),
-                    "ru",
+                    crate::system_language(),
                 )
                 .is_ok_and(|b| b.preferences.sound);
                 if let Ok(mut player) = sound.lock() {

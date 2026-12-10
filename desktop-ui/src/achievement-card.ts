@@ -1,6 +1,6 @@
 import type {CardLayout} from './bridge';
 import paths from './icons.json';
-import {drawCard} from './card-draw';
+import {drawCard,FAMILY} from './card-draw';
 
 export function iconSvg(name: string, color: string): string {
   const body = (paths as Record<string, string>)[name] ?? paths.list;
@@ -8,6 +8,7 @@ export function iconSvg(name: string, color: string): string {
 }
 
 export async function renderCard(layout: CardLayout): Promise<HTMLCanvasElement> {
+  await Promise.all(['400', '600'].map(weight => document.fonts.load(`${weight} 24px ${FAMILY}`, 'Aa成')));
   await document.fonts.ready;
   const canvas = document.createElement('canvas');
   canvas.width = layout.width;

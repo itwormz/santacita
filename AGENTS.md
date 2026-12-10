@@ -22,7 +22,8 @@ Read README.md, CHANGELOG.md and relevant modules before changing behavior.
 | YAML profiles, SQLite, history and Python import | `crates/ceh-store/` |
 | Notifications, native vault, exports and verified updates | `crates/ceh-services/` |
 | Desktop commands, search controller and view models | `crates/ceh-desktop/` |
-| Svelte interface, translations and UI contracts | `desktop-ui/`, `assets/translations.json` |
+| Svelte interface and UI contracts | `desktop-ui/` |
+| Interface languages and translations | `assets/locales/` |
 | Public resources and contract fixtures | `assets/`, `contracts/fixtures/`, `catalogs/` |
 | Native packaging, release metadata and workflows | `packaging/`, `.github/workflows/` |
 
@@ -47,7 +48,7 @@ Keep the build workflow path `.github/workflows/build.yml`, GitHub-hosted push t
 
 ## UI, data and documentation
 
-Reuse existing components, spacing and theme variables. Update English/Spanish mappings in desktop-ui/src/messages.json or assets/translations.json with Russian source labels. Keep all three README files consistent and screenshots fictitious. Public booking details enrich the original event without changing its time or recounting it; hidden IDs, CAPTCHA and confirmation numbers are not public statistics.
+Reuse existing components, spacing and theme variables. Texts are written in Russian; translate each one in every `assets/locales/<code>.json` listed in `assets/locales/languages.json`, keyed by the Russian text. Chinese is drawn by a bundled Noto Sans SC subset; a new Chinese character needs `node packaging/cjk-font.mjs <NotoSansSC[wght].ttf>` (source and tools in its header), and the font test names it. Keep all README files consistent and screenshots fictitious. Public booking details enrich the original event without changing its time or recounting it; hidden IDs, CAPTCHA and confirmation numbers are not public statistics.
 
 Preserve original Python data when importing. Native secrets retain compatible references; there is no plaintext fallback. Runtime and preview artifacts belong in ignored `.local/builds/`; preparation notes and audits belong under `.local/`. `tasks.yml` is private UI-managed storage, not a shipped sample.
 

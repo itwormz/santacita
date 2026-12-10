@@ -149,7 +149,7 @@ fn metadata(
     id: Option<&str>,
     revision: &str,
 ) -> Result<NotificationMetadata, EditError> {
-    let bundle = read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
+    let bundle = read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language())
         .map_err(|_| ProfileWriteError::Read)?;
     if bundle.revision() != revision {
         return Err(ProfileWriteError::Conflict.into());
@@ -219,7 +219,7 @@ fn from_secrets(
 }
 /// Channel settings (references, events, recipients) of a saved profile for a starting search; no secrets.
 pub fn runtime_config(root: &Path, id: &str) -> Result<Value, EditError> {
-    let bundle = read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru")
+    let bundle = read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language())
         .map_err(|_| ProfileWriteError::Read)?;
     let metadata = metadata(root, Some(id), bundle.revision())?;
     serde_json::to_value(&metadata).map_err(|_| EditError::Invalid)
