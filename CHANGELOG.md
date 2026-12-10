@@ -12,6 +12,7 @@
 
 - The first run opens in the system language, or in English when the app is not translated into it; it always opened in Russian.
 - Chinese text on the achievement card wraps between characters and is drawn with a bundled font, so it no longer depends on a system Chinese font.
+- Two reasons a search stops, the browser or tab being unavailable and the site certificate failing verification, reached Telegram in Russian whatever the language; they are now translated.
 
 ### Refactoring
 
