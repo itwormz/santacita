@@ -55,3 +55,30 @@ test('every Python reference card replays completely: icons painted in order, no
   assert.deepEqual(calls[0].slice(0,5),['fillRect',0,0,1200,1240],item.id);
  }
 });
+test('Chinese text breaks between characters and keeps punctuation with its neighbour',()=>{
+ const {ctx}=fake();ctx.font='400 20px Plex';
+ assert.deepEqual(wrapLines(ctx,'预约请求收到的“没号”回复',60),['预约请求收到','的“没号”回','复']);
+ assert.deepEqual(wrapLines(ctx,'带 cod. oper 的“没号”回复',80),['带 cod.','oper 的“没','号”回复']);
+ assert.deepEqual(wrapLines(ctx,'检查，完成',30),['检查，','完成']);
+});
+test('every card text fits its box in every language',async()=>{
+ const {catalogs}=await import('../src/i18n.ts');
+ /** Box of each card text in crates/ceh-services/src/exports/card.rs: [Russian source, width, height, size, wraps]. */
+ const boxes=[['Сита получена',850,80,64,false],['Поиск завершён',850,36,25,false],
+  ...['Проверок сит','Активный поиск','Дни с поиском'].map(key=>[key,274,40,22,true]),
+  ...['Доступность','Ошибки и восстановление'].map(key=>[key,484,36,25,false]),
+  ...['Появлений офисов','Разных офисов','Появления выбора даты','«Сит нет» до запроса','Ответы «Сит нет» на запрос записи','Ошибок сервера','Ограничений HTTP 429','Ограничения доступа','Повторные проходы','Ответы «Сит нет» с cod. oper'].map(key=>[key,392,52,22,true]),
+  ['Автоматизация',1062,40,25,false],...['Действий выполнено','Страниц обработано'].map(key=>[key,526,36,22,false]),
+  ...['Первый офис','Первый выбор даты'].map(key=>[key,486,40,22,false])];
+ /** Plex averages about 0.55 em a character; Noto Sans SC draws every ideograph 1 em wide. */
+ const ctx={font:'',measureText(value){const size=Number(/(\d+)px/.exec(this.font)[1]);return {width:[...value].reduce((sum,c)=>sum+(/[\u2e80-\u9fff\uff00-\uffef]/u.test(c)?1:0.55)*size,0)};}};
+ const overflow=[];
+ for(const [language,catalog] of [['ru',{}],...Object.entries(catalogs)])for(const [key,w,h,size,wrap] of boxes){
+  const value=(catalog[key]??key)+(key==='Сита получена'?'!':'');
+  const fitted=fitText(ctx,text({value,w,h,size,wrap}));
+  ctx.font=`400 ${fitted.size}px Plex`;
+  const widest=Math.max(...fitted.lines.map(line=>ctx.measureText(line).width));
+  if(widest>w||fitted.lines.length*fitted.size*1.3>h)overflow.push(`${language}: ${value}`);
+ }
+ assert.deepEqual(overflow,[],overflow.join('\n'));
+});
