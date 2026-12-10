@@ -11,7 +11,7 @@
 
 <p align="center">
 
-🇪🇸 **Español** · 🇬🇧 [English](README.md) · 🇷🇺 [Русский](README.ru.md)
+🇪🇸 **Español** · 🇬🇧 [English](README.md) · 🇷🇺 [Русский](README.ru.md) · 🇨🇳 [简体中文](README.zh.md)
 
 </p>
 

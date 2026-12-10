@@ -22,7 +22,8 @@
     {
       "code": "zh",
       "tag": "zh-Hans",
-      "name": "简体中文"
+      "name": "简体中文",
+      "readme": "README.zh.md"
     }
   ]
 }
