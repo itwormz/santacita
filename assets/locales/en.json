@@ -1201,6 +1201,8 @@
   "связь с Camoufox потеряна, открытое окно сохранено": "the connection to Camoufox was lost; the open window is kept",
   "требуется восстановление браузера, открытое окно сохранено": "the browser needs recovery; the open window is kept",
   "не удалось открыть сайт": "the site could not be opened",
+  "браузер или вкладка недоступны": "the browser or tab is unavailable",
+  "браузер не смог проверить сертификат сайта": "the browser could not verify the site's certificate",
   "клик не прошёл: окно Camoufox скрыто за другими окнами": "the click did not go through: the Camoufox window is behind other windows",
   "не удалось запустить Camoufox": "Camoufox could not be started",
   "выбранный браузер не найден": "the selected browser was not found",

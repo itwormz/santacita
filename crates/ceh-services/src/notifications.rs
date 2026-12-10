@@ -1603,6 +1603,28 @@ impl HttpDelivery {
 }
 
 #[cfg(test)]
+mod reason_tests {
+    /// Every stop reason reaches Telegram in the chosen language; the codes are read from `reason_phrase`.
+    #[test]
+    fn every_stop_reason_is_translated() {
+        let source = include_str!("notifications.rs");
+        let start = source.find("fn reason_phrase").unwrap();
+        let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
+        let codes: Vec<&str> = body
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix('"'))
+            .filter_map(|line| line.split('"').next())
+            .collect();
+        assert!(codes.len() > 15, "only {} codes read", codes.len());
+        for code in codes {
+            let phrase = super::reason_phrase(code).unwrap();
+            for language in ceh_core::i18n::catalog_languages() {
+                assert_ne!(super::tr(phrase, language), phrase, "{language}: {code}");
+            }
+        }
+    }
+}
+#[cfg(test)]
 mod http_tests {
     use super::*;
     use std::{
