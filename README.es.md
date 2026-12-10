@@ -28,7 +28,7 @@ Si la aplicación te ha ayudado, agradecería una donación para apoyar su desar
 [![Apoyar en GitHub](https://img.shields.io/badge/Apoyar%20en%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donar con criptomonedas](https://img.shields.io/badge/Donar%20con%20criptomonedas-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita es una aplicación de escritorio que ayuda a conseguir cita para Toma de huellas / TIE, Autorización de regreso y la recogida de la tarjeta ya hecha (Recogida de TIE). Abre sola la web de citas, la vigila, introduce sus datos cuando hace falta y le lleva hasta la pantalla de selección de cita, respetando los límites del sitio. Usted elige la hora y lee el CAPTCHA. Responder al CAPTCHA en el chat vinculado de Telegram autoriza la reserva de esa cita.
+SantaCita es una aplicación de escritorio que ayuda a conseguir cita para Toma de huellas / TIE, Autorización de regreso y la recogida de la tarjeta ya hecha (Recogida de TIE). Abre sola la web de citas, la vigila, introduce sus datos cuando hace falta y le lleva hasta la pantalla de selección de cita, respetando los límites del sitio. Usted elige la hora (en una página con calendario, el día) y lee el CAPTCHA. Responder al CAPTCHA en el chat vinculado de Telegram autoriza la reserva de esa cita.
 
 La aplicación funciona con el navegador que ya tiene instalado en el ordenador.
 
@@ -66,7 +66,7 @@ La pantalla de búsqueda y el /status de Telegram muestran el último lote entre
 1. Descargue la última versión para su sistema desde [Releases](https://github.com/itwormz/santacita/releases) e instálela (véase «Instalación» más abajo).
 2. Cree un perfil: provincia, trámite, forma de acceso (para Recogida de TIE, la oficina donde está su tarjeta) y datos del solicitante.
 3. Inicie la búsqueda y acceda a la web en el navegador que se abre.
-4. Cuando aparezca una cita, elija oficina y hora. Termine la reserva en el navegador o responda al CAPTCHA vigente en el chat privado vinculado de Telegram.
+4. Cuando aparezca una cita, elija oficina y hora (en una página con calendario, un día). Termine la reserva en el navegador o responda al CAPTCHA vigente en el chat privado vinculado de Telegram.
 
 ## ✨ Funciones
 
@@ -95,7 +95,7 @@ Un perfil nuevo usa el primer navegador basado en Chromium que se encuentre (pri
 
 - El bot abre la web, accede y llega al formulario del solicitante; después espera a que desaparezca el mensaje de que no hay citas y actualiza la página con las pausas que haya fijado.
 - Cuando aparece una cita, introduce sus datos y sigue hasta la selección. Si hay una sola oficina disponible, la selecciona automáticamente. Si hay varias, elija en el navegador o desde un chat privado de Telegram vinculado con avisos de oficinas activados. Se usa la primera respuesta válida de Telegram.
-- En Telegram, responder al CAPTCHA vigente autoriza reservar la hora elegida: SantaCita rellena la página de reserva, marca las casillas necesarias, pulsa «Confirmar» y envía el número de la cita («Nº de Justificante de cita») cuando ICP la confirma. Si la página muestra un calendario, el CAPTCHA llega enseguida con los días que tienen citas libres: el código reserva una cita el día elegido (cualquiera por defecto) y SantaCita elige la hora entre las libres. Si el código no era correcto, vuelve a elegir la misma hora si sigue disponible y envía el nuevo CAPTCHA. El botón bajo el CAPTCHA rechaza la cita. Tras «Confirmar» la página queda abierta tal cual, para que usted la revise y la guarde.
+- En Telegram, responder al CAPTCHA vigente autoriza reservar la hora elegida: SantaCita rellena la página de reserva, marca las casillas necesarias, pulsa «Confirmar» y envía el número de la cita («Nº de Justificante de cita») cuando ICP la confirma. Si la página muestra un calendario, el CAPTCHA llega enseguida con los días que tienen citas libres: el código reserva una cita el día elegido (cualquiera por defecto) y SantaCita elige la hora entre las libres. Si ese día ya no tiene horas libres, SantaCita lo avisa y guarda el código para otro día que usted elija; un código incorrecto trae un nuevo CAPTCHA con los días que siguen libres. Para una hora elegida por usted, si el código no era correcto, vuelve a elegir la misma hora si sigue disponible y envía el nuevo CAPTCHA. El botón bajo el CAPTCHA rechaza la cita. Tras «Confirmar» la página queda abierta tal cual, para que usted la revise y la guarde.
 
 Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 

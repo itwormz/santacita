@@ -28,7 +28,7 @@ If the app helped you, I would appreciate a donation to support its development 
 [![Support on GitHub](https://img.shields.io/badge/Support%20on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donate with crypto](https://img.shields.io/badge/Donate%20with%20crypto-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita is a desktop app that helps you get a cita for Toma de huellas / TIE, Autorización de regreso and collecting a ready card (Recogida de TIE). It opens the booking site on its own, keeps watching it, enters your details when needed and takes you to the cita selection screen, staying within the site's limits. You choose the time and read the CAPTCHA. In a linked Telegram chat, replying to the CAPTCHA authorizes booking that slot.
+SantaCita is a desktop app that helps you get a cita for Toma de huellas / TIE, Autorización de regreso and collecting a ready card (Recogida de TIE). It opens the booking site on its own, keeps watching it, enters your details when needed and takes you to the cita selection screen, staying within the site's limits. You choose the time (on a calendar page, the day) and read the CAPTCHA. In a linked Telegram chat, replying to the CAPTCHA authorizes booking that slot.
 
 The app works with a browser already installed on your computer.
 
@@ -66,7 +66,7 @@ The search screen and the Telegram /status show the last lot handed out at your 
 1. Download the latest release for your system from [Releases](https://github.com/itwormz/santacita/releases) and install it (see "Installation" below).
 2. Create a profile: province, service, sign-in method (for Recogida de TIE, the office that holds your card) and applicant details.
 3. Start the search and sign in on the site in the browser that opens.
-4. When a cita appears, choose an office and time. Finish in the browser or reply to the current CAPTCHA in a linked private Telegram chat.
+4. When a cita appears, choose an office and time (on a calendar page, a day). Finish in the browser or reply to the current CAPTCHA in a linked private Telegram chat.
 
 ## ✨ Features
 
@@ -95,7 +95,7 @@ A new profile uses the first Chromium-based browser found (Chrome first), and Fi
 
 - The bot opens the site, signs in and reaches the applicant form, then waits for the "no appointments" message to go away, refreshing the page at the pauses you set.
 - When a cita appears, it enters your details and goes on to the selection. It picks a single available office itself. If several are available, choose in the browser or from a linked private Telegram chat with office alerts enabled. The first valid Telegram reply is used.
-- In Telegram, your reply to the current CAPTCHA authorizes booking the selected slot: SantaCita fills in the booking page, ticks the required boxes, presses “Confirmar” and sends the appointment number (“Nº de Justificante de cita”) once ICP confirms it. When the page shows a calendar, the CAPTCHA comes at once with the days that have free citas: the code books a cita on the chosen day (any day by default), and SantaCita picks the time among the free ones. If the code was wrong, it picks the same time again when it is still offered and sends the new CAPTCHA. The button under the CAPTCHA declines the appointment. After “Confirmar” the page stays open as it is, so you can check and save it yourself.
+- In Telegram, your reply to the current CAPTCHA authorizes booking the selected slot: SantaCita fills in the booking page, ticks the required boxes, presses “Confirmar” and sends the appointment number (“Nº de Justificante de cita”) once ICP confirms it. When the page shows a calendar, the CAPTCHA comes at once with the days that have free citas: the code books a cita on the chosen day (any day by default), and SantaCita picks the time among the free ones. If that day has no free times left, SantaCita says so and keeps the code for another day you choose; a wrong code brings a new CAPTCHA with the days that are still free. For a slot you chose, a wrong code makes SantaCita pick the same time again when it is still offered and send the new CAPTCHA. The button under the CAPTCHA declines the appointment. After “Confirmar” the page stays open as it is, so you can check and save it yourself.
 
 How the bot reacts to "no appointments" is set in the profile:
 
