@@ -652,7 +652,9 @@ impl SessionDriver {
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return None };
         if let Some(link) = link {
             // The code is typed and the person already knows the day: the press follows at once, in a hurry.
-            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE) {
+            if !current() || Instant::now() >= deadline
+                || !crate::trusted_input::person_click(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE)
+            {
                 return None;
             }
             progress("calendar_day_pressed");
