@@ -816,8 +816,13 @@ fn run_owned(
                                         .flatten();
                                     let read = image.is_some();
                                     let _ = response.try_send(image);
-                                    diagnostics.booking_page(browser.connection(), &context, "captcha_read");
-                                    if read && matches!(target, ceh_core::booking::BookingTarget::Day(_))
+                                    // A calendar page's CAPTCHA is read on its own, before the person asked for
+                                    // anything: no page capture then. A chosen slot's is read at the person's press.
+                                    let calendar = matches!(target, ceh_core::booking::BookingTarget::Day(_));
+                                    if !calendar {
+                                        diagnostics.booking_page(browser.connection(), &context, "captcha_read");
+                                    }
+                                    if read && calendar
                                         && driver.approach_captcha_field(browser.connection(), &context, &request.document, request.expires)
                                     {
                                         diagnostics.telegram_booking_stage("captcha_field_approached", Instant::now());
