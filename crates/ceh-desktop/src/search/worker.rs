@@ -814,8 +814,14 @@ fn run_owned(
                                     let image = (driver.control().mode() == ControlMode::Manual)
                                         .then(|| driver.booking_captcha(browser.connection(), &request.document, target, request.expires))
                                         .flatten();
+                                    let read = image.is_some();
                                     let _ = response.try_send(image);
                                     diagnostics.booking_page(browser.connection(), &context, "captcha_read");
+                                    if read && matches!(target, ceh_core::booking::BookingTarget::Day(_))
+                                        && driver.approach_captcha_field(browser.connection(), &context, &request.document, request.expires)
+                                    {
+                                        diagnostics.telegram_booking_stage("captcha_field_approached", Instant::now());
+                                    }
                                     continue;
                                 }
                                 BookingAction::FillCaptcha { target, image, code, handoff, chosen } => {

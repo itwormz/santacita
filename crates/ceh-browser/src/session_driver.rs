@@ -572,6 +572,18 @@ impl SessionDriver {
             .get("image")?.as_str().map(str::to_owned)
     }
 
+    /// While the CAPTCHA waits in Telegram on a calendar page, the cursor goes to rest over its field (no press, no
+    /// scroll), so that the click into it, once the code arrives, is short. Returns whether it moved.
+    pub fn approach_captcha_field(&mut self, connection: &mut BidiConnection, context: &str, document: &str, deadline: Instant) -> bool {
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
+        let field = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"realm":document},"awaitPromise":false,
+            "functionDeclaration":"() => document.querySelector('#comp19_captcha input#captcha')"
+        }), deadline).ok();
+        field.as_ref().and_then(returned_node)
+            .is_some_and(|field| crate::trusted_input::person_hover(connection, context, &realm, field))
+    }
+
     fn captcha_facts(
         &mut self, connection: &mut BidiConnection, document: &str, target: &BookingTarget, deadline: Instant,
     ) -> Option<serde_json::Value> {

@@ -503,6 +503,22 @@ pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
     connection.call("input.performActions", params).is_ok()
 }
+/// The cursor travels to the element and rests over it, without a press, so the click that follows is short.
+/// Only an element already in view is approached: the page is never scrolled for it. Returns whether it moved.
+pub(crate) fn person_hover(connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str) -> bool {
+    let geometry = element_geometry(connection, realm, shared);
+    let in_view = geometry.reach.left > 0 && geometry.reach.right > 0 && geometry.reach.up > 0 && geometry.reach.down > 0;
+    if geometry.centre.is_none() || !in_view {
+        return false;
+    }
+    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
+    let origin = json!({"type":"element","element":{"sharedId":shared}});
+    let moves: Vec<Value> = plan.moves.iter()
+        .map(|step| json!({"type":"pointerMove","duration":step.ms,"x":step.x,"y":step.y,"origin":origin}))
+        .collect();
+    let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":moves}]});
+    connection.call("input.performActions", params).is_ok()
+}
 /// Selects all and deletes in the focused field with the platform shortcut, keys held and paused like a person's.
 pub(crate) fn person_clear(connection: &mut BidiConnection, context: &str) -> bool {
     let mut actions = vec![json!({"type":"pause","duration":180})];
