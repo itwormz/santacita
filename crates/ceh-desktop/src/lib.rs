@@ -359,9 +359,6 @@ pub fn counts_as_check(action: ceh_core::model::ActionKind) -> bool {
 pub fn catalog() -> &'static ProfileCatalog {
     &CATALOG
 }
-/// Interface languages the app is translated into.
-pub const LANGUAGES: [&str; 4] = ["ru", "en", "es", "zh"];
-
 /// The language a profile without its own choice opens in: the first system locale the app is translated into, else English.
 pub fn system_language() -> &'static str {
     static LANGUAGE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
@@ -374,7 +371,7 @@ pub fn pick_language(locales: impl IntoIterator<Item = String>) -> &'static str 
         .into_iter()
         .find_map(|tag| {
             let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
-            LANGUAGES.into_iter().find(|language| *language == primary)
+            ceh_core::i18n::language(&primary).map(|language| language.code.as_str())
         })
         .unwrap_or("en")
 }

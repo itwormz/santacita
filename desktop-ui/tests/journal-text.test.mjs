@@ -1,5 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {journalMessage,journalTemplates} from '../src/journal-text.ts';
+import test from 'node:test';import assert from 'node:assert/strict';
+import {journalMessage,journalTemplates} from '../src/journal-text.ts';import {catalogs} from '../src/i18n.ts';
 const base={id:1,time:0,stage:'province',status:'processing',event:'visit',destination:null,offices:[],selected_office:'',submitted:false,checked:false,applicant_continue:false,deadline:null,booking_details:{}};
 const row=extra=>({...base,...extra});
 test('an unexpected page after a visit explains itself instead of repeating the status',()=>{
@@ -26,9 +26,8 @@ test('offices, manual states and control rows have their own texts',()=>{
  assert.equal(journalMessage(row({event:'finish',status:'cancelled'})).template,'Работа прервана пользователем');
  assert.equal(journalMessage(row({event:'flow_restart',stage:null,status:'new_pass'})).template,'Начинаем новый проход');
 });
-test('every template has an English, Spanish and Simplified Chinese translation',()=>{
- const messages=JSON.parse(readFileSync(new URL('../src/messages.json',import.meta.url)));
- for(const template of journalTemplates)for(const language of ['en','es','zh'])assert.ok(messages[language][template],`${language}: ${template}`);
+test('every template is translated into every catalog language',()=>{
+ for(const template of journalTemplates)for(const [language,catalog] of Object.entries(catalogs))assert.ok(catalog[template],`${language}: ${template}`);
 });
 
 test('a reset to the first page says so plainly',()=>{

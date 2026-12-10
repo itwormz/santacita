@@ -753,18 +753,7 @@ impl Pairing {
     }
 }
 
-static TRANSLATIONS: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(
-        "../../../assets/translations.json"
-    ))
-    .expect("shipped translation catalog")
-});
-pub(crate) fn tr(text: &str, language: &str) -> String {
-    TRANSLATIONS[language][text]
-        .as_str()
-        .unwrap_or(text)
-        .to_owned()
-}
+pub(crate) use ceh_core::i18n::tr;
 pub fn make_event(
     kind: &str,
     profile: &str,

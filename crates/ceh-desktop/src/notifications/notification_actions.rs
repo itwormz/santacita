@@ -105,7 +105,7 @@ fn milliseconds(started: Instant) -> u64 {
     started.elapsed().as_millis().min(u64::MAX as u128) as u64
 }
 fn event(profile: &str, province: &str, language: &str) -> Result<Value, ActionError> {
-    if profile.len() > 256 || province.len() > 256 || !["ru", "en", "es", "zh"].contains(&language) {
+    if profile.len() > 256 || province.len() > 256 || !ceh_core::i18n::is_language(language) {
         return Err(error("invalid_config"));
     }
     Ok(notifications::make_event(

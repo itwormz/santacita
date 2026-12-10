@@ -41,34 +41,6 @@ const LIGHT: Theme = Theme {
     gold: "#a56c00",
 };
 
-/// (Russian source, English, Spanish, Simplified Chinese) of every card string.
-const TEXTS: [(&str, &str, &str, &str); 24] = [
-    ("Сита получена", "Appointment booked", "Cita conseguida", "预约成功"),
-    ("Поиск завершён", "Search ended", "Búsqueda finalizada", "搜索已结束"),
-    ("Проверок сит", "Appointment checks", "Comprobaciones de citas", "预约检查次数"),
-    ("Активный поиск", "Active search", "Búsqueda activa", "有效搜索"),
-    ("Дни с поиском", "Days with searches", "Días de búsqueda", "有搜索的天数"),
-    ("Доступность", "Availability", "Disponibilidad", "可用情况"),
-    ("Появлений офисов", "Office appearances", "Apariciones de oficinas", "办事处出现次数"),
-    ("Разных офисов", "Unique offices", "Oficinas distintas", "不同办事处"),
-    ("Появления выбора даты", "Date selection appearances", "Apariciones de selección de fecha", "日期选择出现次数"),
-    ("«Сит нет» до запроса", "“No appointments” before requesting", "«No hay citas» antes de solicitar", "请求前出现“没号”"),
-    ("Ответы «Сит нет» на запрос записи", "No-appointments replies to booking requests", "Respuestas sin citas a solicitudes de cita", "预约请求收到的“没号”回复"),
-    ("Ошибки и восстановление", "Errors and recovery", "Errores y recuperación", "错误和恢复"),
-    ("Ошибок сервера", "Server errors", "Errores del servidor", "服务器错误"),
-    ("Ограничений HTTP 429", "HTTP 429 limits", "Límites HTTP 429", "HTTP 429 限制"),
-    ("Ограничения доступа", "Access restrictions", "Restricciones de acceso", "访问限制"),
-    ("Повторные проходы", "Restarts from the beginning", "Reinicios desde el principio", "从头重启次数"),
-    ("Ответы «Сит нет» с cod. oper", "No-appointments replies with cod. oper", "Respuestas sin citas con cod. oper", "带 cod. oper 的“没号”回复"),
-    ("Автоматизация", "Automation", "Automatización", "自动化"),
-    ("Действий выполнено", "Actions performed", "Acciones realizadas", "已执行操作"),
-    ("Страниц обработано", "Pages processed", "Páginas procesadas", "已处理页面"),
-    ("Первый офис", "First office", "Primera oficina", "首次出现办事处"),
-    ("Первый выбор даты", "First date selection", "Primera selección de fecha", "首次出现日期选择"),
-    ("{duration} поиска", "{duration} of search", "{duration} de búsqueda", "搜索 {duration}"),
-    ("с", "s", "s", "秒"),
-];
-
 struct Card {
     language: String,
     theme: &'static Theme,
@@ -82,17 +54,7 @@ fn number(value: f64, integral: bool) -> Value {
 
 impl Card {
     fn t(&self, source: &str) -> String {
-        TEXTS
-            .iter()
-            .find(|row| row.0 == source)
-            .map(|row| match self.language.as_str() {
-                "ru" => row.0,
-                "es" => row.2,
-                "zh" => row.3,
-                _ => row.1,
-            })
-            .unwrap_or(source)
-            .to_string()
+        ceh_core::i18n::tr(source, &self.language)
     }
     #[allow(clippy::too_many_arguments)]
     fn rectangle(&mut self, x: i64, y: i64, w: Value, h: i64, color: &str, border: Option<&str>, radius: i64) {

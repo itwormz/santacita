@@ -1,3 +1,4 @@
+import {translate} from './i18n.ts';
 /** Display facts without turning absent historical measurements into zero. */
 export type Summary=Record<string,unknown>;
 export function workCheckTotals(value:{today:Summary;all:Summary}|null):{today:number|null;all:number|null}{return {today:metricValue(value?.today??{},'checks'),all:metricValue(value?.all??{},'checks')};}
@@ -12,7 +13,7 @@ export function metricValue(values:Summary,key:string):number|null {
 }
 export function formatDuration(seconds:number|null,language:string):string {
  if(seconds===null||!Number.isFinite(seconds)||seconds<0)return '—';
- const minutes=Math.floor(seconds/60);const hours=Math.floor(minutes/60);const unit=language==='ru'?['ч','мин']:language==='zh'?['小时','分钟']:['h','min'];
+ const minutes=Math.floor(seconds/60);const hours=Math.floor(minutes/60);const unit=[translate('ч',language),translate('мин',language)];
  return hours?`${hours} ${unit[0]}${minutes%60?` ${minutes%60} ${unit[1]}`:''}`:`${minutes} ${unit[1]}`;
 }
 export function stamp(raw:unknown,language:string):string {

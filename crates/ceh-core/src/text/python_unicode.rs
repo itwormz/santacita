@@ -167,13 +167,13 @@ fn contains(ranges: &[(u32, u32)], c: char) -> bool {
     let value = c as u32;
     ranges.iter().any(|&(a, b)| a <= value && value <= b)
 }
-pub(super) fn is_digit(c: char) -> bool {
+pub(crate) fn is_digit(c: char) -> bool {
     contains(DIGITS, c)
 }
-pub(super) fn is_space(c: char) -> bool {
+pub(crate) fn is_space(c: char) -> bool {
     contains(WHITESPACE, c)
 }
-pub(super) fn decimal(c: char) -> Option<u32> {
+pub(crate) fn decimal(c: char) -> Option<u32> {
     let value = c as u32;
     DECIMALS
         .iter()

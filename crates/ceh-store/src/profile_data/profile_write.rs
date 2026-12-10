@@ -490,7 +490,7 @@ pub fn save_preferences(
     preferences: &crate::profiles::DesktopPreferences,
     catalog: &ProfileCatalog,
 ) -> Result<(), ProfileWriteError> {
-    if !["ru", "en", "es", "zh"].contains(&preferences.language.as_str()) {
+    if !ceh_core::i18n::is_language(&preferences.language) {
         return Err(ProfileWriteError::Validation(vec![
             "Unsupported interface language".into(),
         ]));
