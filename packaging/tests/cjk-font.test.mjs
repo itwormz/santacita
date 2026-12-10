@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-import {cjkCharacters} from '../cjk-characters.mjs';
+import {chineseTexts,cjkCharacters} from '../cjk-characters.mjs';
 const asset=path=>new URL(`../../assets/${path}`,import.meta.url);
 
 /** Code points a TrueType font maps to glyphs, read from its Windows Unicode cmap (format 4 or 12). */
@@ -20,8 +20,8 @@ function mapped(bytes){
  return found;
 }
 
-test('the bundled Chinese subset draws every character of the Chinese catalog in both weights',()=>{
- const characters=cjkCharacters(JSON.parse(readFileSync(asset('locales/zh.json'),'utf8')));
+test('the bundled Chinese subset draws every Chinese character the app shows in both weights',()=>{
+ const characters=cjkCharacters(chineseTexts(asset('locales/')));
  assert.ok(characters.length>300,`only ${characters.length} characters found`);
  for(const style of ['Regular','SemiBold']){
   const glyphs=mapped(readFileSync(asset(`fonts/NotoSansSC-${style}.subset.ttf`)));
