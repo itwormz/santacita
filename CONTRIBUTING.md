@@ -31,24 +31,57 @@ response time, a fix or an appointment.
 
 ## Scope
 
-The supported procedures are **Toma de huellas / TIE** and **Autorización de regreso**
-on the official ICP Plus site. Select the service in each profile. Fingerprinting
-uses NIE and citizenship; Regreso supports NIE, DNI or passport. Other procedures
-are outside the supported scope. Date/time selection, CAPTCHA and final booking
-confirmation remain manual.
+The supported procedures are **Toma de huellas / TIE**, **Autorización de regreso**
+and **Recogida de TIE** on the official ICP Plus site. Select the service in each
+profile. Fingerprinting uses NIE and citizenship; Regreso supports NIE, DNI or
+passport; Recogida needs the office that holds the card. Other procedures are
+outside the supported scope. The person chooses the date and time and reads the
+CAPTCHA; in Telegram, their reply to the current CAPTCHA confirms that slot.
 Changes must preserve user control of manual screens and existing request pauses.
 Bulk appointment capture, resale, CAPTCHA solving and aggressive polling are
 outside this project's scope.
 
-For a substantial change, open an issue before implementation so its scope can be
-agreed. Small fixes and documentation improvements can be proposed directly.
+## Pull requests
+
+1. **Open an issue first** that describes the change, so its scope can be agreed
+   before any code is written. Typos and small documentation fixes can go straight
+   to a pull request; a translation or a new language needs an issue too.
+2. **Target the `dev` branch.** `main` only receives release pull requests
+   (`release/X.Y.Z`); a pull request against another branch will be retargeted.
+3. **Keep one problem per commit.** Start the subject with `feat`, `fix`, `docs`,
+   `refactor`, `test` or `chore`, and say in the body why the change is needed,
+   not only what it does.
+4. **Leave versions and CHANGELOG.md alone.** The maintainer bumps versions and
+   writes the release notes; describe in the pull request what changes for the
+   person using the app. Contributors are credited in the notes.
+5. **Add or update tests** for changed behaviour, with fictitious profiles and
+   synthetic pages. Screenshots must show fictitious data.
+6. **Update the documentation** the change touches: every README stays
+   consistent, so a change of behaviour is described in all of them.
+7. **Answer the review.** CodeRabbit reviews every pull request; fix each comment in
+   its own commit or reply why it does not apply. The first workflow run of a new
+   contributor waits for the maintainer's approval.
+
+## Texts and languages
+
+Interface and notification texts are written in Russian. Translate each new or
+changed text in every `assets/locales/<code>.json` listed in
+`assets/locales/languages.json`, keyed by the Russian text and keeping its
+placeholders (`{count}`, `{date}`, …); the tests reject a missing text or a
+changed placeholder. Chinese is drawn by a bundled Noto Sans SC subset: a new
+Chinese character needs `node packaging/cjk-font.mjs <NotoSansSC[wght].ttf>`.
+
+A new language is an entry in `assets/locales/languages.json`, its catalog
+`assets/locales/<code>.json`, a `README.<code>.md` linked from the other READMEs
+and `packaging/check-docs.mjs`, and a font if Plex lacks its script.
 
 ## Development and checks
 
-SantaCita development targets `main`; beta releases (0.5.0 and above) go through `santacita-beta`, and Python maintenance stays on `ceh-python`. Use the pinned Rust toolchain and Node.js 26:
+SantaCita development happens on `dev`; releases are merged into `main`, and Python maintenance stays on `ceh-python`. Use the pinned Rust toolchain and Node.js 26. These are the checks CI runs:
 
 ```sh
-cargo test --workspace --locked
+cargo test --workspace --locked --features ceh-browser/bidi,ceh-desktop/shell
+cargo clippy --workspace --all-targets --features ceh-browser/bidi,ceh-desktop/shell --locked -- -D warnings
 node desktop-ui/scripts/prepare.mjs
 node --test desktop-ui/tests/*.test.mjs packaging/tests/*.test.mjs
 node packaging/check-docs.mjs
@@ -58,7 +91,7 @@ node packaging/check-docs.mjs
 
 Use fictitious profiles and synthetic browser pages. Do not run tests against the live appointment service or disrupt an open booking. Keep user-controlled manual steps and protective timings intact.
 
-Keep PRs focused and state the resulting behavior, verification and platforms actually tested. Update English/Spanish mappings alongside Russian UI text and keep all three README files consistent. Never commit runtime data, credentials, captures or generated builds. Review the actual candidate list before staging.
+State in the pull request the resulting behaviour, the checks run and the platforms actually tested. Never commit runtime data, credentials, captures or generated builds. Review the actual candidate list before staging.
 
 ## Licence and conduct
 
