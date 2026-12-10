@@ -3,7 +3,8 @@ import {classifyPaths,changedPaths} from '../ci-scope.mjs';
 import {spawnSync} from 'node:child_process';import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
 test('only maintained documentation skips compilation',()=>{
  assert.equal(classifyPaths(['README.ru.md','docs/BUILD.md','docs/images/workflow-en-dark.svg']),'docs');
- assert.equal(classifyPaths(['README.zh.md']),'docs');
+ for(const readme of ['README.zh.md','README.fil.md','README.zh-Hant.md','README.pt-BR.md'])assert.equal(classifyPaths([readme]),'docs');
+ for(const name of ['README.x.md','README.md.rs','README..md'])assert.equal(classifyPaths([name]),'full');
  for(const files of [[],['README.md','Cargo.toml'],['.github/workflows/build.yml'],['assets/locales/zh.json'],['.github/release-version'],['docs/../../Cargo.toml']])assert.equal(classifyPaths(files),'full');
  assert.equal(classifyPaths(['README.md'],false),'full');
 });
