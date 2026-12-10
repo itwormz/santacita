@@ -73,6 +73,8 @@ fn epoch_ms() -> i64 {
         .unwrap_or(0)
 }
 /// Raw protocol values may contain credentials; deliberately no Debug/serialization support.
+/// How many given-up best-effort answers may be outstanding before the connection counts as failed.
+const MAX_ABANDONED: usize = 16;
 pub struct BidiConnection {
     socket: Option<WebSocket<TcpStream>>,
     /// Chrome: the same commands answered over CDP (see `cdp.rs`); `socket` is then unused.
@@ -82,8 +84,8 @@ pub struct BidiConnection {
     pending: Option<(Ticket, Instant)>,
     timeout: Duration,
     failed: bool,
-    /// A best-effort command given up on at its deadline (`call_or_abandon`): its late answer is skipped once.
-    abandoned: Option<u64>,
+    /// Best-effort commands given up on at their deadline (`call_or_abandon`): each late answer is skipped once.
+    abandoned: Vec<u64>,
     events: Vec<Value>,
     event_bytes: usize,
     /// Learning mode while a person drives: nobody reads the events then, so a flood is dropped, not fatal.
@@ -133,7 +135,7 @@ impl BidiConnection {
             pending: None,
             timeout,
             failed: false,
-            abandoned: None,
+            abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
             preserve_dialogs: false,
@@ -169,7 +171,7 @@ impl BidiConnection {
             pending: None,
             timeout,
             failed: false,
-            abandoned: None,
+            abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
             preserve_dialogs: false,
@@ -285,8 +287,8 @@ impl BidiConnection {
             let value: Value =
                 serde_json::from_str(&text).map_err(|_| ProtocolError::InvalidData)?;
             if value.get("id").is_some() {
-                if self.abandoned.is_some() && value["id"].as_u64() == self.abandoned {
-                    self.abandoned = None;
+                if let Some(index) = self.abandoned.iter().position(|id| value["id"].as_u64() == Some(*id)) {
+                    self.abandoned.swap_remove(index);
                     continue;
                 }
                 if value["id"].as_u64() != Some(ticket.0) {
@@ -354,9 +356,12 @@ impl BidiConnection {
         }
         let result = self.receive(ticket);
         // Only a wait that ran out is forgiven; a closed or garbled socket stays poisoned.
-        if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some() {
+        // A few answers may still be on their way; beyond that the browser is not answering at all.
+        if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some()
+            && self.abandoned.len() < MAX_ABANDONED
+        {
             self.failed = false;
-            self.abandoned = Some(ticket.0);
+            self.abandoned.push(ticket.0);
         }
         result
     }
