@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,readdirSync} from 'node:fs';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync,readdirSync,existsSync} from 'node:fs';
 const read=path=>JSON.parse(readFileSync(new URL(path,import.meta.url),'utf8'));
 const registry=read('../../assets/locales/languages.json');
 const catalogs=Object.fromEntries(registry.languages.filter(({code})=>code!==registry.source).map(({code})=>[code,read(`../../assets/locales/${code}.json`)]));
@@ -53,4 +53,8 @@ test('the page language tag gives Chinese its Simplified glyph forms',async()=>{
  const {languageTag}=await import('../src/i18n.ts');
  assert.equal(languageTag('zh'),'zh-Hans');
  assert.equal(languageTag('es'),'es');
+});
+test('every README the registry names exists, so About → README opens a real page',()=>{
+ for(const {code,readme} of registry.languages)if(readme)assert.ok(existsSync(new URL(`../../${readme}`,import.meta.url)),`${code}: ${readme}`);
+ assert.ok(registry.languages.every(({readme})=>readme),'every language has its own README');
 });

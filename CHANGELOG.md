@@ -6,7 +6,7 @@
 
 ### New
 
-- Simplified Chinese interface and notifications (contributed by luoningshuai666-art).
+- Simplified Chinese interface, notifications and README (contributed by luoningshuai666-art).
 
 ### Fixes
 
