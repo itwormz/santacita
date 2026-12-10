@@ -164,16 +164,28 @@ impl DayPrompt {
         if prompts.is_empty() {
             return false;
         }
-        // The caption and the buttons follow the choice; when the caption cannot be changed, the buttons still are.
-        let refresh = |prompt: &Self, prompts: &BTreeMap<i64, i64>| {
-            for (chat, message) in prompts {
-                if telegram.call(http, "editMessageCaption", json!({"chat_id":chat,"message_id":message,
-                    "caption":prompt.caption(),"reply_markup":prompt.keyboard()}), current).is_err()
-                {
-                    let _ = telegram.call(http, "editMessageReplyMarkup", json!({"chat_id":chat,"message_id":message,
-                        "reply_markup":prompt.keyboard()}), current);
+        // The caption and the buttons follow the choice. A prompt that cannot be changed is sent again and the old
+        // one loses its buttons; a chat where neither works no longer takes codes for this page.
+        let refresh = |prompt: &Self, prompts: &mut BTreeMap<i64, i64>| {
+            for (chat, message) in prompts.clone() {
+                let refreshed = refreshed(
+                    || telegram.call(http, "editMessageCaption", json!({"chat_id":chat,"message_id":message,
+                        "caption":prompt.caption(),"reply_markup":prompt.keyboard()}), current).is_ok(),
+                    || send_photo(telegram, http, chat, &image, &prompt.caption(), &prompt.keyboard(), current).ok(),
+                );
+                match refreshed {
+                    Refreshed::Edited => {}
+                    Refreshed::Resent(new) => {
+                        clear_decline(telegram, http, chat, message);
+                        prompts.insert(chat, new);
+                    }
+                    Refreshed::Lost => {
+                        clear_decline(telegram, http, chat, message);
+                        prompts.remove(&chat);
+                    }
                 }
             }
+            !prompts.is_empty()
         };
         let close = |prompts: &BTreeMap<i64, i64>| for (chat, message) in prompts {
             clear_decline(telegram, http, *chat, *message);
@@ -205,7 +217,9 @@ impl DayPrompt {
                     if self.press(action).is_none() {
                         continue;
                     }
-                    refresh(&self, &prompts);
+                    if !refresh(&self, &mut prompts) {
+                        return false;
+                    }
                     match self.waiting.take() {
                         Some(code) => (sender, code),
                         None => continue,
@@ -227,7 +241,9 @@ impl DayPrompt {
                     let code = zeroize::Zeroizing::new(code.to_owned());
                     if self.target().is_none() {
                         self.waiting = Some(code);
-                        refresh(&self, &prompts);
+                        if !refresh(&self, &mut prompts) {
+                            return false;
+                        }
                         continue;
                     }
                     (chat, code)
@@ -246,7 +262,9 @@ impl DayPrompt {
                             return true;
                         }
                         self.waiting = Some(kept);
-                        refresh(&self, &prompts);
+                        if !refresh(&self, &mut prompts) {
+                            return false;
+                        }
                     }
                     Booked::Done(next) => {
                         close(&prompts);
@@ -309,6 +327,23 @@ impl DayPrompt {
         Booked::Done(settle(telegram, http, chat, document, handler, image, &target, applied, &unclicked,
             &self.language, expires, cancellation.clone()))
     }
+}
+
+/// What became of a prompt that had to show a new choice.
+#[derive(Debug, PartialEq, Eq)]
+enum Refreshed {
+    Edited,
+    /// Sent again as this message: the old one must not take codes any more.
+    Resent(i64),
+    Lost,
+}
+
+/// A prompt shows the current choice or none at all: never old buttons or an old caption under a new choice.
+fn refreshed(edit: impl FnOnce() -> bool, resend: impl FnOnce() -> Option<i64>) -> Refreshed {
+    if edit() {
+        return Refreshed::Edited;
+    }
+    resend().map_or(Refreshed::Lost, Refreshed::Resent)
 }
 
 enum Booked {
@@ -384,6 +419,13 @@ mod tests {
         // No day of the table had a free time: none is left to offer.
         prompt.ran_out("");
         assert!(prompt.days.is_empty());
+    }
+
+    #[test]
+    fn a_prompt_that_cannot_be_edited_is_sent_again_or_given_up() {
+        assert_eq!(refreshed(|| true, || panic!("an edited prompt is not sent again")), Refreshed::Edited);
+        assert_eq!(refreshed(|| false, || Some(42)), Refreshed::Resent(42));
+        assert_eq!(refreshed(|| false, || None), Refreshed::Lost);
     }
 
     #[test]
