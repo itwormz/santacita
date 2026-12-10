@@ -1,13 +1,14 @@
 # Working on SantaCita
 
-This is the Rust/Tauri/Svelte line for **Toma de huellas / TIE** and **Autorización de regreso** on ICP Plus. The Python 0.3.x line lives in the `ceh-python` branch; SantaCita is `main`, and its betas (0.5.0 and above) go through `santacita-beta`. Do not merge or rename branches, publish, tag or push without the user's instruction. The repository is `itwormz/santacita`; the updaters still accept the old `itwormz/extranjeria-cita-helper` name.
+This is the Rust/Tauri/Svelte line for **Toma de huellas / TIE**, **Autorización de regreso** and **Recogida de TIE** on ICP Plus. The Python 0.3.x line lives in the `ceh-python` branch. SantaCita is developed on `dev` and released to `main`; its betas (0.5.0 and above) go through `santacita-beta`. Do not merge or rename branches, publish, tag or push without the user's instruction. The repository is `itwormz/santacita`; the updaters still accept the old `itwormz/extranjeria-cita-helper` name.
 
 Read README.md, CHANGELOG.md and relevant modules before changing behavior.
 
 ## Behavior boundaries
 
 - The person selects the slot and reads the CAPTCHA. In Telegram, their reply to the current CAPTCHA prompt authorizes booking that slot. Preserve the user's scroll, input and current page during handoff and pause; do not capture screenshots then, except the read-only booking-page captures right after an action the person asked for from Telegram. After “Confirmar” never navigate away: the person reviews the confirmation page.
-- Exactly one valid office can be selected automatically; multiple offices require user choice. Fill applicant data before requesting an appointment.
+- Exactly one valid office can be selected automatically; multiple offices require user choice. Recogida selects only the office set in the profile. Fill applicant data before requesting an appointment.
+- Recogida has no sign-in and a daily limit of attempts: spend them by the planned day, enter the applicant's data only when an attempt is due and wait on the office page in between.
 - Recognize the actual document before acting. Embedded session-expiry messages take precedence over surrounding forms.
 - A dispatched action is not proof of navigation. Never replay an ambiguous POST or discard protective timings in favor of tight retries.
 - Browser behavior is tested separately from native window visibility and lock behavior. Do not claim Windows/Linux/macOS native verification from source or headless tests.
@@ -25,6 +26,7 @@ Read README.md, CHANGELOG.md and relevant modules before changing behavior.
 | Svelte interface and UI contracts | `desktop-ui/` |
 | Interface languages and translations | `assets/locales/` |
 | Public resources and contract fixtures | `assets/`, `contracts/fixtures/`, `catalogs/` |
+| Examples, rehearsal fixtures and read-only site probes | `crates/ceh-cli/` |
 | Native packaging, release metadata and workflows | `packaging/`, `.github/workflows/` |
 
 ## Checks and release preparation
@@ -32,13 +34,17 @@ Read README.md, CHANGELOG.md and relevant modules before changing behavior.
 Use `rust-toolchain.toml`, Node 26, locked Cargo/npm dependencies. Run checks appropriate to the changed behavior, once per meaningful completed block:
 
 ```sh
-cargo test --workspace --locked
+cargo test --workspace --locked --features ceh-browser/bidi,ceh-desktop/shell
+cargo clippy --workspace --all-targets --features ceh-browser/bidi,ceh-desktop/shell --locked -- -D warnings
+deslop-please --lang rust
 node desktop-ui/scripts/prepare.mjs
 node --test desktop-ui/tests/*.test.mjs packaging/tests/*.test.mjs
 node packaging/check-docs.mjs
 ```
 
-Browser/vault live checks are opt-in and require authorization. Never repeat a real booking attempt as a test side effect. Native packages must be built on their target OS; see docs/BUILD.md.
+Browser/vault live checks are opt-in and require authorization. Never repeat a real booking attempt as a test side effect, and never let a development build press «Confirmar» on the live site. Native packages must be built on their target OS; see docs/BUILD.md.
+
+Work lands on `dev` directly, one problem per commit; every push to `dev` carries a `node packaging/release.mjs dev-bump` commit (`X.Y.Z-dev.N`), and local test builds use that version, never the plain release number. A release is a `release/X.Y.Z` branch with the release commit and a pull request into `main`; after the merge `dev` is fast-forwarded to `main`. Contributor pull requests target `dev`; other pull requests into `main` are infrastructure-only and do not tag. Answer each review comment with its own fix commit or a reason in the thread.
 
 Release version is declared in `.github/release-version` and prepared with `node packaging/release.mjs prepare`. Keep Cargo.toml, all workspace versions in Cargo.lock, frontend package/lock and the versioned CHANGELOG section consistent. Tags are `vX.Y.Z-beta.N` for beta, `vX.Y.Z` for stable. A release PR has final notes and versions before merge. Manual builds do not publish; normal infrastructure PRs do not tag.
 

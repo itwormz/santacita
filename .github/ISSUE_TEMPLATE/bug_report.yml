@@ -7,7 +7,7 @@ body:
       value: |
         English, Spanish or Russian are welcome. Describe what is already known; there is no need to repeat a live search.
         This issue is public. Remove personal data, including NIE/DNI/passport numbers, appointment numbers, credentials and session identifiers. Do not attach raw HTML or browser profiles.
-        For a suspected vulnerability, follow [SECURITY.md](https://github.com/itwormz/extranjeria-cita-helper/blob/main/SECURITY.md).
+        For a suspected vulnerability, follow [SECURITY.md](https://github.com/itwormz/santacita/blob/main/SECURITY.md).
   - type: dropdown
     id: service
     attributes:
@@ -16,6 +16,7 @@ body:
       options:
         - Toma de huellas / TIE
         - Autorización de regreso
+        - Recogida de TIE
         - Both / general application issue
         - Not sure
     validations:

@@ -1607,7 +1607,8 @@ mod reason_tests {
     /// Every stop reason reaches Telegram in the chosen language; the codes are read from `reason_phrase`.
     #[test]
     fn every_stop_reason_is_translated() {
-        let source = include_str!("notifications.rs");
+        // A Windows checkout ends lines with CRLF.
+        let source = include_str!("notifications.rs").replace("\r\n", "\n");
         let start = source.find("fn reason_phrase").unwrap();
         let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
         let codes: Vec<&str> = body
