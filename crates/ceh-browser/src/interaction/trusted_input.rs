@@ -490,13 +490,21 @@ fn pinned_to_window(connection: &mut BidiConnection, realm: &ceh_core::model::Do
 /// Returns whether the browser took the gesture.
 /// `pace` is the share of the usual travel time ([`ceh_core::input::HURRIED_PACE`] when racing for a free time).
 pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str, pace: f64) -> bool {
+    person_click_while(connection, context, realm, shared, pace, || true)
+}
+/// [`person_click`] that is dropped when `still` turns false while the element is scrolled into view: the press
+/// is sent only if the booking is still on and in time after the scroll.
+pub(crate) fn person_click_while(
+    connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str, pace: f64,
+    still: impl Fn() -> bool,
+) -> bool {
     let before = element_geometry(connection, realm, shared);
     if before.centre.is_none() {
         return false;
     }
     scroll_with_wheel(connection, context, realm, shared, &before);
     let geometry = element_geometry(connection, realm, shared);
-    if geometry.centre.is_none() {
+    if geometry.centre.is_none() || !still() {
         return false;
     }
     let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, pace);

@@ -653,9 +653,8 @@ impl SessionDriver {
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return None };
         if let Some(link) = link {
             // The code is typed and the person already knows the day: the press follows at once, in a hurry.
-            if !current() || Instant::now() >= deadline
-                || !crate::trusted_input::person_click(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE)
-            {
+            let still = || current() && Instant::now() < deadline;
+            if !still() || !crate::trusted_input::person_click_while(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE, still) {
                 return None;
             }
             progress("calendar_day_pressed");
@@ -811,7 +810,7 @@ impl SessionDriver {
             if read {
                 self.think();
             }
-            crate::trusted_input::person_click(connection, context, &realm, shared, pace)
+            crate::trusted_input::person_click_while(connection, context, &realm, shared, pace, || current() && Instant::now() < deadline)
         };
         // A button the page does not offer within a few seconds is left to the person, who still has the time.
         let Some((_, next)) = wait_target(connection, "next", Some(document), Instant::now() + HAND_OVER_AFTER) else {
