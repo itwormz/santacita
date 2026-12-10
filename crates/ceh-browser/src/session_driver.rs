@@ -622,8 +622,9 @@ impl SessionDriver {
         current: &impl Fn() -> bool, progress: &mut impl FnMut(&'static str),
     ) -> Option<Result<(ceh_core::booking::Offer, usize), String>> {
         use serde_json::json;
+        // Read-only probes polled while the day loads: one that does not answer in time leaves the connection usable.
         let call = |connection: &mut BidiConnection, payload: serde_json::Value| {
-            connection.call_before("script.callFunction", json!({
+            connection.call_or_abandon("script.callFunction", json!({
                 "target":{"realm":document},"awaitPromise":false,
                 "functionDeclaration":include_str!("observation/booking-calendar-day.js"),
                 "arguments":[{"type":"string","value":payload.to_string()}]
