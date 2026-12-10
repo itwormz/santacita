@@ -16,3 +16,21 @@ fn rust_public_booking_data_matches_python_goldens() {
         assert_eq!(actual, case["expected"], "fixture {}", case["id"]);
     }
 }
+
+#[test]
+fn a_free_time_is_picked_past_the_first_ones_and_near_the_middle() {
+    use ceh_core::booking::choose_free_slot;
+    assert_eq!(choose_free_slot(0, 0.5), None);
+    assert_eq!(choose_free_slot(1, 0.9), Some(0));
+    for unit in [0.0, 0.3, 0.99] {
+        assert_eq!(choose_free_slot(2, unit), Some(1));
+    }
+    let picks = |count| (0..1000).map(|step| choose_free_slot(count, f64::from(step) / 1000.0).unwrap()).collect::<Vec<_>>();
+    assert!(picks(4).iter().all(|index| (1..4).contains(index)));
+    let seven = picks(7);
+    assert!(seven.iter().all(|index| (2..7).contains(index)));
+    // The middle of the five remaining (index 4) is picked more often than either end.
+    let share = |index| seven.iter().filter(|pick| **pick == index).count();
+    assert!(share(4) > share(2) && share(4) > share(6));
+    assert_eq!(choose_free_slot(7, 1.5), Some(6));
+}

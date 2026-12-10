@@ -52,6 +52,31 @@ pub enum BookingRecoveryStatus {
     Unavailable,
     Expired,
 }
+
+/// What a CAPTCHA reply books: the time the person chose, or a free time of a day of a calendar page that the app
+/// picks itself (`None`: the first day of the table that has one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BookingTarget {
+    Slot(Offer),
+    Day(Option<String>),
+}
+
+/// Which of `count` free times of a day to book, in their order on the page; `unit` is a random number in [0, 1).
+/// Other bots take the first free times: the first one (three or four free) or two (five or more) are left out, and
+/// the pick leans towards the middle of the rest.
+pub fn choose_free_slot(count: usize, unit: f64) -> Option<usize> {
+    let skip = match count {
+        0 => return None,
+        1 => 0,
+        2..=4 => 1,
+        _ => 2,
+    };
+    let span = count - skip;
+    let unit = unit.clamp(0.0, 1.0);
+    // The inverse of a triangular distribution over [0, 1] that peaks at its middle.
+    let lean = if unit < 0.5 { (unit / 2.0).sqrt() } else { 1.0 - ((1.0 - unit) / 2.0).sqrt() };
+    Some(skip + ((lean * span as f64) as usize).min(span - 1))
+}
 fn normalized_space(value: &str) -> String {
     value
         .split(is_space)
