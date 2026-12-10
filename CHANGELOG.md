@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.17
+
 ### New
 
 - Simplified Chinese interface and notifications (contributed by luoningshuai666-art).
