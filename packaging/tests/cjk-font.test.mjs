@@ -26,7 +26,7 @@ test('the bundled Chinese subset draws every Chinese character the app shows in 
  for(const style of ['Regular','SemiBold']){
   const glyphs=mapped(readFileSync(asset(`fonts/NotoSansSC-${style}.subset.ttf`)));
   const missing=characters.filter(character=>!glyphs.has(character.codePointAt(0)));
-  assert.deepEqual(missing,[],`${style} lacks ${missing.join('')}; run node packaging/cjk-font.mjs`);
+  assert.deepEqual(missing,[],`${style} lacks ${missing.join('')}; run node packaging/cjk-font.mjs <NotoSansSC[wght].ttf>`);
  }
 });
 test('the cmap reader sees a missing character',()=>{
