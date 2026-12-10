@@ -123,7 +123,7 @@ impl Outbox {
                 // A saved stop notice offers no calendar or booking; its text is already in the saved language.
                 let language = event["language"].as_str().unwrap_or("ru").to_owned();
                 let intent = DeliveryIntent {
-                    channel, config, event, message, cancellation: Cancellation::new(), calendar: None, booking_document: None, language,
+                    channel, config, event, message, cancellation: Cancellation::new(), calendar: None, calendar_days: false, booking_document: None, language,
                 };
                 Due::Stop(intent)
             }

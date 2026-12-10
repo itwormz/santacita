@@ -2,7 +2,7 @@
 use super::{Cancellation, BookingAction, BookingHandler, BookingRequest, HttpDelivery, NotificationError, Telegram, tr};
 use super::telegram_updates::{Subscription, private_callback};
 use base64::Engine;
-use ceh_core::booking::{BookingRecoveryStatus, Offer, PublicBookingDetails};
+use ceh_core::booking::{BookingRecoveryStatus, BookingTarget, Offer, PublicBookingDetails};
 use serde_json::{Value, json};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ pub(super) fn receive(
     let (answer, image) = mpsc::sync_channel(1);
     let (unused, _) = mpsc::sync_channel(1);
     if !current() || !handler(BookingRequest {
-        action: BookingAction::ReadCaptcha { offer: offer.clone(), response: answer }, document: document.into(),
+        action: BookingAction::ReadCaptcha { target: BookingTarget::Slot(offer.clone()), response: answer }, document: document.into(),
         expires: expires.min(Instant::now() + Duration::from_secs(3)), result: unused,
     }) {
         return None;
@@ -68,95 +68,111 @@ pub(super) fn receive(
             }
             clear_decline(telegram, http, chat, message);
             let (handoff, unclicked) = mpsc::sync_channel(1);
+            let (chosen, _) = mpsc::sync_channel(1);
             let applied = dispatch(handler, BookingAction::FillCaptcha {
-                offer: offer.clone(), image: image.clone(), code: zeroize::Zeroizing::new(code.to_owned()), handoff,
+                target: BookingTarget::Slot(offer.clone()), image: image.clone(),
+                code: zeroize::Zeroizing::new(code.to_owned()), handoff, chosen,
             }, document, expires, Duration::from_secs(45), current);
-            if !applied && let Ok(button) = unclicked.try_recv() {
-                // The page is the person's now: the app says what is left and reads nothing more from it.
-                let text = if button == "review" {
-                    tr("✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.", language)
-                } else {
-                    tr("✋ Код введён, но приложение не смогло нажать «{button}». Закончите запись в браузере сами.", language)
-                        .replace("{button}", button)
-                };
-                let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text}), || true);
-                return None;
-            }
-            if applied && ceh_core::booking::FINAL_CLICK_WITHHELD {
-                // A test build stopped before “Confirmar”: the page is filled and ticked, nothing is booked.
-                let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                    "text":tr("🧪 Тестовая сборка: всё заполнено и отмечено, «Confirmar» не нажата. Сита не оформлена.", language)}), current);
-                return None;
-            }
-            // A refused code leaves time to read the reloaded page: the app may save it for diagnostics first.
-            let limit = expires.min(Instant::now() + Duration::from_secs(if applied { 25 } else { 15 }));
-            while current() && Instant::now() < limit {
-                if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, current) {
-                    let text = format!("{}\n{}: {number}", tr("✅ Сита подтверждена", language), tr("Номер записи", language));
-                    // The appointment is booked: the number must arrive even through a brief network failure, and
-                    // a stop of the search no longer matters for it. A repeated message is harmless; a lost one is not.
-                    for pause in [0, 2, 5, 15, 30] {
-                        std::thread::sleep(Duration::from_secs(pause));
-                        if telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,"protect_content":true}), || true).is_ok() {
-                            break;
-                        }
-                    }
-                    return None;
-                }
-                if let Some(page) = read_browser(handler, BookingAction::ReadRecovery, document, limit, current) {
-                    match page.status {
-                        BookingRecoveryStatus::Blocked => {
-                            let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                                "text":tr("⚠️ ICP отклонил запрос. Попытка остановлена.", language)}), current);
-                            return None;
-                        }
-                        BookingRecoveryStatus::CaptchaRefreshed { details, image: refreshed, rejected }
-                            if refreshed != image && (rejected || page.document != document) => {
-                            let status = if rejected { "⚠️ Код с изображения не подошёл." }
-                                else { "🔄 Страница обновила код с изображения." };
-                            let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                                "text":tr(status, language)}), current);
-                            if details.offers.contains(&offer)
-                                && dispatch(handler, BookingAction::Select(offer.clone()), &page.document, expires, SELECT_BUDGET, current)
-                            {
-                                return receive(telegram, http, chat, &page.document, handler, offer, language, expires, cancellation);
-                            }
-                            if !details.offers.is_empty() {
-                                return Some((page.document, details));
-                            }
-                            restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
-                            return None;
-                        }
-                        // After “Confirmar” the page is left as it is for the person: a restart is only offered.
-                        BookingRecoveryStatus::Unavailable if applied => {
-                            restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
-                            return None;
-                        }
-                        BookingRecoveryStatus::Unavailable => {
-                            let resumed = dispatch(handler, BookingAction::Restart, &page.document, expires, Duration::from_secs(15), current);
-                            if resumed {
-                                let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                                    "text":tr("⚠️ Не удалось подтвердить запись. Поиск продолжается.", language)}), current);
-                            } else {
-                                restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
-                            }
-                            return None;
-                        }
-                        BookingRecoveryStatus::Expired => {
-                            restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
-                            return None;
-                        }
-                        _ => {}
-                    }
-                }
-                std::thread::sleep(Duration::from_millis(750));
-            }
-            let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
-                "text":tr("⚠️ Не удалось подтвердить запись. Проверьте текущую страницу.", language)}), current);
-            return None;
+            return settle(telegram, http, chat, document, handler, &image, &BookingTarget::Slot(offer.clone()),
+                applied, &unclicked, language, expires, cancellation);
         }
     }
     clear_decline(telegram, http, chat, message);
+    None
+}
+
+/// What follows a typed code: the appointment number, a refused code or a changed page. Returns the new page's
+/// document and free times when the person should choose again there.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn settle(
+    telegram: &Telegram, http: &HttpDelivery, chat: i64, document: &str, handler: &BookingHandler, image: &str,
+    target: &BookingTarget, applied: bool, unclicked: &mpsc::Receiver<&'static str>, language: &str, expires: Instant,
+    cancellation: Cancellation,
+) -> Option<(String, PublicBookingDetails)> {
+    let current = || cancellation.current() && Instant::now() < expires;
+    if !applied && let Ok(button) = unclicked.try_recv() {
+        // The page is the person's now: the app says what is left and reads nothing more from it.
+        let text = if button == "review" {
+            tr("✋ Код введён, но приложение не смогло отметить подтверждение. Отметьте галочки и нажмите «Confirmar» в браузере сами.", language)
+        } else {
+            tr("✋ Код введён, но приложение не смогло нажать «{button}». Закончите запись в браузере сами.", language)
+                .replace("{button}", button)
+        };
+        let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text}), || true);
+        return None;
+    }
+    if applied && ceh_core::booking::FINAL_CLICK_WITHHELD {
+        // A test build stopped before “Confirmar”: the page is filled and ticked, nothing is booked.
+        let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+            "text":tr("🧪 Тестовая сборка: всё заполнено и отмечено, «Confirmar» не нажата. Сита не оформлена.", language)}), current);
+        return None;
+    }
+    // A refused code leaves time to read the reloaded page: the app may save it for diagnostics first.
+    let limit = expires.min(Instant::now() + Duration::from_secs(if applied { 25 } else { 15 }));
+    while current() && Instant::now() < limit {
+        if let Some(number) = read_browser(handler, BookingAction::ReadConfirmation, document, limit, current) {
+            let text = format!("{}\n{}: {number}", tr("✅ Сита подтверждена", language), tr("Номер записи", language));
+            // The appointment is booked: the number must arrive even through a brief network failure, and
+            // a stop of the search no longer matters for it. A repeated message is harmless; a lost one is not.
+            for pause in [0, 2, 5, 15, 30] {
+                std::thread::sleep(Duration::from_secs(pause));
+                if telegram.call(http, "sendMessage", json!({"chat_id":chat,"text":text,"protect_content":true}), || true).is_ok() {
+                    break;
+                }
+            }
+            return None;
+        }
+        if let Some(page) = read_browser(handler, BookingAction::ReadRecovery, document, limit, current) {
+            match page.status {
+                BookingRecoveryStatus::Blocked => {
+                    let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+                        "text":tr("⚠️ ICP отклонил запрос. Попытка остановлена.", language)}), current);
+                    return None;
+                }
+                BookingRecoveryStatus::CaptchaRefreshed { details, image: refreshed, rejected }
+                    if refreshed != image && (rejected || page.document != document) => {
+                    let status = if rejected { "⚠️ Код с изображения не подошёл." }
+                        else { "🔄 Страница обновила код с изображения." };
+                    let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+                        "text":tr(status, language)}), current);
+                    if let BookingTarget::Slot(offer) = target
+                        && details.offers.contains(offer)
+                        && dispatch(handler, BookingAction::Select(offer.clone()), &page.document, expires, SELECT_BUDGET, current)
+                    {
+                        return receive(telegram, http, chat, &page.document, handler, offer.clone(), language, expires, cancellation);
+                    }
+                    if !details.offers.is_empty() {
+                        return Some((page.document, details));
+                    }
+                    restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
+                    return None;
+                }
+                // After “Confirmar” the page is left as it is for the person: a restart is only offered.
+                BookingRecoveryStatus::Unavailable if applied => {
+                    restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
+                    return None;
+                }
+                BookingRecoveryStatus::Unavailable => {
+                    let resumed = dispatch(handler, BookingAction::Restart, &page.document, expires, Duration::from_secs(15), current);
+                    if resumed {
+                        let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+                            "text":tr("⚠️ Не удалось подтвердить запись. Поиск продолжается.", language)}), current);
+                    } else {
+                        restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
+                    }
+                    return None;
+                }
+                BookingRecoveryStatus::Expired => {
+                    restart_button(telegram, http, chat, &page.document, handler, language, expires, current);
+                    return None;
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(750));
+    }
+    let _ = telegram.call(http, "sendMessage", json!({"chat_id":chat,
+        "text":tr("⚠️ Не удалось подтвердить запись. Проверьте текущую страницу.", language)}), current);
     None
 }
 
@@ -174,7 +190,7 @@ fn dispatch(
     }) && response.recv_timeout(timeout + RESULT_GRACE).unwrap_or(false)
 }
 /// Covers the worker's last poll (150 ms) and its last browser call (up to 2 s) after its deadline.
-const RESULT_GRACE: Duration = Duration::from_secs(3);
+pub(super) const RESULT_GRACE: Duration = Duration::from_secs(3);
 
 fn read_browser<T>(
     handler: &BookingHandler, action: impl FnOnce(mpsc::SyncSender<Option<T>>) -> BookingAction,
@@ -192,7 +208,7 @@ fn read_browser<T>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn restart_button(
+pub(super) fn restart_button(
     telegram: &Telegram, http: &HttpDelivery, chat: i64, document: &str,
     handler: &BookingHandler, language: &str, expires: Instant, current: impl Fn() -> bool,
 ) {
@@ -224,18 +240,18 @@ fn restart_button(
     clear_decline(telegram, http, chat, id);
 }
 
-fn clear_decline(telegram: &Telegram, http: &HttpDelivery, chat: i64, message: i64) {
+pub(super) fn clear_decline(telegram: &Telegram, http: &HttpDelivery, chat: i64, message: i64) {
     let _ = telegram.call(http, "editMessageReplyMarkup", json!({
         "chat_id":chat,"message_id":message,"reply_markup":{"inline_keyboard":[]}
     }), || true);
 }
 
-fn valid_code(code: &str) -> bool {
+pub(super) fn valid_code(code: &str) -> bool {
     (1..=16).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// The message a private text replies to, its own id and its text.
-fn private_text(update: &Value, chat: i64) -> Option<(Option<i64>, Option<i64>, &str)> {
+pub(super) fn private_text(update: &Value, chat: i64) -> Option<(Option<i64>, Option<i64>, &str)> {
     let message = &update["message"];
     if message["chat"]["id"].as_i64() != Some(chat) || message["chat"]["type"] != "private"
         || message["from"]["id"].as_i64() != Some(chat)
@@ -245,7 +261,7 @@ fn private_text(update: &Value, chat: i64) -> Option<(Option<i64>, Option<i64>, 
     Some((message["reply_to_message"]["message_id"].as_i64(), message["message_id"].as_i64(), message["text"].as_str()?.trim()))
 }
 
-fn send_photo(
+pub(super) fn send_photo(
     telegram: &Telegram, http: &HttpDelivery, chat: i64, image: &str, caption: &str, keyboard: &Value,
     current: impl Fn() -> bool,
 ) -> Result<i64, NotificationError> {

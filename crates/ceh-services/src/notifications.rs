@@ -78,6 +78,8 @@ pub struct NotificationStateInput {
     pub finished: bool,
     pub offices: Vec<String>,
     pub booking_details: Option<Value>,
+    /// The booking page is a calendar (`DriverUpdate::calendar`).
+    pub booking_calendar: bool,
     pub booking_details_pending: bool,
     pub browser: Option<String>,
     /// What the person needs to know about a sign-in or a stopped search (the service, how they sign in, why and
@@ -106,6 +108,7 @@ impl Default for NotificationStateInput {
             finished: false,
             offices: Vec::new(),
             booking_details: None,
+            booking_calendar: false,
             booking_details_pending: false,
             browser: None,
             service: None,
@@ -152,6 +155,9 @@ pub fn notification_state(input: &NotificationStateInput) -> Value {
     });
     if let Some(details) = &input.booking_details {
         state["booking_details"] = details.clone();
+    }
+    if input.booking_calendar {
+        state["booking_calendar"] = json!(true);
     }
     if let Some(browser) = &input.browser {
         state["browser"] = json!(browser);
@@ -267,14 +273,17 @@ pub type BookingHandler = std::sync::Arc<dyn Fn(BookingRequest) -> bool + Send +
 
 pub enum BookingAction {
     Select(ceh_core::booking::Offer),
-    ReadCaptcha { offer: ceh_core::booking::Offer, response: std::sync::mpsc::SyncSender<Option<String>> },
+    ReadCaptcha { target: ceh_core::booking::BookingTarget, response: std::sync::mpsc::SyncSender<Option<String>> },
     ReadConfirmation(std::sync::mpsc::SyncSender<Option<String>>),
     ReadRecovery(std::sync::mpsc::SyncSender<Option<ceh_core::booking::BookingRecovery>>),
     Restart,
-    /// `handoff` names the button the app could not press after typing the code, left to the person.
+    /// `handoff` names the button the app could not press after typing the code, left to the person. For a day of
+    /// a calendar page, `chosen` gets the time the app picked with the number of free ones, or `None` when the day
+    /// has none left (the code stays typed).
     FillCaptcha {
-        offer: ceh_core::booking::Offer, image: String, code: zeroize::Zeroizing<String>,
+        target: ceh_core::booking::BookingTarget, image: String, code: zeroize::Zeroizing<String>,
         handoff: std::sync::mpsc::SyncSender<&'static str>,
+        chosen: std::sync::mpsc::SyncSender<Option<(ceh_core::booking::Offer, usize)>>,
     },
     Decline,
 }
@@ -293,6 +302,8 @@ pub struct DeliveryIntent {
     message: String,
     cancellation: Cancellation,
     calendar: Option<Value>,
+    /// The booking page is a calendar: the CAPTCHA goes out at once and a day is booked (`day_prompt`).
+    calendar_days: bool,
     booking_document: Option<String>,
     language: String,
 }
@@ -432,6 +443,7 @@ impl NotificationPlanner {
                 cancellation: self.cancellation.clone(),
                 calendar: (channel == "telegram" && event == "booking")
                     .then(|| state["booking_details"].clone()),
+                calendar_days: state["booking_calendar"] == true,
                 booking_document: state["document"].as_str().map(str::to_owned),
                 language: language.to_owned(),
             });
@@ -1108,6 +1120,7 @@ mod calendar_choice;
 pub mod clave_prompt;
 mod outbox;
 mod captcha_prompt;
+mod day_prompt;
 pub mod bot_control;
 
 #[derive(Clone)]
@@ -1347,6 +1360,9 @@ fn deliver_with(
 ) -> Result<DeliveryOutcome, NotificationError> {
     if intent.channel == "telegram" {
         let client = Telegram::new(text(secret.value(), "token", ""))?;
+        if let Some(outcome) = deliver_day_prompt(intent, &client, http, &booking) {
+            return outcome;
+        }
         let calendar = intent.calendar.as_ref()
             .and_then(|details| calendar_choice::Calendar::from_details(details, &intent.language));
         let interactive = calendar.as_ref().and_then(|calendar| calendar.subscribe(&client).ok());
@@ -1409,6 +1425,50 @@ fn deliver_with(
             elapsed_ms: response.elapsed_ms,
         })
     }
+}
+
+/// A calendar page: the CAPTCHA and the days go to every private recipient at once, from a thread of their own that
+/// reads the CAPTCHA from the browser first (and falls back to the list of times when it cannot). Others get the text.
+fn deliver_day_prompt(
+    intent: &DeliveryIntent, client: &Telegram, http: &HttpDelivery, booking: &Option<BookingHandler>,
+) -> Option<Result<DeliveryOutcome, NotificationError>> {
+    let (handler, document, details) = (booking.clone()?, intent.booking_document.clone()?, intent.calendar.clone()?);
+    if !intent.calendar_days {
+        return None;
+    }
+    let profile = text(&intent.event, "profile", "").to_owned();
+    let prompt = day_prompt::DayPrompt::from_details(&details, &profile, &intent.language)?;
+    let private = |recipient: &Value| (recipient["type"] == "private")
+        .then(|| text(recipient, "id", "").parse::<i64>().ok()).flatten().filter(|chat| *chat > 0);
+    let recipients = intent.config["recipients"].as_array().cloned().unwrap_or_default();
+    let chats: Vec<i64> = recipients.iter().filter_map(private).collect();
+    if chats.is_empty() {
+        return None;
+    }
+    let failures = recipients.iter().filter(|recipient| private(recipient).is_none()
+        && client.send(http, text(recipient, "id", ""), &intent.message, || intent.cancellation.current()).is_err()).count();
+    let (client, http, cancellation) = (client.clone(), http.clone(), intent.cancellation());
+    let (language, expires) = (intent.language.clone(), telegram_updates::button_deadline());
+    let spawned = std::thread::Builder::new().name("ceh-telegram-days".into()).spawn(move || {
+        let current = || cancellation.current() && Instant::now() < expires;
+        if let Some(image) = day_prompt::read_captcha(&handler, &document, expires, current)
+            && prompt.run(&client, &http, &chats, &document, image, &handler, expires, cancellation.clone())
+        {
+            return;
+        }
+        let Some(calendar) = calendar_choice::Calendar::from_details(&details, &language) else { return };
+        let Ok(subscription) = calendar.subscribe(&client) else { return };
+        let summary = calendar.summary(&profile);
+        let messages = chats.iter().filter_map(|chat| client.call(&http, "sendMessage", json!({
+            "chat_id":chat, "text":summary, "reply_markup":calendar.keyboard()
+        }), current).ok()?["message_id"].as_i64().map(|message| (*chat, (message, expires)))).collect();
+        calendar.listen(client, http, summary, messages, cancellation, subscription, Some((handler, document)));
+    });
+    Some(match (spawned.is_ok(), failures) {
+        (true, 0) => Ok(DeliveryOutcome::TelegramAccepted),
+        (true, _) => Ok(DeliveryOutcome::Partial),
+        (false, _) => Ok(DeliveryOutcome::Failed),
+    })
 }
 
 /// Sends the oldest saved notification of `http`'s outbox that is still due (one per call). A function, not a

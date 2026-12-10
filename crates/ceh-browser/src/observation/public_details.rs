@@ -99,6 +99,19 @@ fn read(
         .map(str::to_owned)
         .ok_or(BrowserError::NoObservation)
 }
+/// Whether the booking page is a calendar whose table a pressed day reloads (`booking-calendar-day.js`).
+pub fn read_calendar_layout(connection: &mut BidiConnection, page: &ObservedPage) -> bool {
+    if page.observation.kind != PageKind::Booking || !page.page.snapshot.official {
+        return false;
+    }
+    let Some(source) = page.page.sources.get(page.recognition.source_frame) else { return false };
+    connection.call_before("script.callFunction", json!({
+        "target":{"realm":source.realm.as_str()},"awaitPromise":false,
+        "functionDeclaration":include_str!("booking-calendar-day.js"),
+        "arguments":[{"type":"string","value":r#"{"phase":"layout"}"#}]
+    }), Instant::now() + Duration::from_millis(750))
+        .is_ok_and(|reply| reply["type"] == "success" && reply["result"]["value"] == true)
+}
 pub fn read_offices(
     connection: &mut BidiConnection,
     page: &ObservedPage,
@@ -123,4 +136,111 @@ pub fn read_booking(
         &read(connection, page, include_str!("public-offers.js"))?,
         office,
     )
+}
+
+#[cfg(test)]
+mod calendar_day_tests {
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    /// A calendar page as the site builds it: the month calendar, the CAPTCHA and the table of three days, which a
+    /// pressed day replaces a moment later (`$("#CitaMAP_HORAS").load('citaMapGral', ...)`).
+    const PAGE: &str = r##"<!doctype html><title>t</title><form name="procedimientos"><div id="datepicker" class="hasDatepicker"><table class="ui-datepicker-calendar"><tr>
+<td data-handler="selectDay" data-month="11" data-year="2026"><a href="#">15</a></td>
+<td data-handler="selectDay" data-month="11" data-year="2026"><a href="#">16</a></td>
+<td class="ui-datepicker-unselectable ui-state-disabled"><span>19</span></td></tr></table></div>
+<div id="comp19_captcha"><img alt="captcha" src="data:image/png;base64,AAAA"><input id="captcha" type="text"></div>
+<div id="CitaMAP_HORAS"></div></form><script>
+const cell = (column, free) => `<td class="colFecha${column}">${free ? '<a role="button" href="#">LIBRE</a>' : 'OCUPADO'}</td>`;
+const table = (days, rows) => `<table id="VistaMapa_Datatable"><thead><tr><td></td>${days.map((day, i) => `<th class="colFecha${i}">${day}/12/2026</th>`).join("")}</tr></thead><tbody>${rows.map(([time, ...free]) => `<tr><th>${time}</th>${free.map((f, i) => cell(i, f)).join("")}</tr>`).join("")}</tbody></table>`;
+CitaMAP_HORAS.innerHTML = table([15, 16, 17], [["08:00", 0, 1, 0], ["08:05", 0, 1, 1], ["12:20", 0, 0, 1]]);
+document.querySelectorAll("#datepicker a").forEach(link => link.addEventListener("click", event => {
+  event.preventDefault();
+  CitaMAP_HORAS.style.display = "none";
+  setTimeout(() => {
+    CitaMAP_HORAS.innerHTML = table([16, 17, 18], [["08:00", 1, 0, 0], ["08:05", 0, 0, 0], ["12:20", 1, 1, 0], ["12:25", 1, 0, 0]]);
+    CitaMAP_HORAS.style.display = "";
+  }, 300);
+}));
+</script>"##;
+
+    fn serve() -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buffer = [0u8; 2048];
+                let _ = stream.read(&mut buffer);
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{PAGE}", PAGE.len());
+            }
+        });
+        host
+    }
+
+    fn call(browser: &mut crate::firefox::OwnedFirefox, function: &str, arguments: serde_json::Value) -> serde_json::Value {
+        let context = browser.context().to_owned();
+        browser.connection().call("script.callFunction", json!({
+            "target":{"context":context},"awaitPromise":false,"functionDeclaration":function,"arguments":arguments
+        })).unwrap()
+    }
+
+    /// Presses a day as the site would see it and reads the free times before and after the table is replaced.
+    fn the_calendar_day_script_reads_the_reloaded_table(mut browser: crate::firefox::OwnedFirefox) {
+        let host = serve();
+        let context = browser.context().to_owned();
+        browser.connection().call("browsingContext.navigate", json!({"context":context,"url":format!("http://{host}/"),"wait":"complete"})).unwrap();
+        // The page is served locally: the script's check of the site's origin is the one thing left out.
+        let script = include_str!("booking-calendar-day.js")
+            .replace(r#"location.origin !== "https://icp.administracionelectronica.gob.es""#, "false");
+        let ask = |browser: &mut crate::firefox::OwnedFirefox, payload: serde_json::Value| {
+            call(browser, &script, json!([{"type":"string","value":payload.to_string()}]))
+        };
+        let free = |reply: serde_json::Value| serde_json::from_str::<serde_json::Value>(reply["result"]["value"].as_str().unwrap()).unwrap();
+        assert_eq!(ask(&mut browser, json!({"phase":"layout"}))["result"]["value"], true);
+        assert_eq!(free(ask(&mut browser, json!({"phase":"free","date":null}))), json!({"date":"2026-12-16","times":["08:00","08:05"]}));
+        assert_eq!(free(ask(&mut browser, json!({"phase":"free","date":"2026-12-15"}))), json!({"date":"2026-12-15","times":[]}));
+        assert_eq!(ask(&mut browser, json!({"phase":"day","date":"2026-12-19"}))["result"]["type"], "null", "a disabled day");
+        let before = ask(&mut browser, json!({"phase":"table"}))["result"]["sharedId"].as_str().unwrap().to_owned();
+        let link = ask(&mut browser, json!({"phase":"day","date":"2026-12-16"}));
+        assert_eq!(link["result"]["type"], "node");
+        // A plain click here; the app presses the day with its trusted cursor and click.
+        call(&mut browser, "link => link.click()", json!([{"sharedId":link["result"]["sharedId"]}]));
+        assert_eq!(ask(&mut browser, json!({"phase":"table"}))["result"]["type"], "null", "the table is hidden while the day loads");
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            let reply = ask(&mut browser, json!({"phase":"table"}));
+            if reply["result"]["sharedId"].as_str().is_some_and(|shared| shared != before) { break }
+            assert!(Instant::now() < until, "the table was not replaced");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(free(ask(&mut browser, json!({"phase":"free","date":"2026-12-16"}))), json!({"date":"2026-12-16","times":["08:00","12:20","12:25"]}));
+        assert_eq!(free(ask(&mut browser, json!({"phase":"free","date":"2026-12-18"}))), json!({"date":"2026-12-18","times":[]}));
+        let _ = browser.stop();
+    }
+
+    #[test]
+    #[ignore = "launches the installed Firefox"]
+    fn firefox_reads_the_free_times_of_a_pressed_calendar_day() {
+        use crate::firefox::{FirefoxInstallation, OwnedFirefox, ProfileLease};
+        let Ok(installation) = FirefoxInstallation::discover() else { crate::skip_missing_browser("Firefox"); return };
+        let runtime = tempfile::tempdir().unwrap();
+        let lease = ProfileLease::temporary(runtime.path()).unwrap();
+        the_calendar_day_script_reads_the_reloaded_table(
+            OwnedFirefox::start(&installation, lease, false, &std::sync::atomic::AtomicBool::new(false)).unwrap());
+    }
+
+    #[test]
+    #[ignore = "launches the installed Chrome"]
+    fn chrome_reads_the_free_times_of_a_pressed_calendar_day() {
+        use crate::firefox::{OwnedFirefox, ProfileKind, ProfileLease};
+        let Ok(installation) = crate::chromium::ChromiumInstallation::discover(ProfileKind::Chrome) else {
+            crate::skip_missing_browser("Chrome");
+            return;
+        };
+        let runtime = tempfile::tempdir().unwrap();
+        let lease = ProfileLease::temporary_kind(runtime.path(), ProfileKind::Chrome).unwrap();
+        the_calendar_day_script_reads_the_reloaded_table(
+            OwnedFirefox::start_chromium(&installation, lease, &std::sync::atomic::AtomicBool::new(false)).unwrap());
+    }
 }

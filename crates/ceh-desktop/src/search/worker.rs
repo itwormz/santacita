@@ -810,22 +810,23 @@ fn run_owned(
                                     let _ = response.try_send(number);
                                     continue;
                                 }
-                                BookingAction::ReadCaptcha { offer, response } => {
+                                BookingAction::ReadCaptcha { target, response } => {
                                     let image = (driver.control().mode() == ControlMode::Manual)
-                                        .then(|| driver.booking_captcha(browser.connection(), &request.document, offer, request.expires))
+                                        .then(|| driver.booking_captcha(browser.connection(), &request.document, target, request.expires))
                                         .flatten();
                                     let _ = response.try_send(image);
                                     diagnostics.booking_page(browser.connection(), &context, "captcha_read");
                                     continue;
                                 }
-                                BookingAction::FillCaptcha { offer, image, code, handoff } => {
+                                BookingAction::FillCaptcha { target, image, code, handoff, chosen } => {
                                     use ceh_browser::session_driver::BookingSubmit;
                                     let started = Instant::now();
                                     diagnostics.telegram_booking_stage("reply_received", started);
                                     let outcome = if driver.control().mode() == ControlMode::Manual {
                                         driver.submit_booking_captcha(browser.connection(), &context, &request.document,
-                                            offer, image, code, request.expires, || !cancelled.load(Ordering::Acquire),
-                                            |stage| diagnostics.telegram_booking_stage(stage, started))
+                                            target, image, code, request.expires, || !cancelled.load(Ordering::Acquire),
+                                            |stage| diagnostics.telegram_booking_stage(stage, started),
+                                            |picked| { let _ = chosen.try_send(picked.map(|(offer, free)| (offer.clone(), free))); })
                                     } else {
                                         BookingSubmit::Failed
                                     };
@@ -833,7 +834,7 @@ fn run_owned(
                                     if let BookingSubmit::Unclicked(button) = outcome {
                                         diagnostics.telegram_booking_stage("handed_to_person", started);
                                         let _ = handoff.try_send(button);
-                                    } else if !applied {
+                                    } else if !applied && outcome != BookingSubmit::DayEmpty {
                                         diagnostics.telegram_booking_stage("submission_unconfirmed", started);
                                     }
                                     let _ = request.result.send(applied);
@@ -1483,6 +1484,7 @@ fn run_owned(
                         attention: true,
                         booking_handoff: true,
                         booking_details: Some(details.clone()),
+                        booking_calendar: after.calendar,
                         booking_details_pending: false,
                         ..Default::default()
                     });

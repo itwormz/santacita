@@ -187,6 +187,10 @@ pub mod civil {
         pub fn day(self) -> i8 {
             self.0.day()
         }
+        /// The day of the week, 1 for Monday to 7 for Sunday.
+        pub fn weekday_number(self) -> i8 {
+            self.0.weekday().to_monday_one_offset()
+        }
         /// The date `days` later (negative for earlier), or `None` outside the
         /// representable range. One verb covers yesterday, tomorrow and a walk
         /// over a span of days.
