@@ -101,18 +101,19 @@ impl DayPrompt {
         let button = |text: String, action: &str| json!({"text":text,"callback_data":format!("{}{action}", self.prefix)});
         let mark = |chosen: bool, text: String| if chosen { format!("✅ {text}") } else { text };
         let mut rows = vec![vec![button(mark(self.choice == Choice::Any, tr("🎲 Любой день", &self.language)), "any")]];
-        rows.extend(self.days.iter().enumerate().map(|(index, (day, free))| {
-            vec![button(mark(self.choice == Choice::Day(day.clone()), self.label(day, *free)), &index.to_string())]
+        // A day's button names its date: a press that comes after the list changed still means that day.
+        rows.extend(self.days.iter().map(|(day, free)| {
+            vec![button(mark(self.choice == Choice::Day(day.clone()), self.label(day, *free)), day)]
         }));
         rows.push(vec![button(format!("✕ {}", tr("Отказаться от ситы", &self.language)), "decline")]);
         json!({"inline_keyboard":rows})
     }
 
-    /// A pressed button: the new choice, or `None` for one this prompt does not know.
+    /// A pressed button: the new choice, or `None` for one this prompt does not know or a day it no longer offers.
     fn press(&mut self, action: &str) -> Option<()> {
         self.choice = match action {
             "any" => Choice::Any,
-            index => Choice::Day(self.days.get(index.parse::<usize>().ok()?)?.0.clone()),
+            day => Choice::Day(self.days.iter().find(|(listed, _)| listed == day)?.0.clone()),
         };
         self.note = None;
         Some(())
@@ -362,7 +363,8 @@ mod tests {
     #[test]
     fn a_day_that_ran_out_leaves_the_list_and_asks_for_another() {
         let mut prompt = prompt();
-        prompt.press("1").unwrap();
+        prompt.press("2026-12-16").unwrap();
+        assert_eq!(prompt.keyboard()["inline_keyboard"][2][0]["callback_data"].as_str().unwrap(), format!("{}2026-12-16", prompt.prefix));
         assert_eq!(prompt.target(), Some(BookingTarget::Day(Some("2026-12-16".into()))));
         assert!(prompt.keyboard()["inline_keyboard"][2][0]["text"].as_str().unwrap().starts_with("✅ Среда"));
         prompt.ran_out("2026-12-16");
@@ -373,7 +375,9 @@ mod tests {
         assert!(prompt.caption().contains("👇 Код получен."));
         prompt.press("any").unwrap();
         assert_eq!(prompt.target(), Some(BookingTarget::Day(None)));
-        assert!(prompt.press("7").is_none());
+        // A press from the old list names the day that ran out: it no longer chooses anything.
+        assert!(prompt.press("2026-12-16").is_none());
+        assert!(prompt.press("1").is_none());
         // No day of the table had a free time: none is left to offer.
         prompt.ran_out("");
         assert!(prompt.days.is_empty());
