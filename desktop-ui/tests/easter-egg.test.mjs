@@ -6,6 +6,6 @@ test('escape destination remains inside the board, including compact sizes',()=>
 });
 test('keeps fifteen original proverbs per language and a safe fallback',()=>{
  const lists=JSON.parse(readFileSync(new URL('../src/proverbs.json',import.meta.url)));
- for(const lang of ['ru','en','es']){assert.equal(lists[lang].length,15);assert.equal(new Set(lists[lang]).size,15);assert.equal(proverb(lang,()=>0),lists[lang][0]);}
+ for(const lang of ['ru','en','es','zh']){assert.equal(lists[lang].length,15);assert.equal(new Set(lists[lang]).size,15);assert.equal(proverb(lang,()=>0),lists[lang][0]);}
  assert.equal(proverb('unknown',()=>0),lists.en[0]);
 });

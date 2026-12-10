@@ -64,6 +64,22 @@ const RU: [&str; 14] = [
     "Действий выполнено",
     "Страниц обработано",
 ];
+const ZH: [&str; 14] = [
+    "预约成功",
+    "天搜索",
+    "检查次数",
+    "有效搜索",
+    "办事处出现次数",
+    "不同办事处",
+    "预约页面",
+    "首次出现可用时间",
+    "服务器错误",
+    "HTTP 429 响应",
+    "拦截次数",
+    "从头开始的轮数",
+    "已执行操作",
+    "已处理页面",
+];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportError {
     InvalidAppointment,
@@ -211,6 +227,8 @@ fn duration(value: &Value, language: &str) -> String {
     let minutes = (seconds as u64) / 60;
     let (hour, minute) = if language == "ru" {
         ("ч", "мин")
+    } else if language == "zh" {
+        ("小时", "分钟")
     } else {
         ("h", "min")
     };
@@ -236,6 +254,7 @@ pub fn public_duration(achievement: &Value, language: &str) -> String {
         return match language {
             "ru" => "<1 дня поиска",
             "es" => "<1 día de búsqueda",
+            "zh" => "搜索不到一天",
             _ => "<1 day of searching",
         }
         .into();
@@ -255,6 +274,7 @@ pub fn public_duration(achievement: &Value, language: &str) -> String {
             "{days} {} de búsqueda",
             if days == 1 { "día" } else { "días" }
         ),
+        "zh" => format!("搜索 {days} 天"),
         _ => format!(
             "{days} {} of searching",
             if days == 1 { "day" } else { "days" }
@@ -265,6 +285,7 @@ fn labels(language: &str) -> &'static [&'static str; 14] {
     match language {
         "ru" => &RU,
         "es" => &ES,
+        "zh" => &ZH,
         _ => &EN,
     }
 }
@@ -272,6 +293,7 @@ fn credit(language: &str) -> &'static str {
     match language {
         "ru" => "Получено с помощью SantaCita",
         "es" => "Conseguido con SantaCita",
+        "zh" => "通过 SantaCita 获得",
         _ => "Obtained with SantaCita",
     }
 }

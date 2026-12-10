@@ -499,7 +499,7 @@ mod tests {
 
     #[test]
     fn the_start_text_is_translated() {
-        for language in ["en", "es"] {
+        for language in ["en", "es", "zh"] {
             assert_ne!(tr(START_TEXT, language), START_TEXT, "{language}");
         }
     }

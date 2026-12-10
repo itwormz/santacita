@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::path::Path;
 fn language(value: &str) -> Result<(), &'static str> {
-    if ["ru", "en", "es"].contains(&value) {
+    if ["ru", "en", "es", "zh"].contains(&value) {
         Ok(())
     } else {
         Err("export_invalid")
@@ -169,6 +169,7 @@ impl NativeExports {
                 let title = match lang {
                     "ru" => "Сохранить .ics",
                     "es" => "Guardar .ics",
+                    "zh" => "保存 .ics",
                     _ => "Save .ics",
                 };
                 let Some(path) = rfd::FileDialog::new()
@@ -199,6 +200,7 @@ impl NativeExports {
                 let title = match lang {
                     "ru" => "Сохранить PNG",
                     "es" => "Guardar PNG",
+                    "zh" => "保存 PNG",
                     _ => "Save PNG",
                 };
                 let Some(path) = rfd::FileDialog::new()
