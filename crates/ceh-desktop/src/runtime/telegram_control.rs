@@ -165,7 +165,7 @@ pub(super) fn start(window: WebviewWindow) {
                     && previous != Some(revision)
                 {
                     previous = Some(revision);
-                    if let Ok(data) = ceh_desktop::bootstrap(&runtime.root, "ru")
+                    if let Ok(data) = ceh_desktop::bootstrap(&runtime.root, ceh_desktop::system_language())
                         && let Some(profile) = data
                             .profiles
                             .iter()

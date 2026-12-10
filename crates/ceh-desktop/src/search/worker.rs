@@ -572,7 +572,7 @@ fn run_owned(
     let mut diagnostics = crate::search_diagnostics::SearchDiagnostics::new(
         root, session.as_str().to_owned(), profile, header,
     );
-    let initial_preferences = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru").ok();
+    let initial_preferences = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language()).ok();
     diagnostics.set_enabled(initial_preferences.as_ref().is_some_and(|bundle| bundle.preferences.diagnostics),
         browser.connection(), &mut driver, &context);
     // Only the new owned about:blank context receives this initial GET.
@@ -725,7 +725,7 @@ fn run_owned(
             }
             // The settings, at most every 3 s: at the top of every pass, so a page that never answers still gets them.
             if preferences_at.elapsed() >= Duration::from_secs(3) {
-                if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), "ru") {
+                if let Ok(bundle) = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), crate::catalog(), crate::system_language()) {
                     sound_enabled = bundle.preferences.sound;
                     crate::keep_awake::KeepAwake::follow(&mut keep_awake, bundle.preferences.prevent_sleep);
                     diagnostics.set_enabled(bundle.preferences.diagnostics, browser.connection(), &mut driver, &context);

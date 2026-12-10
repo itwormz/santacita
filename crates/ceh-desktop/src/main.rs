@@ -34,7 +34,7 @@ fn desktop_bootstrap(
     runtime: State<'_, DesktopRuntime>,
 ) -> Result<Bootstrap, &'static str> {
     authorize(&window)?;
-    let mut data = bootstrap(&runtime.root, "ru")?;
+    let mut data = bootstrap(&runtime.root, ceh_desktop::system_language())?;
     data.preview_source = runtime.preview_source;
     // Native window appearance is cosmetic; it must not hide valid profiles on failure.
     let _ = ceh_desktop::window_theme::apply(&window, data.preferences.dark);
@@ -220,7 +220,7 @@ async fn check_updates(window: WebviewWindow,runtime:State<'_,DesktopRuntime>)->
     authorize(&window)?;
     let root=runtime.root.clone();let current=env!("CARGO_PKG_VERSION");
     let latest=tauri::async_runtime::spawn_blocking(move||{
-        let include_beta=ceh_desktop::bootstrap(&root,"ru")?.preferences.beta_updates;
+        let include_beta=ceh_desktop::bootstrap(&root,ceh_desktop::system_language())?.preferences.beta_updates;
         ceh_services::updates::fetch_latest_for(include_beta).map_err(|_|"updates_unavailable")
     }).await.map_err(|_|"updates_unavailable")??;
     Ok(UpdateStatus{current,available:latest.as_ref().is_some_and(|latest|ceh_services::updates::newer(&latest.version,current)),latest:latest.map(|latest|latest.version)})
@@ -230,7 +230,7 @@ async fn check_updates(window: WebviewWindow,runtime:State<'_,DesktopRuntime>)->
 fn update_download(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) -> Result<(), &'static str> {
     authorize(&window)?;
     let dir = runtime.root.join("data").join("updates");
-    let include_beta=ceh_desktop::bootstrap(&runtime.root,"ru")?.preferences.beta_updates;
+    let include_beta=ceh_desktop::bootstrap(&runtime.root,ceh_desktop::system_language())?.preferences.beta_updates;
     if runtime.update.start_channel(env!("CARGO_PKG_VERSION"), dir,include_beta) { Ok(()) } else { Err("update_busy") }
 }
 #[tauri::command]
@@ -250,7 +250,7 @@ fn update_cancel(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) -> R
 async fn update_install(window: WebviewWindow, runtime: State<'_, DesktopRuntime>) -> Result<(), &'static str> {
     authorize(&window)?;
     let path = runtime.update.install_path().ok_or("update_not_ready")?;
-    let include_beta=ceh_desktop::bootstrap(&runtime.root,"ru")?.preferences.beta_updates;
+    let include_beta=ceh_desktop::bootstrap(&runtime.root,ceh_desktop::system_language())?.preferences.beta_updates;
     let to_verify=path.clone();
     tauri::async_runtime::spawn_blocking(move||ceh_services::updates::verify_download(&to_verify,include_beta))
         .await.map_err(|_|"update_install_failed")?.map_err(|_|"update_install_failed")?;
@@ -344,7 +344,7 @@ async fn save_profile(
     let path = runtime.root.join("tasks.yml");
     // Which settings this save changes (names only, and the browser), for the report a person may copy later.
     let before = id.as_deref().and_then(|id| {
-        ceh_store::profiles::read_profiles(&path, ceh_desktop::catalog(), "ru").ok()?.profiles.into_iter()
+        ceh_store::profiles::read_profiles(&path, ceh_desktop::catalog(), ceh_desktop::system_language()).ok()?.profiles.into_iter()
             .find(|loaded| loaded.validation.normalized.id == id)
             .and_then(|loaded| serde_json::to_value(&loaded.validation.normalized).ok())
     });
@@ -486,7 +486,7 @@ async fn save_preferences(
     preferences: ceh_store::profiles::DesktopPreferences,
 ) -> Result<(), &'static str> {
     authorize(&window)?;
-    let channel_changed=ceh_desktop::bootstrap(&runtime.root,"ru")?.preferences.beta_updates!=preferences.beta_updates;
+    let channel_changed=ceh_desktop::bootstrap(&runtime.root,ceh_desktop::system_language())?.preferences.beta_updates!=preferences.beta_updates;
     if channel_changed && runtime.update.status().phase==ceh_desktop::update_job::Phase::Downloading{return Err("update_busy");}
     let dark = preferences.dark;
     let sound_enabled = preferences.sound;
@@ -1041,7 +1041,7 @@ fn main() {
             let _ = std::thread::Builder::new()
                 .name("ceh-storage".into())
                 .spawn(move || { let _ = ceh_store::migrate::tidy_existing(&database); });
-            let dark = bootstrap(&root, "ru")
+            let dark = bootstrap(&root, ceh_desktop::system_language())
                 .map(|data| data.preferences.dark)
                 .unwrap_or(true);
             ceh_desktop::app_events::record(&root, "app_started", serde_json::json!({"version": env!("CARGO_PKG_VERSION")}));

@@ -359,6 +359,26 @@ pub fn counts_as_check(action: ceh_core::model::ActionKind) -> bool {
 pub fn catalog() -> &'static ProfileCatalog {
     &CATALOG
 }
+/// Interface languages the app is translated into.
+pub const LANGUAGES: [&str; 4] = ["ru", "en", "es", "zh"];
+
+/// The language a profile without its own choice opens in: the first system locale the app is translated into, else English.
+pub fn system_language() -> &'static str {
+    static LANGUAGE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    LANGUAGE.get_or_init(|| pick_language(sys_locale::get_locales()))
+}
+
+/// The first of `locales` (BCP 47 tags, most preferred first) whose language is translated, else English.
+pub fn pick_language(locales: impl IntoIterator<Item = String>) -> &'static str {
+    locales
+        .into_iter()
+        .find_map(|tag| {
+            let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
+            LANGUAGES.into_iter().find(|language| *language == primary)
+        })
+        .unwrap_or("en")
+}
+
 pub fn bootstrap(root: &Path, language: &str) -> Result<Bootstrap, &'static str> {
     let bundle = read_profiles(&root.join("tasks.yml"), catalog(), language)
         .map_err(|_| "profiles_unavailable")?;
@@ -425,7 +445,7 @@ pub struct ProfileEditor {
 }
 pub fn profile_editor(root: &Path, id: Option<&str>) -> Result<ProfileEditor, &'static str> {
     use ceh_core::profiles::ProfileDraft;
-    let bundle = read_profiles(&root.join("tasks.yml"), catalog(), "ru")
+    let bundle = read_profiles(&root.join("tasks.yml"), catalog(), crate::system_language())
         .map_err(|_| "profiles_unavailable")?;
     let draft = if let Some(id) = id {
         bundle
@@ -526,7 +546,7 @@ pub fn profile_statistics_at(
     id: &str,
     now: Timestamp,
 ) -> Result<Option<ceh_store::statistics::Dashboard>, &'static str> {
-    let profiles = bootstrap(root, "ru")?;
+    let profiles = bootstrap(root, crate::system_language())?;
     if !profiles.profiles.iter().any(|profile| profile.id == id) {
         return Err("profile_not_found");
     }
@@ -557,7 +577,7 @@ pub fn profile_statistics_at(
     };
     let appointment_budget = ceh_store::appointment_budget::BudgetStore::load_profile(&root.join("data"), id)
         .ok().flatten().and_then(|mut budget| {
-            let loaded = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), catalog(), "ru").ok()?;
+            let loaded = ceh_store::profiles::read_profiles(&root.join("tasks.yml"), catalog(), crate::system_language()).ok()?;
             let policy = loaded.profiles.into_iter().find(|p| p.validation.normalized.id == id)?.appointment_policy?;
             serde_json::to_value(budget.summary(now, &policy, false)).ok()
         });
@@ -596,7 +616,7 @@ fn budget_profile(
     root: &Path,
     id: &str,
 ) -> Result<(ceh_core::profiles::ProfileDraft, Option<ceh_core::appointment_budget::AppointmentPolicy>), &'static str> {
-    let bundle = read_profiles(&root.join("tasks.yml"), catalog(), "ru").map_err(|_| "profiles_unavailable")?;
+    let bundle = read_profiles(&root.join("tasks.yml"), catalog(), crate::system_language()).map_err(|_| "profiles_unavailable")?;
     let loaded = bundle
         .profiles
         .into_iter()
