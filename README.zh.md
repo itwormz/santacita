@@ -28,7 +28,7 @@
 [![在 GitHub 上支持](https://img.shields.io/badge/%E5%9C%A8%20GitHub%20%E4%B8%8A%E6%94%AF%E6%8C%81-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![加密货币捐赠](https://img.shields.io/badge/%E5%8A%A0%E5%AF%86%E8%B4%A7%E5%B8%81%E6%8D%90%E8%B5%A0-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-SantaCita 是一款桌面应用，帮助你预约 Toma de huellas / TIE、Autorización de regreso，以及领取已制好的证件（Recogida de TIE）。它会自行打开预约网站并持续查看，在需要时填写你的资料，并带你进入选择 cita 的页面，同时不超出网站的限制。时间由你选择，CAPTCHA 由你识别。在已关联的 Telegram 聊天中回复 CAPTCHA，即表示授权预约该时段。
+SantaCita 是一款桌面应用，帮助你预约 Toma de huellas / TIE、Autorización de regreso，以及领取已制好的证件（Recogida de TIE）。它会自行打开预约网站并持续查看，在需要时填写你的资料，并带你进入选择 cita 的页面，同时不超出网站的限制。时间由你选择（日历页面上选择日期），CAPTCHA 由你识别。在已关联的 Telegram 聊天中回复 CAPTCHA，即表示授权预约该时段。
 
 应用使用你电脑上已经安装的浏览器。
 
@@ -66,7 +66,7 @@ SantaCita 默认的基础每日次数是 **每天 10 次检查**。这是应用�
 1. 从 [Releases](https://github.com/itwormz/santacita/releases) 下载适用于你系统的最新版本并安装（见下方“安装”）。
 2. 创建一份资料：省份、业务、登录方式（Recogida de TIE 则是保管你证件的办事处）和申请人资料。
 3. 开始搜索，并在打开的浏览器中登录网站。
-4. 出现 cita 后，选择办事处和时间。在浏览器中完成操作，或在已关联的 Telegram 私人聊天中回复当前的 CAPTCHA。
+4. 出现 cita 后，选择办事处和时间（日历页面上选择日期）。在浏览器中完成操作，或在已关联的 Telegram 私人聊天中回复当前的 CAPTCHA。
 
 ## ✨ 功能
 
@@ -95,7 +95,7 @@ SantaCita 会在你的浏览器中打开一个单独的配置：不会动你日�
 
 - 机器人打开网站、登录并到达申请人表单，然后等待“没号”提示消失，并按你设置的暂停时间刷新页面。
 - 出现 cita 时，它会填写你的资料并继续进入选择步骤。如果只有一个可用办事处，它会自己选中。如果有多个，请在浏览器中选择，或在已开启办事处提醒的、已关联的 Telegram 私人聊天中选择。以第一条有效的 Telegram 回复为准。
-- 在 Telegram 中，回复当前的 CAPTCHA 即表示授权预约所选时段：SantaCita 会填写预约页面、勾选必选项、点击“Confirmar”，并在 ICP 确认后发送预约号（“Nº de Justificante de cita”）。如果验证码错误，只要该时间仍可选，它会再次选择同一时间并发送新的 CAPTCHA。CAPTCHA 下方的按钮用于拒绝该预约。点击“Confirmar”后，页面会保持原样打开，方便你自行核对和保存。
+- 在 Telegram 中，回复当前的 CAPTCHA 即表示授权预约所选时段：SantaCita 会填写预约页面、勾选必选项、点击“Confirmar”，并在 ICP 确认后发送预约号（“Nº de Justificante de cita”）。如果页面显示日历，CAPTCHA 会立即与有空余 cita 的日期一同发送：验证码将预约所选日期（默认任意日期）的 cita，具体时间由 SantaCita 在空余时间中选择。如果该日期已没有空余时间，SantaCita 会告知你，并保留验证码，等你选择其他日期；验证码错误时，会发送新的 CAPTCHA 以及仍有空余的日期。对于你选择的时段，如果验证码错误，只要该时间仍可选，它会再次选择同一时间并发送新的 CAPTCHA。CAPTCHA 下方的按钮用于拒绝该预约。点击“Confirmar”后，页面会保持原样打开，方便你自行核对和保存。
 
 机器人如何应对“没号”，在资料中设置：
 

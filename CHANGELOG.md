@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.18
+
+### New
+
+- When the booking page shows a calendar, the CAPTCHA goes to Telegram at once with the days that have free citas, “Any day” chosen by default. Your code books a cita on the chosen day: SantaCita presses the day, picks one of its free times (not the very first ones, which other bookers take first) and reserves it, each step in its own message. If the day has no free times left, it says so, removes that day and keeps your code for the next day you choose. The clicks of this booking are quicker, while the cursor still moves like a person's.
+
 ## 0.4.17
 
 ### New

@@ -6,7 +6,7 @@ Read README.md, CHANGELOG.md and relevant modules before changing behavior.
 
 ## Behavior boundaries
 
-- The person selects the slot and reads the CAPTCHA. In Telegram, their reply to the current CAPTCHA prompt authorizes booking that slot. Preserve the user's scroll, input and current page during handoff and pause; do not capture screenshots then, except the read-only booking-page captures right after an action the person asked for from Telegram. After “Confirmar” never navigate away: the person reviews the confirmation page.
+- The person selects the slot and reads the CAPTCHA. In Telegram, their reply to the current CAPTCHA prompt authorizes booking that slot; on a calendar page it authorizes a day (any day of the table by default), and the app picks a free time of it. Preserve the user's scroll, input and current page during handoff and pause; do not capture screenshots then, except the read-only booking-page captures right after an action the person asked for from Telegram. After “Confirmar” never navigate away: the person reviews the confirmation page.
 - Exactly one valid office can be selected automatically; multiple offices require user choice. Recogida selects only the office set in the profile. Fill applicant data before requesting an appointment.
 - Recogida has no sign-in and a daily limit of attempts: spend them by the planned day, enter the applicant's data only when an attempt is due and wait on the office page in between.
 - Recognize the actual document before acting. Embedded session-expiry messages take precedence over surrounding forms.

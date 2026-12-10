@@ -83,6 +83,31 @@ fn an_abandoned_best_effort_command_keeps_the_connection_and_its_late_answer_is_
     server.join().unwrap();
 }
 #[test]
+fn several_abandoned_commands_have_all_their_late_answers_skipped() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        let mut read = || serde_json::from_str::<serde_json::Value>(&ws.read().unwrap().into_text().unwrap()).unwrap();
+        let (first, second) = (read(), read());
+        let third = read();
+        // Both probes the client gave up on answer late, before the command it waits for now.
+        for id in [&first["id"], &second["id"]] {
+            ws.send(Message::Text(json!({"type":"success","id":id,"result":{}}).to_string().into())).unwrap();
+        }
+        ws.send(Message::Text(json!({"type":"success","id":third["id"],"result":{"fixture":"next"}}).to_string().into())).unwrap();
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(2)).unwrap();
+    for _ in 0..2 {
+        let deadline = std::time::Instant::now() + Duration::from_millis(50);
+        assert_eq!(connection.call_or_abandon("script.callFunction", json!({}), deadline), Err(ProtocolError::Unavailable));
+        assert!(connection.available());
+    }
+    assert_eq!(connection.call("browsingContext.getTree", json!({})).unwrap(), json!({"fixture":"next"}));
+    server.join().unwrap();
+}
+#[test]
 fn remote_endpoint_is_rejected_before_connecting() {
     assert!(matches!(
         BidiConnection::connect(

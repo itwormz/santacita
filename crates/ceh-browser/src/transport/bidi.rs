@@ -73,6 +73,8 @@ fn epoch_ms() -> i64 {
         .unwrap_or(0)
 }
 /// Raw protocol values may contain credentials; deliberately no Debug/serialization support.
+/// How many given-up best-effort answers may be outstanding before the connection counts as failed.
+const MAX_ABANDONED: usize = 16;
 pub struct BidiConnection {
     socket: Option<WebSocket<TcpStream>>,
     /// Chrome: the same commands answered over CDP (see `cdp.rs`); `socket` is then unused.
@@ -82,8 +84,8 @@ pub struct BidiConnection {
     pending: Option<(Ticket, Instant)>,
     timeout: Duration,
     failed: bool,
-    /// A best-effort command given up on at its deadline (`call_or_abandon`): its late answer is skipped once.
-    abandoned: Option<u64>,
+    /// Best-effort commands given up on at their deadline (`call_or_abandon`): each late answer is skipped once.
+    abandoned: Vec<u64>,
     events: Vec<Value>,
     event_bytes: usize,
     /// Learning mode while a person drives: nobody reads the events then, so a flood is dropped, not fatal.
@@ -133,7 +135,7 @@ impl BidiConnection {
             pending: None,
             timeout,
             failed: false,
-            abandoned: None,
+            abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
             preserve_dialogs: false,
@@ -169,7 +171,7 @@ impl BidiConnection {
             pending: None,
             timeout,
             failed: false,
-            abandoned: None,
+            abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
             preserve_dialogs: false,
@@ -285,8 +287,8 @@ impl BidiConnection {
             let value: Value =
                 serde_json::from_str(&text).map_err(|_| ProtocolError::InvalidData)?;
             if value.get("id").is_some() {
-                if self.abandoned.is_some() && value["id"].as_u64() == self.abandoned {
-                    self.abandoned = None;
+                if let Some(index) = self.abandoned.iter().position(|id| value["id"].as_u64() == Some(*id)) {
+                    self.abandoned.swap_remove(index);
                     continue;
                 }
                 if value["id"].as_u64() != Some(ticket.0) {
@@ -354,9 +356,12 @@ impl BidiConnection {
         }
         let result = self.receive(ticket);
         // Only a wait that ran out is forgiven; a closed or garbled socket stays poisoned.
-        if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some() {
+        // A few answers may still be on their way; beyond that the browser is not answering at all.
+        if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some()
+            && self.abandoned.len() < MAX_ABANDONED
+        {
             self.failed = false;
-            self.abandoned = Some(ticket.0);
+            self.abandoned.push(ticket.0);
         }
         result
     }
@@ -377,15 +382,21 @@ impl BidiConnection {
         reach: ceh_core::input::Reach,
         size: ceh_core::input::ElementBox,
         centre: Option<(f64, f64)>,
+        pace: f64,
     ) -> ceh_core::input::ClickPlan {
         let from = centre.zip(self.cursor).map(|((cx, cy), (x, y))| {
             ((x - cx).round() as i32, (y - cy).round() as i32)
         });
-        let plan = ceh_core::input::click_plan(seed, reach, size, from);
+        let plan = ceh_core::input::click_plan_at(seed, reach, size, from, pace);
         if let Some((cx, cy)) = centre {
             self.cursor = Some((cx + plan.end.0 as f64, cy + plan.end.1 as f64));
         }
         plan
+    }
+    /// The browser did not take a planned gesture: where the pointer stopped is unknown, and the next path starts
+    /// as a session's first one rather than from a point it never reached.
+    pub(crate) fn forget_cursor(&mut self) {
+        self.cursor = None;
     }
     /// A few small cursor movements while the page is only being waited on. Does nothing (and sends nothing)
     /// unless the app drives the page and the pointer position is known. Returns the wait until the next ones.

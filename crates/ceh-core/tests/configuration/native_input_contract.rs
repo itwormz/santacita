@@ -92,6 +92,23 @@ fn a_longer_trip_takes_longer_by_fitts_law_and_steps_are_unequal() {
 }
 
 #[test]
+fn a_hurried_click_travels_faster_along_the_same_path() {
+    use ceh_core::input::{click_plan_at, HURRIED_PACE};
+    let from = (400, 120);
+    let mut ratios: Vec<f64> = (0..101u64)
+        .map(|seed| {
+            let (usual, hurried) = (click_plan(seed, OPEN, BUTTON, Some(from)), click_plan_at(seed, OPEN, BUTTON, Some(from), HURRIED_PACE));
+            assert_eq!(hurried.end, usual.end, "seed {seed}: the same point");
+            assert_eq!((hurried.hover_ms, hurried.press_ms), (usual.hover_ms, usual.press_ms), "seed {seed}: the same press");
+            assert!(hurried.moves.len() >= 8, "seed {seed}: still a path, not a jump");
+            total(&hurried) as f64 / total(&usual) as f64
+        })
+        .collect();
+    ratios.sort_by(f64::total_cmp);
+    assert!((0.45..=0.7).contains(&ratios[50]), "median ratio {}", ratios[50]);
+}
+
+#[test]
 fn hover_and_press_times_are_random_inside_their_bounds() {
     let mut hovers = std::collections::HashSet::new();
     let mut presses = std::collections::HashSet::new();

@@ -2,7 +2,7 @@
 //! No UI scripts/selectors or raw page/profile data are returned.
 use crate::{BrowserError, DispatchGate, bidi::BidiConnection, observer::PageObserver};
 use ceh_core::{
-    booking::PublicBookingDetails,
+    booking::{BookingTarget, PublicBookingDetails},
     control::{ControlMode, ControlSnapshot},
     flow::{AuthenticationMode, ClaveMethod, FlowEffect, FlowEngine, PageFacts},
     model::*,
@@ -31,6 +31,8 @@ pub struct DriverUpdate {
     pub control: ControlSnapshot,
     pub offices: Vec<String>,
     pub details: PublicBookingDetails,
+    /// The booking page is a calendar: a CAPTCHA reply books a day there, and the app picks the time.
+    pub calendar: bool,
     pub receipts: Vec<ActionReceipt>,
     pub applicant_prepared: bool,
     /// Where the flow is and what the page looked like, as names, flags and counts (`report_state`).
@@ -122,6 +124,9 @@ fn returned_node(reply: &serde_json::Value) -> Option<&str> {
         .filter(|shared| !shared.is_empty() && shared.len() <= 1024)
 }
 
+/// How long a day pressed on the calendar may take to show its free times.
+const CALENDAR_RELOAD: Duration = Duration::from_secs(5);
+
 /// How long the app looks for "Siguiente" or the reserve dialog before it leaves that click to the person.
 const HAND_OVER_AFTER: Duration = Duration::from_secs(8);
 
@@ -134,6 +139,16 @@ pub enum BookingSubmit {
     Unclicked(&'static str),
     /// Nothing more to say: a refused or reloaded page, a cancelled search or a click that did not go through.
     Failed,
+    /// The code is typed, but the day pressed on the calendar has no free time left.
+    DayEmpty,
+}
+
+/// The slot or day a booking script is asked about, as `booking-captcha.js` reads it.
+fn target_payload(target: &BookingTarget) -> serde_json::Value {
+    match target {
+        BookingTarget::Slot(offer) => serde_json::json!({"date":offer.date,"time":offer.time}),
+        BookingTarget::Day(day) => serde_json::json!({"date":day,"time":null,"day":true}),
+    }
 }
 
 /// The reasons `booking-submit.js` gives for not naming an element, as fixed stage names for the report.
@@ -439,7 +454,7 @@ impl SessionDriver {
     ) -> bool {
         self.booking_radio = None;
         self.select_booking_radio(connection, context, document, offer, expires, &current)
-            || (current() && self.booking_captcha(connection, document, offer, expires).is_some())
+            || (current() && self.booking_captcha(connection, document, &BookingTarget::Slot(offer.clone()), expires).is_some())
     }
 
     /// Apply an explicit Telegram choice to the recognized radio form without submitting it.
@@ -496,7 +511,7 @@ impl SessionDriver {
             return false;
         }
         self.think();
-        crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio)
+        crate::trusted_input::person_click(connection, &source.context, &source.realm, &radio, 1.0)
             && probe(connection, true).and_then(|reply| ticked_radio(&reply)).is_some_and(|id| {
                 self.booking_radio = id;
                 true
@@ -551,14 +566,26 @@ impl SessionDriver {
     }
 
     pub fn booking_captcha(
-        &mut self, connection: &mut BidiConnection, document: &str, offer: &ceh_core::booking::Offer, deadline: Instant,
+        &mut self, connection: &mut BidiConnection, document: &str, target: &BookingTarget, deadline: Instant,
     ) -> Option<String> {
-        self.captcha_facts(connection, document, offer, deadline)?
+        self.captcha_facts(connection, document, target, deadline)?
             .get("image")?.as_str().map(str::to_owned)
     }
 
+    /// While the CAPTCHA waits in Telegram on a calendar page, the cursor goes to rest over its field (no press, no
+    /// scroll), so that the click into it, once the code arrives, is short. Returns whether it moved.
+    pub fn approach_captcha_field(&mut self, connection: &mut BidiConnection, context: &str, document: &str, deadline: Instant) -> bool {
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return false };
+        let field = connection.call_before("script.callFunction", serde_json::json!({
+            "target":{"realm":document},"awaitPromise":false,
+            "functionDeclaration":"() => document.querySelector('#comp19_captcha input#captcha')"
+        }), deadline).ok();
+        field.as_ref().and_then(returned_node)
+            .is_some_and(|field| crate::trusted_input::person_hover(connection, context, &realm, field))
+    }
+
     fn captcha_facts(
-        &mut self, connection: &mut BidiConnection, document: &str, offer: &ceh_core::booking::Offer, deadline: Instant,
+        &mut self, connection: &mut BidiConnection, document: &str, target: &BookingTarget, deadline: Instant,
     ) -> Option<serde_json::Value> {
         if Instant::now() >= deadline {
             return None;
@@ -576,11 +603,87 @@ impl SessionDriver {
         let result = connection.call_before("script.callFunction", serde_json::json!({
             "target":{"realm":source.realm.as_str()},
             "functionDeclaration":booking_slot_script(include_str!("observation/booking-captcha.js")),
-            "arguments":[{"type":"string","value":serde_json::to_string(offer).ok()?}],
+            "arguments":[{"type":"string","value":target_payload(target).to_string()}],
             "awaitPromise":false
         }), deadline).ok()?;
         let value: serde_json::Value = serde_json::from_str(result["result"]["value"].as_str().filter(|s| s.len() <= 132 * 1024)?).ok()?;
-        (value["date"] == offer.date && value["time"] == offer.time).then_some(value)
+        let requested = target_payload(target);
+        (value["date"] == requested["date"] && value["time"] == requested["time"]).then_some(value)
+    }
+
+    /// Presses the day on the calendar, so the site reads its free times again, and picks one of them: the chosen
+    /// time with the number of free ones, `Some(Err(day))` when the pressed day has none left (an empty day: no day
+    /// of the table has any), `None` when the page could not be read or the search ended. `day` `None`: the first
+    /// day of the table with a free time. Where the site does not reload the table, the free times it already shows
+    /// are used.
+    #[allow(clippy::too_many_arguments)]
+    fn open_calendar_day(
+        &self, connection: &mut BidiConnection, context: &str, document: &str, day: Option<&str>, deadline: Instant,
+        current: &impl Fn() -> bool, progress: &mut impl FnMut(&'static str),
+    ) -> Option<Result<(ceh_core::booking::Offer, usize), String>> {
+        use serde_json::json;
+        // Read-only probes polled while the day loads: one that does not answer in time leaves the connection usable.
+        let call = |connection: &mut BidiConnection, payload: serde_json::Value| {
+            connection.call_or_abandon("script.callFunction", json!({
+                "target":{"realm":document},"awaitPromise":false,
+                "functionDeclaration":include_str!("observation/booking-calendar-day.js"),
+                "arguments":[{"type":"string","value":payload.to_string()}]
+            }), (Instant::now() + Duration::from_secs(2)).min(deadline)).ok()
+        };
+        let free = |connection: &mut BidiConnection, day: Option<&str>| -> Option<(String, Vec<String>)> {
+            let reply = call(connection, json!({"phase":"free","date":day}))?;
+            let value: serde_json::Value = serde_json::from_str(reply["result"]["value"].as_str()?).ok()?;
+            let times: Vec<String> = value["times"].as_array()?.iter().filter_map(|time| time.as_str().map(str::to_owned)).collect();
+            // No day with a free time comes without a date.
+            let date = if times.is_empty() { value["date"].as_str().unwrap_or_default() } else { value["date"].as_str()? };
+            Some((date.to_owned(), times))
+        };
+        // The day to press: the one asked for, or the first one the table shows free times for.
+        let press = match day {
+            Some(day) => day.to_owned(),
+            None => match free(connection, None)? {
+                (date, times) if !times.is_empty() => date,
+                _ => return Some(Err(String::new())),
+            },
+        };
+        let table = |connection: &mut BidiConnection| call(connection, json!({"phase":"table"}))
+            .and_then(|reply| returned_node(&reply).map(str::to_owned));
+        let before = table(connection);
+        let link = call(connection, json!({"phase":"day","date":press})).and_then(|reply| returned_node(&reply).map(str::to_owned));
+        let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return None };
+        if let Some(link) = link {
+            // The code is typed and the person already knows the day: the press follows at once, in a hurry.
+            let still = || current() && Instant::now() < deadline;
+            if !still() || !crate::trusted_input::person_click_while(connection, context, &realm, &link, ceh_core::input::HURRIED_PACE, still) {
+                return None;
+            }
+            progress("calendar_day_pressed");
+            // The site hides the table while it loads the day and then shows a new one.
+            let until = (Instant::now() + CALENDAR_RELOAD).min(deadline);
+            let reloaded = loop {
+                let now = table(connection);
+                if now.is_some() && now != before {
+                    break true;
+                }
+                if !current() || Instant::now() >= until {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            progress(if reloaded { "calendar_day_reloaded" } else { "calendar_day_not_reloaded" });
+        } else {
+            progress("calendar_day_absent");
+        }
+        if !current() {
+            return None;
+        }
+        // The day that was pressed, also for "any day": its free times are the ones the site has just given.
+        let (date, times) = free(connection, Some(&press))?;
+        let unit = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.5, |time| f64::from(time.subsec_nanos() % 1_000_000) / 1_000_000.0);
+        let Some(index) = ceh_core::booking::choose_free_slot(times.len(), unit) else { return Some(Err(press)) };
+        let count = times.len();
+        Some(Ok((ceh_core::booking::Offer { date, time: times.into_iter().nth(index)? }, count)))
     }
 
     /// The pause of a person who reads the page before the next click: the profile's delay between actions.
@@ -595,19 +698,23 @@ impl SessionDriver {
     #[allow(clippy::too_many_arguments)]
     pub fn submit_booking_captcha(
         &mut self, connection: &mut BidiConnection, context: &str, document: &str,
-        offer: &ceh_core::booking::Offer, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
-        mut progress: impl FnMut(&'static str),
+        target: &BookingTarget, image: &str, code: &str, deadline: Instant, current: impl Fn() -> bool,
+        mut progress: impl FnMut(&'static str), mut chosen: impl FnMut(Result<(&ceh_core::booking::Offer, usize), &str>),
     ) -> BookingSubmit {
         use serde_json::json;
-        use BookingSubmit::{Applied, Failed, Unclicked};
+        use BookingSubmit::{Applied, DayEmpty, Failed, Unclicked};
         if !(1..=16).contains(&code.len()) || !code.bytes().all(|c| c.is_ascii_alphanumeric()) || !current() {
             return Failed;
         }
-        let Some(facts) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
+        let Some(facts) = self.captcha_facts(connection, document, target, deadline) else { return Failed };
         if facts["image"] != image {
             return Failed;
         }
         let Ok(realm) = ceh_core::model::DocumentId::new(document) else { return Failed };
+        // On a calendar page other bookers race for the same free times: the cursor moves as fast as a person's
+        // in a hurry, and only the free time itself is read before its click.
+        let hurried = matches!(target, BookingTarget::Day(_));
+        let pace = if hurried { ceh_core::input::HURRIED_PACE } else { 1.0 };
         if facts["focused"] != true {
             // A person clicks into the field: the wheel brings it into view and the cursor travels to it.
             let field = connection.call_before("script.callFunction", json!({
@@ -616,18 +723,18 @@ impl SessionDriver {
             }), deadline).ok();
             let Some(field) = field.as_ref().and_then(returned_node).map(str::to_owned) else { return Failed };
             self.think();
-            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field) {
+            if !current() || !crate::trusted_input::person_click(connection, context, &realm, &field, pace) {
                 return Failed;
             }
         }
-        let Some(mut facts) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
+        let Some(mut facts) = self.captcha_facts(connection, document, target, deadline) else { return Failed };
         if facts["empty"] != true && facts["focused"] == true && current() {
             // After a wrong code the site shows the page again with that code still in the field: a person
             // selects it and deletes it before typing the new one.
             if !crate::trusted_input::person_clear(connection, context) {
                 return Failed;
             }
-            let Some(cleared) = self.captcha_facts(connection, document, offer, deadline) else { return Failed };
+            let Some(cleared) = self.captcha_facts(connection, document, target, deadline) else { return Failed };
             facts = cleared;
         }
         if facts["image"] != image || facts["empty"] != true || facts["focused"] != true || !current() {
@@ -639,6 +746,26 @@ impl SessionDriver {
             return Failed;
         }
         progress("code_input_dispatched");
+        // On a calendar page the time is picked now, from the free times the site gives for the day just pressed.
+        let picked;
+        let offer = match target {
+            BookingTarget::Slot(offer) => offer,
+            BookingTarget::Day(day) => {
+                match self.open_calendar_day(connection, context, document, day.as_deref(), deadline, &current, &mut progress) {
+                    Some(Ok((offer, free))) => {
+                        chosen(Ok((&offer, free)));
+                        picked = offer;
+                        &picked
+                    }
+                    Some(Err(empty)) if current() => {
+                        progress("calendar_day_empty");
+                        chosen(Err(&empty));
+                        return DayEmpty;
+                    }
+                    _ => return Failed,
+                }
+            }
+        };
         // Why the page last refused a phase: the stage recorded when the wait for that phase runs out.
         let refused = std::cell::Cell::new("target_unread");
         let radio = self.booking_radio.clone();
@@ -673,14 +800,17 @@ impl SessionDriver {
             }
             None
         };
-        // A person reads what the page shows before every click.
-        let click = |connection: &mut BidiConnection, realm: &str, shared: &str| {
+        // A person reads what the page shows before a click, unless they are only answering what they just asked
+        // for (`read` false).
+        let click = |connection: &mut BidiConnection, realm: &str, shared: &str, read: bool, pace: f64| {
             let Ok(realm) = ceh_core::model::DocumentId::new(realm) else { return false };
             if !current() || Instant::now() >= deadline {
                 return false;
             }
-            self.think();
-            crate::trusted_input::person_click(connection, context, &realm, shared)
+            if read {
+                self.think();
+            }
+            crate::trusted_input::person_click_while(connection, context, &realm, shared, pace, || current() && Instant::now() < deadline)
         };
         // A button the page does not offer within a few seconds is left to the person, who still has the time.
         let Some((_, next)) = wait_target(connection, "next", Some(document), Instant::now() + HAND_OVER_AFTER) else {
@@ -688,7 +818,7 @@ impl SessionDriver {
             return if current() { Unclicked("Siguiente") } else { Failed };
         };
         progress("filled_field_verified");
-        if !click(connection, document, &next) {
+        if !click(connection, document, &next, true, pace) {
             return Failed;
         }
         progress("next_click_dispatched");
@@ -697,7 +827,7 @@ impl SessionDriver {
             return if current() { Unclicked("Sí") } else { Failed };
         };
         progress("reserve_dialog_verified");
-        if !click(connection, document, &reserve) {
+        if !click(connection, document, &reserve, !hurried, pace) {
             return Failed;
         }
         progress("reservation_click_dispatched");
@@ -739,7 +869,7 @@ impl SessionDriver {
                         continue;
                     }
                     ready = false;
-                    if answered >= 3 || !click(connection, &seen, &step) {
+                    if answered >= 3 || !click(connection, &seen, &step, true, 1.0) {
                         return Failed;
                     }
                     answered += 1;
@@ -754,7 +884,7 @@ impl SessionDriver {
                 review = Some(seen);
                 break;
             }
-            if !click(connection, &seen, &found) {
+            if !click(connection, &seen, &found, true, 1.0) {
                 return Failed;
             }
         }
@@ -769,7 +899,7 @@ impl SessionDriver {
             progress("final_click_withheld");
             return Applied;
         }
-        if !click(connection, &review, &confirm) {
+        if !click(connection, &review, &confirm, true, 1.0) {
             return Failed;
         }
         progress("final_click_dispatched");
@@ -812,7 +942,7 @@ impl SessionDriver {
             let reload=preparation==PreparationDecision::ReloadGet;
             let effects=match preparation{PreparationDecision::WaitUntil(deadline)=>vec![FlowEffect::WaitUntil(deadline)],PreparationDecision::Hold=>vec![FlowEffect::Hold],_=>vec![FlowEffect::ReobserveAt(now)]};
             let report=serde_json::json!({"flow":self.flow.diagnostics(),"preparation":match preparation{PreparationDecision::WaitUntil(_)=>"wait",PreparationDecision::ReloadGet=>"reload_get",PreparationDecision::Hold=>"hold",PreparationDecision::Continue=>"continue"},"page":crate::report_state::page_state(&page.page.snapshot)});
-            let update=DriverUpdate{preparing:true,observation:page.observation.clone(),effects,control:self.flow.control(),offices:vec![],details:Default::default(),receipts:vec![],applicant_prepared:false,report};
+            let update=DriverUpdate{preparing:true,observation:page.observation.clone(),effects,control:self.flow.control(),offices:vec![],details:Default::default(),calendar:false,receipts:vec![],applicant_prepared:false,report};
             return Ok(NativeStep{page,recovery:None,update,now,preparation_reload:reload,planned_at});
         }
         let mut facts = PageFacts {
@@ -932,6 +1062,7 @@ impl SessionDriver {
             control: self.flow.control(),
             offices,
             details: Default::default(),
+            calendar: false,
             receipts: Vec::new(),
             applicant_prepared: false,
             report,
@@ -1044,6 +1175,7 @@ impl SessionDriver {
             update.details =
                 crate::public_details::read_booking(connection, &page, self.office.as_deref())
                     .unwrap_or_default();
+            update.calendar = crate::public_details::read_calendar_layout(connection, &page);
         }
         let mut receipts = Vec::new();
         for effect in effects {
