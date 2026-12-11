@@ -442,11 +442,11 @@ impl BidiConnection {
         let expression = format!(
             "(()=>{{const g=globalThis;if(!g.__cehPerson){{const s={{act:0,look:0}};g.__cehPerson=s;\
 const field='a,button,input,select,textarea,label,option,summary,[role=button],[role=link],[contenteditable],[onclick]';\
-const press=e=>{{if(!e.isTrusted)return;const t=e.target;const hit=t instanceof Element&&t.closest(field);if(hit)s.act=e.type+':'+hit.tagName.toLowerCase();else s.look=1;}};\
+const tag=t=>t instanceof Element?t.tagName.toLowerCase():'document';const press=e=>{{if(!e.isTrusted)return;const t=e.target;const hit=t instanceof Element&&t.closest(field);if(hit)s.act=e.type+':'+hit.tagName.toLowerCase();else s.look=1;}};\
 document.addEventListener('mousedown',press,true);document.addEventListener('touchstart',press,{{capture:true,passive:true}});\
 document.addEventListener('keydown',e=>{{if(!e.isTrusted)return;const k=e.key||'';\
-const typed=k.length===1&&!e.metaKey&&!e.ctrlKey;if(typed||k==='Enter'||k==='Backspace'||k==='Delete')s.act='keydown:'+(typed?'character':k.toLowerCase());else s.look=1;}},true);\
-document.addEventListener('input',e=>{{if(e.isTrusted)s.act='input';}},true);\
+const typed=k.length===1&&!e.metaKey&&!e.ctrlKey;if(typed||k==='Enter'||k==='Backspace'||k==='Delete')s.act='keydown:'+(typed?'character':k.toLowerCase())+':'+tag(e.target);else s.look=1;}},true);\
+document.addEventListener('input',e=>{{if(e.isTrusted)s.act='input:'+tag(e.target);}},true);\
 document.addEventListener('wheel',e=>{{if(e.isTrusted)s.look=1;}},{{capture:true,passive:true}});}}\
 const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'';s.act=0;s.look=0;return seen;}})()"
         );
@@ -461,7 +461,7 @@ const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'
         }
         if seen == "look" { PersonActivity::Looks } else { PersonActivity::None }
     }
-    /// What the person's last acting input was (`keydown:character`, `input`, `mousedown:button`, ...): the
+    /// What the person's last acting input was (`keydown:character:input`, `input:textarea`, `mousedown:button`, ...): the
     /// event and the element's tag only, never a key's value or a field's content.
     pub fn person_cause(&self) -> Option<&str> {
         self.person_cause.as_deref()

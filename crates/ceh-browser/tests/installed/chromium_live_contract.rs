@@ -126,6 +126,7 @@ fn exercise(kind: ProfileKind) {
     assert_eq!(connection.person_activity(&context, false), PersonActivity::Looks);
     connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"k","actions":[{"type":"keyDown","value":"x"},{"type":"keyUp","value":"x"}]}]})).unwrap();
     assert_eq!(connection.person_activity(&context, false), PersonActivity::Acts);
+    assert_eq!(connection.person_cause(), Some("input:input"), "the typed value names its field, not the character");
     assert_eq!(connection.person_activity(&context, false), PersonActivity::None);
     // A key that types nothing (an arrow, like F5 or ⌘R) and a press on blank page only look.
     connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"k","actions":[{"type":"keyDown","value":"\u{E015}"},{"type":"keyUp","value":"\u{E015}"}]}]})).unwrap();
