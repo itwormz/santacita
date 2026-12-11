@@ -214,3 +214,17 @@ fn the_recogida_pass_reloads_the_office_page_without_a_warning_and_names_the_lot
     let lots: Vec<_> = rows.iter().filter(|row| !row.lot.is_empty()).map(|row| row.lot.as_str()).collect();
     assert_eq!(lots, ["207"], "once a run, the first one read");
 }
+
+#[test]
+fn a_pause_the_person_caused_is_its_own_row_and_resumes_like_any_pause() {
+    let mut journal = PageJournal::new();
+    journal.observe(DocumentId::new("form").unwrap(), PageKind::ApplicantNoSlots, false, 0).unwrap();
+    let waiting = journal.rows()[0].status;
+    journal.event(JournalEvent::PersonPause, None, None, true, 1_000).unwrap();
+    assert_eq!(journal.rows()[0].status, JournalStatus::Paused);
+    let row = journal.rows().last().unwrap();
+    assert_eq!((row.event, row.status), (JournalEvent::PersonPause, JournalStatus::Paused));
+    assert_eq!(serde_json::to_value(row.event).unwrap(), json!("person_pause"));
+    journal.event(JournalEvent::Resume, None, None, true, 2_000).unwrap();
+    assert_eq!(journal.rows()[0].status, waiting);
+}

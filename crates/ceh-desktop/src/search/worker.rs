@@ -1025,7 +1025,7 @@ fn run_owned(
                         // The page is the person's now: nothing of the app's may move or type on it.
                         driver.pause(mono()).map_err(|_| "search_control_failed")?;
                         stats.set_phase(&mut db, "paused", wall()?, mono()).map_err(|_| "statistics_unavailable")?;
-                        journal.event(JournalEvent::Pause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
+                        journal.event(JournalEvent::PersonPause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
                         person_watched = false;
                         continue;
                     }
