@@ -738,13 +738,17 @@ fn run_owned(
                     Control::Stop => return Ok(SessionEnd::Finished),
                     Control::Pause => {
                         if driver.control().mode() != ControlMode::Manual {
+                            // A second pause (the window and Telegram both asked) is not a new row in the journal.
+                            let running = driver.control().mode() == ControlMode::Automatic;
                             apply_worker_control(&mut driver, &gate, &message, mono())?;
-                            stats
-                                .set_phase(&mut db, "paused", wall()?, mono())
-                                .map_err(|_| "statistics_unavailable")?;
-                            journal
-                                .event(JournalEvent::Pause, None, None, true, wall()?)
-                                .map_err(|_| "search_unavailable")?;
+                            if running {
+                                stats
+                                    .set_phase(&mut db, "paused", wall()?, mono())
+                                    .map_err(|_| "statistics_unavailable")?;
+                                journal
+                                    .event(JournalEvent::Pause, None, None, true, wall()?)
+                                    .map_err(|_| "search_unavailable")?;
+                            }
                         }
                     }
                     Control::Resume => {
