@@ -101,6 +101,7 @@ pub struct BidiConnection {
     cursor: Option<(f64, f64)>,
     /// The pause between wheel notches (the profile's scroll timing), in milliseconds.
     scroll_pause_ms: (u64, u64),
+    person_cause: Option<String>,
 }
 impl BidiConnection {
     pub fn connect(address: SocketAddr, timeout: Duration) -> Result<Self, ProtocolError> {
@@ -146,6 +147,7 @@ impl BidiConnection {
             in_flight: None,
             cursor: None,
             scroll_pause_ms: (15, 40),
+            person_cause: None,
         })
     }
     /// Chrome/Brave: connect to the browser websocket named by `DevToolsActivePort` and attach to its page.
@@ -182,6 +184,7 @@ impl BidiConnection {
             in_flight: None,
             cursor: None,
             scroll_pause_ms: (15, 40),
+            person_cause: None,
         })
     }
     /// Chrome: ask the browser to quit cleanly (it flushes its cookie store); a no-op for other connections.
@@ -439,23 +442,29 @@ impl BidiConnection {
         let expression = format!(
             "(()=>{{const g=globalThis;if(!g.__cehPerson){{const s={{act:0,look:0}};g.__cehPerson=s;\
 const field='a,button,input,select,textarea,label,option,summary,[role=button],[role=link],[contenteditable],[onclick]';\
-const press=e=>{{if(!e.isTrusted)return;const t=e.target;if(t instanceof Element&&t.closest(field))s.act=1;else s.look=1;}};\
+const press=e=>{{if(!e.isTrusted)return;const t=e.target;const hit=t instanceof Element&&t.closest(field);if(hit)s.act=e.type+':'+hit.tagName.toLowerCase();else s.look=1;}};\
 document.addEventListener('mousedown',press,true);document.addEventListener('touchstart',press,{{capture:true,passive:true}});\
 document.addEventListener('keydown',e=>{{if(!e.isTrusted)return;const k=e.key||'';\
-if((k.length===1&&!e.metaKey&&!e.ctrlKey)||k==='Enter'||k==='Backspace'||k==='Delete')s.act=1;else s.look=1;}},true);\
-document.addEventListener('input',e=>{{if(e.isTrusted)s.act=1;}},true);\
+const typed=k.length===1&&!e.metaKey&&!e.ctrlKey;if(typed||k==='Enter'||k==='Backspace'||k==='Delete')s.act='keydown:'+(typed?'character':k.toLowerCase());else s.look=1;}},true);\
+document.addEventListener('input',e=>{{if(e.isTrusted)s.act='input';}},true);\
 document.addEventListener('wheel',e=>{{if(e.isTrusted)s.look=1;}},{{capture:true,passive:true}});}}\
-const s=g.__cehPerson;const seen={restart}?'':s.act?'act':s.look?'look':'';s.act=0;s.look=0;return seen;}})()"
+const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'';s.act=0;s.look=0;return seen;}})()"
         );
         let result = self.call(
             "script.evaluate",
             serde_json::json!({"expression":expression,"target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}),
         );
-        match result.ok().and_then(|value| value["result"]["value"].as_str().map(str::to_owned)).as_deref() {
-            Some("act") => PersonActivity::Acts,
-            Some("look") => PersonActivity::Looks,
-            _ => PersonActivity::None,
+        let seen = result.ok().and_then(|value| value["result"]["value"].as_str().map(str::to_owned)).unwrap_or_default();
+        if let Some(cause) = seen.strip_prefix("act:") {
+            self.person_cause = Some(cause.chars().filter(|c| c.is_ascii_alphanumeric() || *c == ':').take(40).collect());
+            return PersonActivity::Acts;
         }
+        if seen == "look" { PersonActivity::Looks } else { PersonActivity::None }
+    }
+    /// What the person's last acting input was (`keydown:character`, `input`, `mousedown:button`, ...): the
+    /// event and the element's tag only, never a key's value or a field's content.
+    pub fn person_cause(&self) -> Option<&str> {
+        self.person_cause.as_deref()
     }
     /// The pause between wheel notches for the next scrolls (the profile's scroll timing).
     pub fn set_scroll_pause(&mut self, pause_ms: (u64, u64)) {

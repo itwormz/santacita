@@ -140,6 +140,7 @@ fn exercise(kind: ProfileKind) {
     connection.call("input.performActions", json!({"context":context,"actions":[{"type":"pointer","id":"p","parameters":{"pointerType":"mouse"},"actions":[
         {"type":"pointerMove","duration":10,"x":0,"y":0,"origin":origin.clone()},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]})).unwrap();
     assert_eq!(connection.person_activity(&context, false), PersonActivity::Acts);
+    assert_eq!(connection.person_cause(), Some("mousedown:button"));
     // A JavaScript dialog is dismissed instead of freezing the page.
     let _ = connection.call("script.evaluate", json!({"expression":"setTimeout(()=>alert('x'),0)","target":{"context":context},"awaitPromise":false}));
     std::thread::sleep(std::time::Duration::from_millis(300));

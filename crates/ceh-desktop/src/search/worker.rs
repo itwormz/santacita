@@ -1026,6 +1026,8 @@ fn run_owned(
                         driver.pause(mono()).map_err(|_| "search_control_failed")?;
                         stats.set_phase(&mut db, "paused", wall()?, mono()).map_err(|_| "statistics_unavailable")?;
                         journal.event(JournalEvent::PersonPause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
+                        // The copied report says what paused the search: the event and the element's tag only.
+                        crate::app_events::record(root, "person_pause", serde_json::json!({"cause": browser.connection().person_cause()}));
                         person_watched = false;
                         continue;
                     }
