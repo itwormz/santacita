@@ -127,6 +127,19 @@ fn exercise(kind: ProfileKind) {
     connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"k","actions":[{"type":"keyDown","value":"x"},{"type":"keyUp","value":"x"}]}]})).unwrap();
     assert_eq!(connection.person_activity(&context, false), PersonActivity::Acts);
     assert_eq!(connection.person_activity(&context, false), PersonActivity::None);
+    // A key that types nothing (an arrow, like F5 or ⌘R) and a press on blank page only look.
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"key","id":"k","actions":[{"type":"keyDown","value":"\u{E015}"},{"type":"keyUp","value":"\u{E015}"}]}]})).unwrap();
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::Looks);
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"pointer","id":"p","parameters":{"pointerType":"mouse"},"actions":[
+        {"type":"pointerMove","duration":10,"x":400,"y":400},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]})).unwrap();
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::Looks);
+    // Events the page makes itself are nobody's.
+    connection.call("script.evaluate", json!({"expression":"document.getElementById('i').dispatchEvent(new KeyboardEvent('keydown',{key:'x',bubbles:true}));document.getElementById('b').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))","target":{"context":context},"awaitPromise":false})).unwrap();
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::None);
+    // A press on a button acts.
+    connection.call("input.performActions", json!({"context":context,"actions":[{"type":"pointer","id":"p","parameters":{"pointerType":"mouse"},"actions":[
+        {"type":"pointerMove","duration":10,"x":0,"y":0,"origin":origin.clone()},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]})).unwrap();
+    assert_eq!(connection.person_activity(&context, false), PersonActivity::Acts);
     // A JavaScript dialog is dismissed instead of freezing the page.
     let _ = connection.call("script.evaluate", json!({"expression":"setTimeout(()=>alert('x'),0)","target":{"context":context},"awaitPromise":false}));
     std::thread::sleep(std::time::Duration::from_millis(300));

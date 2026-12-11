@@ -430,13 +430,21 @@ impl BidiConnection {
         Some(motion.next_in_ms)
     }
     /// What a person did on the page since the last look, while the app only waits on it. The app's own idle
-    /// moves are pointer moves only, so a key, a click, a typed value or a wheel turn is the person's. `restart`
-    /// forgets anything seen before (the app's own typing and clicks before the wait). Unknown on a failed read.
+    /// moves are pointer moves only. Acting is what could change the page: a typed character, Enter, Backspace or
+    /// Delete, a typed value, a press on a field, button or link. A reload key (F5, ⌘R), an arrow, a modifier, a
+    /// press on blank page or its scrollbar and a wheel turn only look. Events the page makes itself
+    /// (`isTrusted` false) are nobody's. `restart` forgets anything seen before (the app's own typing and clicks
+    /// before the wait). Unknown on a failed read.
     pub fn person_activity(&mut self, context: &str, restart: bool) -> PersonActivity {
         let expression = format!(
             "(()=>{{const g=globalThis;if(!g.__cehPerson){{const s={{act:0,look:0}};g.__cehPerson=s;\
-for(const t of ['keydown','input','mousedown','touchstart'])document.addEventListener(t,()=>{{s.act=1}},true);\
-document.addEventListener('wheel',()=>{{s.look=1}},{{capture:true,passive:true}});}}\
+const field='a,button,input,select,textarea,label,option,summary,[role=button],[role=link],[contenteditable],[onclick]';\
+const press=e=>{{if(!e.isTrusted)return;const t=e.target;if(t instanceof Element&&t.closest(field))s.act=1;else s.look=1;}};\
+document.addEventListener('mousedown',press,true);document.addEventListener('touchstart',press,{{capture:true,passive:true}});\
+document.addEventListener('keydown',e=>{{if(!e.isTrusted)return;const k=e.key||'';\
+if((k.length===1&&!e.metaKey&&!e.ctrlKey)||k==='Enter'||k==='Backspace'||k==='Delete')s.act=1;else s.look=1;}},true);\
+document.addEventListener('input',e=>{{if(e.isTrusted)s.act=1;}},true);\
+document.addEventListener('wheel',e=>{{if(e.isTrusted)s.look=1;}},{{capture:true,passive:true}});}}\
 const s=g.__cehPerson;const seen={restart}?'':s.act?'act':s.look?'look':'';s.act=0;s.look=0;return seen;}})()"
         );
         let result = self.call(
