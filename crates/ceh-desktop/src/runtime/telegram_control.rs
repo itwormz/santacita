@@ -121,9 +121,16 @@ fn execute(runtime: &DesktopRuntime, window: &WebviewWindow, id: &str, action: A
     }
     let result = match action {
         Action::Start => {
-            runtime
+            let result = runtime
                 .search
-                .start(&runtime.root, id, window.clone(), runtime.sound.clone())
+                .start(&runtime.root, id, window.clone(), runtime.sound.clone());
+            // Like a start from the window: the copied report says when and how the search began.
+            let event = match &result {
+                Ok(()) => serde_json::json!({"result": "started", "source": "telegram"}),
+                Err(code) => serde_json::json!({"result": code, "source": "telegram"}),
+            };
+            ceh_desktop::app_events::record(&runtime.root, "search_start", event);
+            result
         }
         Action::Pause | Action::Resume | Action::Stop => {
             let command = match action {
