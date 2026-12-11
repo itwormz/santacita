@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.4.19
+
+### New
+
+- A copied report says what paused a search: the kind of input and element, never what was typed.
+
+### Fixes
+
+- Reloading the page (F5, ⌘R), arrow keys, a click on blank page or its scrollbar and events the site makes itself no longer pause the search while it waits; only typing and clicks on fields, buttons and links do.
+- A pause says why: the journal names input in the browser and asks to press Resume, and a paused search says so instead of "No action needed".
+- Pausing an already paused search no longer adds a second journal row.
+- A search started from Telegram is in the copied report.
+
 ## 0.4.18
 
 ### New
