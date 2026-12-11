@@ -109,7 +109,7 @@ Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 
 - Pausar, reanudar y volver a la búsqueda después de elegir la fecha.
 - El botón *Navegador* trae la ventana del navegador al primer plano.
-- Si escribe o hace clic en la página mientras el bot espera, la búsqueda se pausa para que el bot no actúe en la página a la vez que usted. Desplazar la página solo detiene los movimientos del cursor del bot durante un minuto.
+- Si escribe en la página o hace clic en un campo, un botón o un enlace mientras el bot espera, la búsqueda se pausa para que el bot no actúe en la página a la vez que usted; pulse «Continuar» para que el bot siga. Recargar la página (F5), desplazarla y hacer clic en una zona vacía solo detienen los movimientos del cursor del bot durante un minuto.
 - Los tiempos y la protección contra bloqueos se aplican al instante durante la búsqueda; los demás cambios del perfil, en el siguiente inicio.
 
 ### 🛡️ Protección contra bloqueos
