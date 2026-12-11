@@ -109,7 +109,7 @@ How the bot reacts to "no appointments" is set in the profile:
 
 - Pause, resume, and return to the search after the date selection.
 - The *Browser* button brings the browser window to the front.
-- If you type or click on the page while the bot is waiting, the search pauses so that the bot does not act on the page with you. Scrolling only stops the bot's cursor moves for a minute.
+- If you type on the page or click a field, button or link while the bot is waiting, the search pauses so that the bot does not act on the page with you; press “Resume” to let the bot go on. Reloading the page (F5) does not pause the search, and scrolling and clicking blank page only stop the bot's cursor moves for a minute.
 - Timings and block protection apply immediately during a search; other profile changes apply on the next start.
 
 ### 🛡️ Block protection

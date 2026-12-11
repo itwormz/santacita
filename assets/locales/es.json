@@ -1596,5 +1596,7 @@
   "🔎 {day}: свободно {count} · 🖱 бронирую {time}…": "🔎 {day}: {count} libres · 🖱 reservando {time}…",
   "😕 {day}: свободных уже нет.": "😕 {day}: ya no quedan huecos libres.",
   "😕 Свободных нет ни в один день.": "😕 No hay huecos libres en ningún día.",
-  "⚠️ Новую CAPTCHA отправить не удалось. Завершите запись в браузере.": "⚠️ No se pudo enviar el nuevo CAPTCHA. Termina la reserva en el navegador."
+  "⚠️ Новую CAPTCHA отправить не удалось. Завершите запись в браузере.": "⚠️ No se pudo enviar el nuevo CAPTCHA. Termina la reserva en el navegador.",
+  "Пауза: вы действовали в браузере — нажмите «Продолжить»": "En pausa: actuó en el navegador — pulse «Continuar»",
+  "Поиск на паузе — нажмите «Продолжить»": "Búsqueda en pausa — pulse «Continuar»"
 }

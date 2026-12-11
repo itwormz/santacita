@@ -738,13 +738,17 @@ fn run_owned(
                     Control::Stop => return Ok(SessionEnd::Finished),
                     Control::Pause => {
                         if driver.control().mode() != ControlMode::Manual {
+                            // A second pause (the window and Telegram both asked) is not a new row in the journal.
+                            let running = driver.control().mode() == ControlMode::Automatic;
                             apply_worker_control(&mut driver, &gate, &message, mono())?;
-                            stats
-                                .set_phase(&mut db, "paused", wall()?, mono())
-                                .map_err(|_| "statistics_unavailable")?;
-                            journal
-                                .event(JournalEvent::Pause, None, None, true, wall()?)
-                                .map_err(|_| "search_unavailable")?;
+                            if running {
+                                stats
+                                    .set_phase(&mut db, "paused", wall()?, mono())
+                                    .map_err(|_| "statistics_unavailable")?;
+                                journal
+                                    .event(JournalEvent::Pause, None, None, true, wall()?)
+                                    .map_err(|_| "search_unavailable")?;
+                            }
                         }
                     }
                     Control::Resume => {
@@ -1025,7 +1029,9 @@ fn run_owned(
                         // The page is the person's now: nothing of the app's may move or type on it.
                         driver.pause(mono()).map_err(|_| "search_control_failed")?;
                         stats.set_phase(&mut db, "paused", wall()?, mono()).map_err(|_| "statistics_unavailable")?;
-                        journal.event(JournalEvent::Pause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
+                        journal.event(JournalEvent::PersonPause, None, None, true, wall()?).map_err(|_| "search_unavailable")?;
+                        // The copied report says what paused the search: the event and the element's tag only.
+                        crate::app_events::record(root, "person_pause", serde_json::json!({"cause": browser.connection().person_cause()}));
                         person_watched = false;
                         continue;
                     }

@@ -34,6 +34,8 @@ pub enum JournalEvent {
     BrowserLost,
     BrowserEventGap,
     Pause,
+    /// The search paused itself: the person acted on the page while it waited.
+    PersonPause,
     Resume,
     FlowStart,
     FlowRestart,
@@ -389,6 +391,7 @@ impl PageJournal {
                 | BrowserLost
                 | BrowserEventGap
                 | Pause
+                | PersonPause
                 | Resume
                 | FlowStart
                 | FlowRestart
@@ -418,7 +421,7 @@ impl PageJournal {
                 self.restart_pending = true;
             }
             if let Some(row) = self.active_mut() {
-                if event == Pause && row.ended_at.is_none() {
+                if matches!(event, Pause | PersonPause) && row.ended_at.is_none() {
                     row.resume_status = Some(row.status);
                     row.status = JournalStatus::Paused;
                 }
@@ -446,7 +449,7 @@ impl PageJournal {
             let status = match event {
                 StatisticsError | BrowserLost | BrowserEventGap => JournalStatus::Failed,
                 FlowRestart => JournalStatus::NewPass,
-                Pause => JournalStatus::Paused,
+                Pause | PersonPause => JournalStatus::Paused,
                 Start | Resume | FlowStart => JournalStatus::Processing,
                 Handoff | BrowserShowFailed => JournalStatus::ReviewRequired,
                 _ => JournalStatus::Passed,
