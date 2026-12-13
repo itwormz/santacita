@@ -42,6 +42,14 @@ node --test desktop-ui/tests/*.test.mjs packaging/tests/*.test.mjs
 node packaging/check-docs.mjs
 ```
 
+`deslop-please` flags sloppy code structure. Fix what it reports from first principles, never by moving code just to hide a finding:
+
+- `module-cycle`, `tangle`: decide which layer of abstraction each module belongs to.
+- `field-leak`, `shallow-module`: ask why these fields or functions exist and how they are used; hide them behind a narrow interface, and fix the leaks together rather than one at a time.
+- `time-in-test`: wait for what the test actually waits for, or pass the clock in and let the test set it.
+
+Explain a structural fix to the user with a before/after diagram.
+
 Browser/vault live checks are opt-in and require authorization. Never repeat a real booking attempt as a test side effect, and never let a development build press «Confirmar» on the live site. Native packages must be built on their target OS; see docs/BUILD.md.
 
 Work lands on `dev` directly, one problem per commit; every push to `dev` carries a `node packaging/release.mjs dev-bump` commit (`X.Y.Z-dev.N`), and local test builds use that version, never the plain release number. A release is a `release/X.Y.Z` branch with the release commit and a pull request into `main`; after the merge `dev` is fast-forwarded to `main`. Contributor pull requests target `dev`; other pull requests into `main` are infrastructure-only and do not tag. Answer each review comment with its own fix commit or a reason in the thread.
