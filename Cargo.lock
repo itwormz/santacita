@@ -4413,7 +4413,7 @@ version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f566bcfd6630cfa42b19ad511d8cfe81ce91eed1811c38606219c8c9456ed80"
 dependencies = [
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "sigstore-types",
  "thiserror 2.0.21",
 ]
@@ -4429,7 +4429,7 @@ dependencies = [
  "curve25519-dalek",
  "der",
  "futures-io",
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "rustls-pki-types",
  "sigstore-types",
  "spki",
@@ -4456,7 +4456,7 @@ checksum = "0dfe4061268da46a96463bd43082ec2bc42c90b0ab9b9fac1fff6486b866ce4d"
 dependencies = [
  "base64 0.23.1",
  "hex",
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
  "sigstore-types",
@@ -4469,7 +4469,7 @@ version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c32b0a309a9ed243ca413958d4086fcbec948a99f66b1b8be7192fae67cb7102"
 dependencies = [
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
  "sigstore-crypto",
@@ -4487,7 +4487,7 @@ dependencies = [
  "const-oid 0.9.6",
  "der",
  "hex",
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "rustls-pki-types",
  "rustls-webpki",
  "sigstore-crypto",
@@ -4505,7 +4505,7 @@ checksum = "caca510dea05b62c4f5a974cde221ed724e72ec8831a47111dba2fe79263153d"
 dependencies = [
  "base64 0.23.1",
  "hex",
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "pem",
  "serde",
  "serde_json",
@@ -4523,7 +4523,7 @@ dependencies = [
  "const-oid 0.9.6",
  "futures-io",
  "hex",
- "jiff 1.0.1",
+ "jiff 1.1.1",
  "rustls-pki-types",
  "rustls-webpki",
  "serde",
