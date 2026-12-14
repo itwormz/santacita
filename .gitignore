@@ -39,7 +39,16 @@ htmlcov/
 *.crt
 *.cer
 
+# Mutation testing and coverage output
+/mutants.out/
+/mutants.out.old/
+/mutants.out.lock
+/coverage/
+lcov.info
+*.profraw
+
 # Generated builds and release packages
+/target/
 /build/
 /dist/
 *.app/
