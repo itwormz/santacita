@@ -344,15 +344,36 @@ impl OwnedFirefox {
         headless: bool,
         cancelled: &AtomicBool,
     ) -> Result<Self, FirefoxError> {
-        match Self::start_with(installation, profile, headless, cancelled, None) {
+        let first = match Self::start_with(installation, profile, headless, cancelled, None) {
+            // Firefox finished an update and runs again outside the app's control: end that one and start once more.
+            Err(StartFailure::Relaunched(profile)) => {
+                profile.end_relaunched_firefox(RELAUNCH_WAIT);
+                Self::start_with(installation, profile, headless, cancelled, None)
+            }
+            other => other,
+        };
+        match first {
             Ok(browser) => Ok(browser),
             Err(StartFailure::Fail(error)) => Err(error),
+            Err(StartFailure::Relaunched(_)) => Err(FirefoxError::ExitedEarly),
             // The first agent is gone and the restart did not complete: start this Firefox again, masked.
             Err(StartFailure::Retry(profile, reason)) => {
                 Self::start_with(installation, profile, headless, cancelled, Some(reason)).map_err(|failure| match failure {
                     StartFailure::Fail(error) => error,
+                    StartFailure::Relaunched(_) => FirefoxError::ExitedEarly,
                     StartFailure::Retry(..) => FirefoxError::Unavailable,
                 })
+            }
+        }
+    }
+    /// A browser that ended while it started: quitting at once without an error is Firefox finishing an update,
+    /// which runs again on its own; anything else is an early exit.
+    fn exited_early(&mut self, status: std::process::ExitStatus) -> StartFailure {
+        match self.profile.take() {
+            Some(profile) if status.success() => StartFailure::Relaunched(profile),
+            profile => {
+                self.profile = profile;
+                StartFailure::Fail(FirefoxError::ExitedEarly)
             }
         }
     }
@@ -366,6 +387,7 @@ impl OwnedFirefox {
         traced(installation.version(), || {
             Self::start_with(installation, profile, headless, cancelled, Some(crate::firefox_control::Fallback::NoSystemAccess)).map_err(|failure| match failure {
                 StartFailure::Fail(error) => error,
+                StartFailure::Relaunched(_) => FirefoxError::ExitedEarly,
                 StartFailure::Retry(..) => FirefoxError::Unavailable,
             })
         })
@@ -448,7 +470,7 @@ impl OwnedFirefox {
                 .map_err(|_| FirefoxError::Unavailable)?
             {
                 note_exit(status);
-                return Err(StartFailure::Fail(FirefoxError::ExitedEarly));
+                return Err(owned.exited_early(status));
             }
             if Instant::now() >= deadline {
                 return Err(StartFailure::Fail(FirefoxError::StartupTimeout));
@@ -464,7 +486,7 @@ impl OwnedFirefox {
                     for _ in 0..5 {
                         if let Some(status) = owned.child.as_mut().and_then(|child| child.try_wait().ok()).flatten() {
                             note_exit(status);
-                            return Err(StartFailure::Fail(FirefoxError::ExitedEarly));
+                            return Err(owned.exited_early(status));
                         }
                         std::thread::sleep(Duration::from_millis(100));
                     }
@@ -791,9 +813,13 @@ impl Drop for OwnedFirefox {
     }
 }
 
+/// How long a Firefox that quit to finish an update may take to run again before the app starts it itself.
+const RELAUNCH_WAIT: Duration = Duration::from_secs(15);
 enum StartFailure {
     Fail(FirefoxError),
     Retry(ProfileLease, crate::firefox_control::Fallback),
+    /// Firefox quit at once without an error: it finishes an update and runs again on its own.
+    Relaunched(ProfileLease),
 }
 impl From<FirefoxError> for StartFailure {
     fn from(error: FirefoxError) -> Self {
