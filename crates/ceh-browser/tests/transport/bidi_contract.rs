@@ -126,6 +126,42 @@ fn a_late_answer_that_never_comes_poisons_the_connection() {
     server.join().unwrap();
 }
 #[test]
+fn a_broken_connection_says_why_and_its_command_row_carries_it() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        ws.read().unwrap();
+        thread::sleep(Duration::from_millis(300));
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(2)).unwrap();
+    assert_eq!(connection.failure(), None);
+    connection.set_command_timeout(Duration::from_millis(50));
+    assert_eq!(connection.call("script.evaluate", json!({})), Err(ProtocolError::Unavailable));
+    assert_eq!(connection.failure(), Some("timeout"));
+    let log = connection.take_command_log();
+    assert_eq!((log.len(), &log[0]["ok"], &log[0]["error"]), (1, &json!(false), &json!("timeout")));
+    server.join().unwrap();
+}
+#[test]
+fn a_socket_the_browser_closed_is_told_apart_from_a_slow_answer() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        ws.read().unwrap();
+        // The socket goes away without an answer.
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(2)).unwrap();
+    assert_eq!(connection.call("script.evaluate", json!({})), Err(ProtocolError::Unavailable));
+    server.join().unwrap();
+    assert_eq!(connection.failure(), Some("closed"));
+    assert_eq!(connection.call("script.evaluate", json!({})), Err(ProtocolError::Unavailable));
+    assert!(connection.take_command_log().len() == 1, "nothing is sent on a broken connection");
+}
+#[test]
 fn several_abandoned_commands_have_all_their_late_answers_skipped() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let address = listener.local_addr().unwrap();

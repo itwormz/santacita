@@ -116,6 +116,15 @@ impl SearchDiagnostics {
         driver.set_network_journal(Some(Box::new(madrid_text)));
     }
 
+    /// The connection to the browser broke: why (`BidiConnection::failure`), written with the commands up to the
+    /// break, so the timeline shows them even when no further step follows.
+    pub(crate) fn connection_lost(&self, cause: Option<&str>, connection: &mut BidiConnection, driver: &mut SessionDriver) {
+        if self.timeline.is_enabled() {
+            self.flush_timeline(connection, driver);
+            self.timeline.append("connection", json!({"cause": cause}));
+        }
+    }
+
     /// A new pass builds a new driver in the same browser: give it the collection that is already running.
     pub(crate) fn rebind(&mut self, driver: &mut SessionDriver) {
         if self.enabled && self.directory.is_some() {

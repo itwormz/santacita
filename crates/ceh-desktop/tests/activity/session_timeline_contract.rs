@@ -63,6 +63,12 @@ fn command_rows_get_a_madrid_time_and_keep_only_the_sanitized_summary() {
     assert_eq!(row["t"], "2026-11-10T20:22:31.000+01:00");
     assert_eq!(row["summary"], json!({"key_down":4}));
     assert!(command_row(&json!({"no":"time"})).is_none());
+    assert!(row.get("error").is_none(), "a command that went through has no error");
+}
+#[test]
+fn a_command_that_broke_the_connection_keeps_why_in_its_row() {
+    let raw = json!({"t_ms": 1_794_338_551_000_i64, "method":"script.evaluate", "summary":{}, "ok":false, "duration_ms": 0, "error":"send_closed"});
+    assert_eq!(command_row(&raw).unwrap()["error"], "send_closed");
 }
 
 #[test]

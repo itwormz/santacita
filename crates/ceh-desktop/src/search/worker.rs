@@ -676,6 +676,11 @@ fn run_owned(
         // new pass; the search used to stop here. `$document`: the page the action was for, when there was one.
         macro_rules! recover_failure {
             ($code:expr, $document:expr) => {{
+                // Why the connection broke, with the commands up to the break, before the browser may be replaced.
+                if !browser.connection().available() {
+                    let cause = browser.connection().failure();
+                    diagnostics.connection_lost(cause, browser.connection(), &mut driver);
+                }
                 match failures.decide(browser.connection().available(), last_kind, Instant::now()) {
                     crate::restart::FailureStep::Stop => return Err($code),
                     crate::restart::FailureStep::NewBrowser => {

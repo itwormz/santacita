@@ -68,6 +68,13 @@ pub fn sanitize_command(method: &str, params: &Value) -> Value {
         _ => json!({}),
     }
 }
+/// Why a command could not be written: the browser did not take it in time, or the socket is gone.
+fn send_failure(error: &tungstenite::Error) -> &'static str {
+    match error {
+        tungstenite::Error::Io(io) if matches!(io.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => "send_timeout",
+        _ => "send_closed",
+    }
+}
 fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -85,7 +92,8 @@ pub struct BidiConnection {
     next: u64,
     pending: Option<(Ticket, Instant)>,
     timeout: Duration,
-    failed: bool,
+    /// Why the connection broke (`None` while it works): a broken connection is never used again.
+    failure: Option<&'static str>,
     /// Best-effort commands given up on at their deadline (`call_or_abandon`): each late answer is skipped once.
     abandoned: Vec<u64>,
     events: Vec<Value>,
@@ -141,7 +149,7 @@ impl BidiConnection {
             next: 0,
             pending: None,
             timeout,
-            failed: false,
+            failure: None,
             abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
@@ -180,7 +188,7 @@ impl BidiConnection {
             next: 0,
             pending: None,
             timeout,
-            failed: false,
+            failure: None,
             abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
@@ -210,7 +218,7 @@ impl BidiConnection {
     /// A write error is ambiguous: the connection is poisoned, never automatically retried.
     /// Only the write happens here; callers may apply control before receive completes.
     pub fn send(&mut self, method: &str, params: Value) -> Result<Ticket, ProtocolError> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(ProtocolError::Unavailable);
         }
         if self.pending.is_some() {
@@ -220,7 +228,7 @@ impl BidiConnection {
             // The command before ran out of time on a hidden page and may still be under way there (a click Firefox
             // performs slowly): its answer comes first, so nothing new reaches a page that action may still change.
             if !matches!(self.receive_until(Ticket(id), until), Ok(_) | Err(ProtocolError::Rejected)) {
-                self.failed = true;
+                self.failure = Some("late_answer_missing");
                 return Err(ProtocolError::Unavailable);
             }
         }
@@ -242,14 +250,18 @@ impl BidiConnection {
             return Ok(ticket);
         }
         let Some(socket) = self.socket.as_mut() else { return Err(ProtocolError::Unavailable) };
-        if socket.send(Message::Text(packet.into())).is_err() {
-            self.failed = true;
+        if let Err(error) = socket.send(Message::Text(packet.into())) {
+            // The command never reached the browser: it is logged here, as no answer will be awaited for it.
+            let cause = send_failure(&error);
+            self.failure = Some(cause);
+            self.pending = None;
+            self.log_command(false, Some(cause));
             return Err(ProtocolError::Unavailable);
         }
         Ok(ticket)
     }
     pub fn receive(&mut self, ticket: Ticket) -> Result<Value, ProtocolError> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(ProtocolError::Unavailable);
         }
         let Some((pending, deadline)) = self.pending else {
@@ -260,25 +272,42 @@ impl BidiConnection {
         }
         let result = if self.cdp.is_some() { self.receive_cdp(deadline) } else { self.receive_until(ticket, deadline) };
         self.pending = None;
-        if let Some((started, at, method, summary)) = self.in_flight.take() {
-            if self.command_log.len() >= MAX_COMMAND_LOG {
-                self.command_log.remove(0);
-            }
-            self.command_log.push(json!({
-                "t_ms": at, "method": method, "summary": summary, "ok": result.is_ok(),
-                "duration_ms": started.elapsed().as_millis() as u64,
-            }));
-        }
+        let timed_out = Instant::now() >= deadline;
         // A hidden page answers late rather than never: the connection is kept and the next command first waits,
         // twice as long again, for this answer. Only an answer that never comes poisons it then.
-        let late = result == Err(ProtocolError::Unavailable) && Instant::now() >= deadline
+        let late = result == Err(ProtocolError::Unavailable) && timed_out
             && self.page_hidden.is_some() && self.cdp.is_none() && self.socket.is_some();
+        let cause = match &result {
+            Ok(_) | Err(ProtocolError::Rejected | ProtocolError::NotPerformed) => None,
+            Err(_) if late => None,
+            Err(ProtocolError::Unavailable) if timed_out => Some("timeout"),
+            Err(ProtocolError::Unavailable) => Some("closed"),
+            Err(ProtocolError::InvalidData) => Some("invalid_data"),
+            Err(ProtocolError::EventOverflow) => Some("event_overflow"),
+            Err(_) => Some("error"),
+        };
+        self.log_command(result.is_ok(), cause);
         if late {
             self.late = Some((ticket.0, Instant::now() + 2 * self.timeout));
-        } else if result.is_err() && !matches!(result, Err(ProtocolError::Rejected | ProtocolError::NotPerformed)) {
-            self.failed = true;
+        } else if cause.is_some() {
+            self.failure = cause;
         }
         result
+    }
+    /// The command in flight as a sanitized row of the diagnostics log, with why it broke the connection.
+    fn log_command(&mut self, ok: bool, error: Option<&'static str>) {
+        let Some((started, at, method, summary)) = self.in_flight.take() else { return };
+        if self.command_log.len() >= MAX_COMMAND_LOG {
+            self.command_log.remove(0);
+        }
+        let mut row = json!({
+            "t_ms": at, "method": method, "summary": summary, "ok": ok,
+            "duration_ms": started.elapsed().as_millis() as u64,
+        });
+        if let Some(error) = error {
+            row["error"] = json!(error);
+        }
+        self.command_log.push(row);
     }
     fn receive_cdp(&mut self, deadline: Instant) -> Result<Value, ProtocolError> {
         let (method, params) = self.deferred.take().ok_or(ProtocolError::InvalidData)?;
@@ -387,7 +416,7 @@ impl BidiConnection {
         if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some()
             && self.abandoned.len() < MAX_ABANDONED
         {
-            self.failed = false;
+            self.failure = None;
             self.abandoned.push(ticket.0);
         }
         result
@@ -520,7 +549,12 @@ const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'
         self.preserve_dialogs = preserve;
     }
     pub fn available(&self) -> bool {
-        !self.failed
+        self.failure.is_none()
+    }
+    /// Why the connection broke: `send_timeout` or `send_closed` (a command that could not be written),
+    /// `timeout`, `closed`, `invalid_data`, `event_overflow` or `late_answer_missing`. `None` while it works.
+    pub fn failure(&self) -> Option<&'static str> {
+        self.failure
     }
     /// Sanitized rows of the commands sent since the last call (see [`sanitize_command`]).
     pub fn take_command_log(&mut self) -> Vec<Value> {
