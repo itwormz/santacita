@@ -9,6 +9,8 @@ use std::{
 use tungstenite::{Message, WebSocket, protocol::WebSocketConfig};
 
 const MAX_MESSAGE: usize = 1024 * 1024;
+/// How long one command may take while the page is hidden: a short click there still needs a few seconds.
+const HIDDEN_PAGE_TIMEOUT: Duration = Duration::from_secs(25);
 const MAX_EVENTS: usize = 256;
 const MAX_EVENT_BYTES: usize = 2 * MAX_MESSAGE;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +104,8 @@ pub struct BidiConnection {
     /// The pause between wheel notches (the profile's scroll timing), in milliseconds.
     scroll_pause_ms: (u64, u64),
     person_cause: Option<String>,
+    /// While the page reports itself hidden: the command timeout to go back to once it is shown again.
+    page_hidden: Option<Duration>,
 }
 impl BidiConnection {
     pub fn connect(address: SocketAddr, timeout: Duration) -> Result<Self, ProtocolError> {
@@ -148,6 +152,7 @@ impl BidiConnection {
             cursor: None,
             scroll_pause_ms: (15, 40),
             person_cause: None,
+            page_hidden: None,
         })
     }
     /// Chrome/Brave: connect to the browser websocket named by `DevToolsActivePort` and attach to its page.
@@ -185,6 +190,7 @@ impl BidiConnection {
             cursor: None,
             scroll_pause_ms: (15, 40),
             person_cause: None,
+            page_hidden: None,
         })
     }
     /// Chrome: ask the browser to quit cleanly (it flushes its cookie store); a no-op for other connections.
@@ -368,7 +374,22 @@ impl BidiConnection {
         }
         result
     }
-    /// The time one command may take (a hidden window completes a click slowly); applies to the next commands.
+    /// The page reports itself hidden (its window minimised, hidden or on another desktop) or is shown again. While
+    /// hidden, a click takes a short path ([`ceh_core::input::HIDDEN_PAGE_MOVES`]) and a command more time.
+    pub fn set_page_hidden(&mut self, hidden: bool) {
+        match (hidden, self.page_hidden) {
+            (true, None) => {
+                self.page_hidden = Some(self.timeout);
+                self.timeout = HIDDEN_PAGE_TIMEOUT;
+            }
+            (false, Some(normal)) => {
+                self.timeout = normal;
+                self.page_hidden = None;
+            }
+            _ => {}
+        }
+    }
+    /// The time one command may take; applies to the next commands.
     pub fn set_command_timeout(&mut self, timeout: Duration) {
         if !timeout.is_zero() && timeout <= Duration::from_secs(60) {
             self.timeout = timeout;
@@ -391,6 +412,7 @@ impl BidiConnection {
             ((x - cx).round() as i32, (y - cy).round() as i32)
         });
         let plan = ceh_core::input::click_plan_at(seed, reach, size, from, pace);
+        let plan = if self.page_hidden.is_some() { plan.condensed(ceh_core::input::HIDDEN_PAGE_MOVES) } else { plan };
         if let Some((cx, cy)) = centre {
             self.cursor = Some((cx + plan.end.0 as f64, cy + plan.end.1 as f64));
         }

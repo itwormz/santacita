@@ -169,6 +169,25 @@ pub fn click_plan_at(seed: u64, reach: Reach, element: ElementBox, from: Option<
     ClickPlan { moves, hover_ms, press_ms, end }
 }
 
+/// The most moves one click takes in a page that reports itself hidden (its window minimised, hidden or on another
+/// desktop). Firefox runs each pointer move of such a page about a second late, so a whole path would outlast the
+/// command; and nobody sees the cursor of a window that is not shown.
+pub const HIDDEN_PAGE_MOVES: usize = 3;
+impl ClickPlan {
+    /// The same click along a few points of its own path: the last move still ends on the chosen point, the
+    /// travel keeps its time, and the hover and the press stay as they were.
+    pub fn condensed(mut self, max_moves: usize) -> Self {
+        let (count, max) = (self.moves.len(), max_moves.max(1));
+        if count <= max {
+            return self;
+        }
+        let total: u64 = self.moves.iter().map(|step| step.ms).sum();
+        let share = (total / max as u64).max(1);
+        self.moves = (1..=max).map(|i| PointerStep { ms: share, ..self.moves[i * count / max - 1] }).collect();
+        self
+    }
+}
+
 /// One typed key: how long it is held and the pause before the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keystroke {

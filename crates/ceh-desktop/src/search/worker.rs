@@ -1309,12 +1309,10 @@ fn run_owned(
                             | FlowEffect::AcceptCookies { .. }
                     )
                 }) {
-                    // A hidden Firefox window (another app in front, another Space) is slow to complete a click
-                    // (macOS throttles it): give the action more time instead of stopping the search.
+                    // A hidden Firefox window (minimised, hidden, on another desktop) runs each pointer move about a
+                    // second late: the click takes a short path and more time instead of stopping the search.
                     hidden_before_action = browser.connection().cdp_target().is_none() && window_hidden(browser.connection(), &context);
-                    if hidden_before_action {
-                        browser.connection().set_command_timeout(Duration::from_secs(25));
-                    }
+                    browser.connection().set_page_hidden(hidden_before_action);
                     diagnostics.environment("before_action", browser.connection(), &context);
                     let bytes = uuid::Uuid::new_v4();
                     let sample = u64::from_le_bytes(
@@ -1364,7 +1362,7 @@ fn run_owned(
                 }
                 let executed = driver.execute(browser.connection(), step);
                 if hidden_before_action {
-                    browser.connection().set_command_timeout(Duration::from_secs(5));
+                    browser.connection().set_page_hidden(false);
                     hidden_before_action = false;
                 }
                 let after = match executed {
