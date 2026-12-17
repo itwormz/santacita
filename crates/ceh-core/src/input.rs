@@ -318,6 +318,15 @@ pub fn idle_motion_allowed(mode: crate::control::ControlMode, pointer_known: boo
     mode == crate::control::ControlMode::Automatic && pointer_known
 }
 
+/// The viewport idle moves may use, from the page's `innerWidth,innerHeight,visibilityState` reply. None while the
+/// page is hidden: no mouse moves over a window nobody sees, and a hidden Firefox runs each move about a second late,
+/// long enough for a batch to outlast the command timeout.
+pub fn idle_viewport(reply: &str) -> Option<(f64, f64)> {
+    let mut parts = reply.split(',');
+    let (width, height) = (parts.next()?.parse::<f64>().ok()?, parts.next()?.parse::<f64>().ok()?);
+    (parts.next()? == "visible" && parts.next().is_none()).then_some((width, height))
+}
+
 /// Cuts idle moves (offsets from the current position) so every destination stays 2 px inside the viewport, drops
 /// the moves that would change nothing, and returns the offsets to send with the position the cursor ends at.
 pub fn clamp_idle_moves(start: (f64, f64), moves: &[PointerStep], viewport: (f64, f64)) -> (Vec<PointerStep>, (f64, f64)) {

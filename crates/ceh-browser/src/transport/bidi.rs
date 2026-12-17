@@ -480,12 +480,11 @@ impl BidiConnection {
         let motion = ceh_core::input::idle_motion(seed);
         let position = position?;
         // The page's size is read first: a move outside it is rejected, and a rejected batch would leave the
-        // tracked position behind the real pointer.
+        // tracked position behind the real pointer. A hidden page gets no moves.
         let viewport = self
-            .call("script.evaluate", serde_json::json!({"expression":"[innerWidth,innerHeight].join(',')","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}))
+            .call("script.evaluate", serde_json::json!({"expression":"[innerWidth,innerHeight,document.visibilityState].join(',')","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}))
             .ok()
-            .and_then(|result| result["result"]["value"].as_str().and_then(|text| text.split_once(',').map(|(w, h)| (w.parse::<f64>().ok(), h.parse::<f64>().ok()))))
-            .and_then(|(w, h)| w.zip(h));
+            .and_then(|result| result["result"]["value"].as_str().and_then(ceh_core::input::idle_viewport));
         let Some(viewport) = viewport else { return Some(motion.next_in_ms) };
         let (moves, end) = ceh_core::input::clamp_idle_moves(position, &motion.moves, viewport);
         if moves.is_empty() {

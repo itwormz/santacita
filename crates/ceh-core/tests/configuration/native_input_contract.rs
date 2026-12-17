@@ -302,7 +302,16 @@ fn the_cursor_is_never_moved_while_a_person_has_the_page_or_the_search_is_paused
     assert!(!idle_motion_allowed(ControlMode::Paused, true));
 }
 
-use ceh_core::input::clamp_idle_moves;
+use ceh_core::input::{clamp_idle_moves, idle_viewport};
+
+#[test]
+fn a_hidden_page_gets_no_idle_moves() {
+    assert_eq!(idle_viewport("1280,720,visible"), Some((1280.0, 720.0)));
+    assert_eq!(idle_viewport("1280,720,hidden"), None, "a hidden Firefox runs each move a second late");
+    assert_eq!(idle_viewport("1280,720"), None);
+    assert_eq!(idle_viewport("1280,720,visible,x"), None);
+    assert_eq!(idle_viewport("wide,720,visible"), None);
+}
 
 #[test]
 fn idle_moves_never_leave_the_viewport_and_report_where_the_cursor_ends() {
