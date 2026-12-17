@@ -83,6 +83,49 @@ fn an_abandoned_best_effort_command_keeps_the_connection_and_its_late_answer_is_
     server.join().unwrap();
 }
 #[test]
+fn a_command_that_runs_out_of_time_on_a_hidden_page_keeps_the_connection_and_the_next_waits_for_its_answer() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        let click: serde_json::Value = serde_json::from_str(&ws.read().unwrap().into_text().unwrap()).unwrap();
+        // The click is still under way after the client's time ran out: no other command arrives meanwhile.
+        ws.get_mut().set_read_timeout(Some(Duration::from_millis(150))).unwrap();
+        let early = ws.read().is_ok();
+        ws.get_mut().set_read_timeout(None).unwrap();
+        ws.send(Message::Text(json!({"type":"success","id":click["id"],"result":{}}).to_string().into())).unwrap();
+        let next: serde_json::Value = serde_json::from_str(&ws.read().unwrap().into_text().unwrap()).unwrap();
+        ws.send(Message::Text(json!({"type":"success","id":next["id"],"result":{"fixture":"next"}}).to_string().into())).unwrap();
+        early
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(2)).unwrap();
+    connection.set_page_hidden(true);
+    connection.set_command_timeout(Duration::from_millis(100));
+    assert_eq!(connection.call("input.performActions", json!({})), Err(ProtocolError::Unavailable));
+    assert!(connection.available(), "a hidden page answers late, not never");
+    assert_eq!(connection.call("script.evaluate", json!({})).unwrap(), json!({"fixture":"next"}));
+    assert!(!server.join().unwrap(), "the next command waited for the late answer");
+}
+#[test]
+fn a_late_answer_that_never_comes_poisons_the_connection() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        ws.read().unwrap();
+        thread::sleep(Duration::from_millis(500));
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_secs(2)).unwrap();
+    connection.set_page_hidden(true);
+    connection.set_command_timeout(Duration::from_millis(50));
+    assert_eq!(connection.call("input.performActions", json!({})), Err(ProtocolError::Unavailable));
+    assert_eq!(connection.call("script.evaluate", json!({})), Err(ProtocolError::Unavailable));
+    assert!(!connection.available());
+    server.join().unwrap();
+}
+#[test]
 fn several_abandoned_commands_have_all_their_late_answers_skipped() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let address = listener.local_addr().unwrap();

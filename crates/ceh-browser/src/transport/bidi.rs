@@ -106,6 +106,8 @@ pub struct BidiConnection {
     person_cause: Option<String>,
     /// While the page reports itself hidden: the command timeout to go back to once it is shown again.
     page_hidden: Option<Duration>,
+    /// A command that ran out of time while the page was hidden, and until when its late answer is awaited.
+    late: Option<(u64, Instant)>,
 }
 impl BidiConnection {
     pub fn connect(address: SocketAddr, timeout: Duration) -> Result<Self, ProtocolError> {
@@ -153,6 +155,7 @@ impl BidiConnection {
             scroll_pause_ms: (15, 40),
             person_cause: None,
             page_hidden: None,
+            late: None,
         })
     }
     /// Chrome/Brave: connect to the browser websocket named by `DevToolsActivePort` and attach to its page.
@@ -191,6 +194,7 @@ impl BidiConnection {
             scroll_pause_ms: (15, 40),
             person_cause: None,
             page_hidden: None,
+            late: None,
         })
     }
     /// Chrome: ask the browser to quit cleanly (it flushes its cookie store); a no-op for other connections.
@@ -211,6 +215,14 @@ impl BidiConnection {
         }
         if self.pending.is_some() {
             return Err(ProtocolError::PendingCommand);
+        }
+        if let Some((id, until)) = self.late.take() {
+            // The command before ran out of time on a hidden page and may still be under way there (a click Firefox
+            // performs slowly): its answer comes first, so nothing new reaches a page that action may still change.
+            if !matches!(self.receive_until(Ticket(id), until), Ok(_) | Err(ProtocolError::Rejected)) {
+                self.failed = true;
+                return Err(ProtocolError::Unavailable);
+            }
         }
         if method.is_empty() || method.len() > 128 || !params.is_object() {
             return Err(ProtocolError::InvalidData);
@@ -257,7 +269,13 @@ impl BidiConnection {
                 "duration_ms": started.elapsed().as_millis() as u64,
             }));
         }
-        if result.is_err() && !matches!(result, Err(ProtocolError::Rejected | ProtocolError::NotPerformed)) {
+        // A hidden page answers late rather than never: the connection is kept and the next command first waits,
+        // twice as long again, for this answer. Only an answer that never comes poisons it then.
+        let late = result == Err(ProtocolError::Unavailable) && Instant::now() >= deadline
+            && self.page_hidden.is_some() && self.cdp.is_none() && self.socket.is_some();
+        if late {
+            self.late = Some((ticket.0, Instant::now() + 2 * self.timeout));
+        } else if result.is_err() && !matches!(result, Err(ProtocolError::Rejected | ProtocolError::NotPerformed)) {
             self.failed = true;
         }
         result
