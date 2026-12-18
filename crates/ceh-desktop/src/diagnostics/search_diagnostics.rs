@@ -120,7 +120,7 @@ impl SearchDiagnostics {
     /// break, so the timeline shows them even when no further step follows. The cause and the command it broke on
     /// (its method, error and duration only) go to the app's events too, which a copied report carries.
     pub(crate) fn connection_lost(&self, root: &std::path::Path, cause: Option<&str>, connection: &mut BidiConnection, driver: &mut SessionDriver) {
-        crate::app_events::record(root, "connection_lost", lost_connection_event(cause, connection.last_command()));
+        crate::app_events::record(root, "connection_lost", lost_connection_event(cause, connection.broken_on()));
         if self.timeline.is_enabled() {
             self.flush_timeline(connection, driver);
             self.timeline.append("connection", json!({"cause": cause}));

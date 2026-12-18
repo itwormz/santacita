@@ -105,6 +105,8 @@ pub struct BidiConnection {
     native_select_commit:bool,
     /// Sanitized rows of the commands sent, drained by the diagnostics timeline.
     command_log: Vec<Value>,
+    /// The row of the command the connection broke on, kept when the log is taken.
+    broken_on: Option<Value>,
     in_flight: Option<(Instant, i64, String, Value)>,
     /// Where the pointer was last left, in viewport coordinates: the next move starts there (a person's
     /// cursor does not jump between actions).
@@ -158,6 +160,7 @@ impl BidiConnection {
             event_bytes: 0,
             native_select_commit:false,
             command_log: Vec::new(),
+            broken_on: None,
             in_flight: None,
             cursor: None,
             scroll_pause_ms: (15, 40),
@@ -197,6 +200,7 @@ impl BidiConnection {
             event_bytes: 0,
             native_select_commit: false,
             command_log: Vec::new(),
+            broken_on: None,
             in_flight: None,
             cursor: None,
             scroll_pause_ms: (15, 40),
@@ -312,6 +316,9 @@ impl BidiConnection {
         });
         if let Some(error) = error {
             row["error"] = json!(error);
+        }
+        if error.is_some() {
+            self.broken_on = Some(row.clone());
         }
         self.command_log.push(row);
     }
@@ -575,9 +582,9 @@ const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'
         self.failure
     }
     /// Sanitized rows of the commands sent since the last call (see [`sanitize_command`]).
-    /// The newest row of that log, left in place: after a break, the command it broke on.
-    pub fn last_command(&self) -> Option<&Value> {
-        self.command_log.last()
+    /// The row of the command the connection broke on, even after the log was taken for the timeline.
+    pub fn broken_on(&self) -> Option<&Value> {
+        self.broken_on.as_ref()
     }
     pub fn take_command_log(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.command_log)

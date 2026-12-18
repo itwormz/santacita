@@ -402,3 +402,25 @@ fn passive_event_bursts_keep_the_connection_usable_when_automation_resumes() {
     assert_eq!(connection.take_events().len(), 1);
     server.join().unwrap();
 }
+#[test]
+fn the_command_a_connection_broke_on_outlives_the_taken_log() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut ws = tungstenite::accept(stream).unwrap();
+        // Read and never answer: the client's time runs out.
+        let _ = ws.read();
+        let _ = ws.read();
+    });
+    let mut connection = BidiConnection::connect(address, Duration::from_millis(100)).unwrap();
+    assert!(connection.call("input.performActions", json!({"context":"page-1","actions":[]})).is_err());
+    assert!(!connection.available());
+    // The timeline took the log before the failure was reported.
+    assert!(!connection.take_command_log().is_empty());
+    let row = connection.broken_on().expect("the command it broke on");
+    assert_eq!(row["method"], "input.performActions");
+    assert_eq!(row["error"], "timeout");
+    drop(connection);
+    server.join().unwrap();
+}
