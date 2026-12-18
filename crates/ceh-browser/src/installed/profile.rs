@@ -60,7 +60,9 @@ fn profile_users(listing: &str, profile: &str) -> Vec<u32> {
         .filter_map(|line| {
             let (pid, command) = line.trim_start().split_once(char::is_whitespace)?;
             let rest = &command[command.find(&flag)? + flag.len()..];
-            (rest.is_empty() || rest.starts_with(' ')).then(|| pid.parse().ok()).flatten()
+            // `ps` joins the arguments with spaces: the path ends where the command does or the next flag starts, so
+            // another profile whose path goes on after a space (`firefox-person_1 backup`) is not this one.
+            (rest.is_empty() || rest.starts_with(" -")).then(|| pid.parse().ok()).flatten()
         })
         .collect()
 }
@@ -354,7 +356,8 @@ mod tests {
             "  101 /Applications/Firefox.app/Contents/MacOS/firefox --no-remote --new-instance --profile {profile} --remote-debugging-port 0 about:blank\n\
              102 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile}2 about:blank\n\
              103 /Applications/Firefox.app/Contents/MacOS/firefox\n\
-             104 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile}\n"
+             104 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile}\n\
+             105 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile} backup --remote-debugging-port 0\n"
         );
         assert_eq!(super::profile_users(&listing, profile), vec![101, 104], "another profile whose path starts the same is not this one");
     }
