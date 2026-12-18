@@ -626,8 +626,10 @@ fn run_owned(
         let mut person_watched = false;
         let mut person_at = Instant::now();
         // A cita handed over calls the person by sound until they are at the page: `handoff_watched` is false until
-        // their input on it has been looked at once since the call or the app's own last input.
+        // their input on it has been looked at once since the call or the app's own last input, and `person_seen`
+        // keeps their input found just before such an app input.
         let mut handoff_watched = false;
+        let mut person_seen = false;
         let mut still_until = Instant::now();
         // The page the search last saw, and the document of an action the browser did not complete: when the page is
         // read again and is still that document, the search starts a new pass (Python `recover_timeout`).
@@ -799,8 +801,14 @@ fn run_owned(
                         }
                         if let Some(request) = &decline {
                             use ceh_services::notifications::BookingAction;
-                            // The app's clicks and typing for Telegram are trusted input too: they are not the person.
-                            handoff_watched = false;
+                            // The app's clicks and typing for Telegram are trusted input too: the person's own input
+                            // before them is kept, and the watch starts over once they are done.
+                            let app_input = matches!(request.action, BookingAction::Select(_)
+                                | BookingAction::ReadCaptcha { .. } | BookingAction::FillCaptcha { .. });
+                            if app_input && handoff_watched {
+                                person_seen |= browser.connection().person_activity(&context, false)
+                                    != ceh_browser::bidi::PersonActivity::None;
+                            }
                             match &request.action {
                                 BookingAction::Select(offer) => {
                                     let selected = driver.control().mode() == ControlMode::Manual
@@ -811,6 +819,8 @@ fn run_owned(
                                     let _ = request.result.send(selected);
                                     // Saved after the answer: Telegram waits for it only a few seconds.
                                     diagnostics.booking_page(browser.connection(), &context, "slot_selected");
+                                    let _ = browser.connection().person_activity(&context, true);
+                                    handoff_watched = true;
                                     continue;
                                 }
                                 BookingAction::ReadConfirmation(response) => {
@@ -840,6 +850,8 @@ fn run_owned(
                                     {
                                         diagnostics.telegram_booking_stage("captcha_field_approached", Instant::now());
                                     }
+                                    let _ = browser.connection().person_activity(&context, true);
+                                    handoff_watched = true;
                                     continue;
                                 }
                                 BookingAction::FillCaptcha { target, image, code, handoff, chosen } => {
@@ -863,6 +875,8 @@ fn run_owned(
                                     }
                                     let _ = request.result.send(applied);
                                     diagnostics.booking_page(browser.connection(), &context, "after_code");
+                                    let _ = browser.connection().person_activity(&context, true);
+                                    handoff_watched = true;
                                     continue;
                                 }
                                 BookingAction::ReadRecovery(response) => {
@@ -1052,11 +1066,12 @@ fn run_owned(
             // The person's first click, key or scroll on a handed-over page says they are there: the call stops.
             if !manual || !presenter.calling() {
                 handoff_watched = false;
-            } else if Instant::now() >= person_at {
+                person_seen = false;
+            } else if Instant::now() >= person_at || person_seen {
                 person_at = Instant::now() + Duration::from_millis(700);
                 let seen = browser.connection().person_activity(&context, !handoff_watched);
                 handoff_watched = true;
-                if seen != ceh_browser::bidi::PersonActivity::None {
+                if std::mem::take(&mut person_seen) || seen != ceh_browser::bidi::PersonActivity::None {
                     sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
                     if let Ok(change) = presenter.update(
                         &driver.control(), sequence, mono(),
@@ -1231,6 +1246,9 @@ fn run_owned(
                 if before.control.mode() == ControlMode::Manual {
                     browser.handoff();
                     browser.connection().set_drop_events_on_overflow(true);
+                    // The watch for the person starts with the handoff, before its call sounds.
+                    let _ = browser.connection().person_activity(&context, true);
+                    handoff_watched = true;
                     manual = true;
                 }
                 if before.preparing{stats.preparation_page(&mut db,&before.observation,ControlMode::Automatic,at,now)}else{stats.page(&mut db,&before.observation,&before.offices,ControlMode::Automatic,at,now)}.map_err(|_|"statistics_unavailable")?;
