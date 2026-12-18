@@ -625,6 +625,9 @@ fn run_owned(
         // click pauses the search. `person_watched` is false until the current wait has been looked at once.
         let mut person_watched = false;
         let mut person_at = Instant::now();
+        // A cita handed over calls the person by sound until they are at the page: `handoff_watched` is false until
+        // their input on it has been looked at once since the call or the app's own last input.
+        let mut handoff_watched = false;
         let mut still_until = Instant::now();
         // The page the search last saw, and the document of an action the browser did not complete: when the page is
         // read again and is still that document, the search starts a new pass (Python `recover_timeout`).
@@ -796,6 +799,8 @@ fn run_owned(
                         }
                         if let Some(request) = &decline {
                             use ceh_services::notifications::BookingAction;
+                            // The app's clicks and typing for Telegram are trusted input too: they are not the person.
+                            handoff_watched = false;
                             match &request.action {
                                 BookingAction::Select(offer) => {
                                     let selected = driver.control().mode() == ControlMode::Manual
@@ -1043,6 +1048,27 @@ fn run_owned(
                     ceh_browser::bidi::PersonActivity::None => {}
                 }
                 person_watched = true;
+            }
+            // The person's first click, key or scroll on a handed-over page says they are there: the call stops.
+            if !manual || !presenter.calling() {
+                handoff_watched = false;
+            } else if Instant::now() >= person_at {
+                person_at = Instant::now() + Duration::from_millis(700);
+                let seen = browser.connection().person_activity(&context, !handoff_watched);
+                handoff_watched = true;
+                if seen != ceh_browser::bidi::PersonActivity::None {
+                    sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
+                    if let Ok(change) = presenter.update(
+                        &driver.control(), sequence, mono(),
+                        crate::session_presentation::PresentationFrame {
+                            active: true, browser_retained: true, sound_enabled, ..Default::default()
+                        },
+                        &[FlowEffect::Silence],
+                    ) && let Ok(mut player) = sound.lock()
+                    {
+                        let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
+                    }
+                }
             }
             if waiting && Instant::now() >= idle_at && Instant::now() >= still_until {
                 let seed = u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().map_err(|_| "search_unavailable")?);

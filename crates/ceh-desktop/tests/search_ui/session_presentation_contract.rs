@@ -283,3 +283,25 @@ fn an_icon_that_did_not_reach_the_window_is_set_again_on_the_next_update() {
     assert_eq!(presenter.update(&authority.snapshot(), 3, 2, frame(), &[]).unwrap().icon, Some(IconStatus::Running));
     assert_eq!(presenter.update(&authority.snapshot(), 4, 3, frame(), &[]).unwrap().icon, None, "once shown, it is not sent again");
 }
+
+#[test]
+fn a_handed_over_booking_calls_until_the_person_is_at_the_page() {
+    use ceh_core::{flow::FlowEngine, model::*};
+    let mut flow = FlowEngine::new(session(), SearchOptions::default());
+    let booking = Observation {
+        document: DocumentId::new("booking").unwrap(),
+        kind: PageKind::Booking,
+        method: RequestMethod::Get,
+        operation_code: false,
+        variant: String::new(),
+    };
+    let effects = flow.observe(booking, 0).unwrap();
+    let mut p = SessionPresentation::new(session(), 3000);
+    let handed = PresentationFrame { browser_retained: true, ..frame() };
+    assert_eq!(p.update(&flow.control(), 1, 0, handed, &effects).unwrap().sound, SoundCommand::Play);
+    assert!(p.calling(), "the handoff repeats its call");
+    // The worker's answer to the person's first input on the page.
+    assert_eq!(p.update(&flow.control(), 2, 1000, handed, &[FlowEffect::Silence]).unwrap().sound, SoundCommand::Stop);
+    assert!(!p.calling());
+    assert_eq!(p.update(&flow.control(), 3, 20_000, handed, &[]).unwrap().sound, SoundCommand::None, "no repeat after it");
+}
