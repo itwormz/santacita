@@ -156,7 +156,7 @@ fn submit_refusal(value: &str) -> Option<&'static str> {
     const REASONS: &[&str] = &[
         "foreign_origin", "no_form", "slot_ambiguous", "code_empty", "form_action_changed",
         "no_calendar_cell", "slot_mismatch", "no_next_button", "next_hidden", "no_reserve_dialog",
-        "reserve_title_changed", "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
+        "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
         "no_confirm_box", "box_hidden", "box_unchecked", "no_confirm_button", "confirm_hidden", "target_unread",
     ];
     REASONS.iter().copied().find(|reason| *reason == value)

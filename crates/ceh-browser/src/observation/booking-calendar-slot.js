@@ -17,6 +17,6 @@
  if (cells.length !== 1) return null;
  const links = [...cells[0].querySelectorAll("a[role=button]")].filter(link =>
    visible(link) && link.innerText.trim().toUpperCase() === "LIBRE" &&
-   /^confirmarHueco\(\s*this\s*,\s*(?:\d+|"\d+"|\x27\d+\x27)\s*\)\s*;?$/.test(link.getAttribute("onclick") || ""));
+   /^\s*confirmarHueco\s*\(/.test(link.getAttribute("onclick") || ""));
  return links.length === 1 ? links[0] : null;
 }

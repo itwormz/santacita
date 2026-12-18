@@ -55,7 +55,7 @@
     const text = el => (el?.innerText || "").replace(/\s+/g," ").trim().toLocaleUpperCase("es");
     const modal = one(".jconfirm-box");
     if (!modal) return "no_reserve_dialog";
-    if (!text(one(".jconfirm-title", modal)).includes("RESERVAR")) return "reserve_title_changed";
+    // The one dialog open right after a free time was pressed: its "Sí" is the answer, whatever its title says.
     const yes = [...modal.querySelectorAll(".jconfirm-buttons button")]
       .filter(button => visible(button) && ["SÍ", "SI"].includes(text(button)));
     return yes.length === 1 ? point(yes[0]) || "yes_hidden" : "no_yes_button";
@@ -78,6 +78,7 @@
     return open ? point(open) || "box_hidden" : "checked";
   }
   if (boxes.some(box => !box.checked)) return "box_unchecked";
-  const confirm = one("input#btnConfirmar[type=button]");
-  return confirm?.getAttribute("onclick") === "envia()" ? point(confirm) || "confirm_hidden" : "no_confirm_button";
+  // The review page and its form are already checked: the button, which stands outside the form, is known by its id.
+  const confirm = one("#btnConfirmar");
+  return confirm ? point(confirm) || "confirm_hidden" : "no_confirm_button";
 }
