@@ -492,8 +492,8 @@ fn pinned_to_window(connection: &mut BidiConnection, realm: &ceh_core::model::Do
 pub(crate) fn person_click(connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str, pace: f64) -> bool {
     person_click_while(connection, context, realm, shared, pace, || true)
 }
-/// [`person_click`] that is dropped when `still` turns false while the element is scrolled into view: the press
-/// is sent only if the booking is still on and in time after the scroll.
+/// [`person_click`] that is dropped when `still` turns false while the element is scrolled into view or the press
+/// planned: it is sent only if the booking is still on and in time after both.
 pub(crate) fn person_click_while(
     connection: &mut BidiConnection, context: &str, realm: &ceh_core::model::DocumentId, shared: &str, pace: f64,
     still: impl Fn() -> bool,
@@ -508,6 +508,11 @@ pub(crate) fn person_click_while(
         return false;
     }
     let plan = connection.plan_click(context, pointer_seed(), geometry.reach, geometry.size, geometry.centre, pace);
+    // Planning reads the page too: the booking may have ended meanwhile, and then the planned end point is not claimed.
+    if !still() {
+        connection.forget_cursor();
+        return false;
+    }
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
     performed(connection, params)
 }
