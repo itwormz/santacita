@@ -424,6 +424,10 @@ impl BidiConnection {
         {
             self.failure = None;
             self.abandoned.push(ticket.0);
+            // Its answer is skipped, not awaited: a hidden page's late wait would otherwise expect what it discards.
+            if self.late.is_some_and(|(id, _)| id == ticket.0) {
+                self.late = None;
+            }
         }
         result
     }
