@@ -92,6 +92,8 @@ pub fn execute_navigation(
     };
     let mut permit = gate.begin(guard, &fresh.observation, ActionKind::Recovery)?;
     let mut ticket = None;
+    // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+    connection.settle_late();
     let sent = permit.send(&fresh.observation, || match connection.send(method, params) {
         Ok(value) => {
             ticket = Some(value);

@@ -224,13 +224,8 @@ impl BidiConnection {
         if self.pending.is_some() {
             return Err(ProtocolError::PendingCommand);
         }
-        if let Some((id, until)) = self.late.take() {
-            // The command before ran out of time on a hidden page and may still be under way there (a click Firefox
-            // performs slowly): its answer comes first, so nothing new reaches a page that action may still change.
-            if !matches!(self.receive_until(Ticket(id), until), Ok(_) | Err(ProtocolError::Rejected)) {
-                self.failure = Some("late_answer_missing");
-                return Err(ProtocolError::Unavailable);
-            }
+        if !self.settle_late() {
+            return Err(ProtocolError::Unavailable);
         }
         if method.is_empty() || method.len() > 128 || !params.is_object() {
             return Err(ProtocolError::InvalidData);
@@ -259,6 +254,17 @@ impl BidiConnection {
             return Err(ProtocolError::Unavailable);
         }
         Ok(ticket)
+    }
+    /// The command before ran out of time on a hidden page and may still be under way there (a click Firefox performs
+    /// slowly): its answer is awaited first, so nothing new reaches a page that action may still change. `send` does
+    /// it too; a guarded write calls it before taking the dispatch lock, so Pause and Stop are not held up by the wait.
+    /// False when the answer never came: the connection is then poisoned.
+    pub fn settle_late(&mut self) -> bool {
+        let Some((id, until)) = self.late.take() else { return self.failure.is_none() };
+        if !matches!(self.receive_until(Ticket(id), until), Ok(_) | Err(ProtocolError::Rejected)) {
+            self.failure = Some("late_answer_missing");
+        }
+        self.failure.is_none()
     }
     pub fn receive(&mut self, ticket: Ticket) -> Result<Value, ProtocolError> {
         if self.failure.is_some() {

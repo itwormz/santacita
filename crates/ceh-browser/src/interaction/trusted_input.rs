@@ -158,6 +158,8 @@ fn activate(
     payload["expectedVisible"] = json!(snapshot.visible);
     payload["expectedEndpoint"] = json!(snapshot.endpoint);
     let mut ticket = None;
+    // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+    connection.settle_late();
     let sent=permit.send(&fresh.observation,||{
   let Some(now)=SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d|u64::try_from(d.as_millis()).ok()) else{return DispatchOutcome::NotDispatched;};
   payload["issuedAt"]=json!(now);
@@ -267,6 +269,8 @@ fn activate(
     let plan = connection.plan_click(&context, pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(&shared, &plan)}]});
     let mut ticket = None;
+    // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+    connection.settle_late();
     let sent = permit.send(&current.observation, || {
         send(connection, "input.performActions", params, &mut ticket)
     })?;
@@ -642,6 +646,8 @@ fn perform_keys(
         .context;
     let params = json!({"context":context,"actions":[{"type":"key","id":"ceh-keyboard","actions":actions}]});
     let mut ticket = None;
+    // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+    connection.settle_late();
     let sent = permit.send(&fresh.observation, || {
         send(connection, "input.performActions", params, &mut ticket)
     })?;
