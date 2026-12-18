@@ -248,6 +248,8 @@ impl Calendar {
         if messages.is_empty() {
             return;
         }
+        // When a chosen time closed the choice for everyone: the booking that follows it is not the others' wait.
+        let mut chosen_at = None;
         'offers: while cancellation.current() && messages.values().any(|(_, end)| Instant::now() < *end) {
             if let Ok(updates) = subscription.updates(&telegram, &http, || cancellation.current()) {
                 for update in updates {
@@ -299,6 +301,7 @@ impl Calendar {
                         let _ = telegram.call(&http, "editMessageText",
                             json!({"chat_id":chat,"message_id":message,"text":text,"reply_markup":if selected.is_some() { json!({"inline_keyboard":[]}) } else { keyboard }}), current_message);
                         if let Some(offer) = selected && let Some((handler, document)) = &booking {
+                            chosen_at = Some(Instant::now());
                             if let Some((document, details)) = super::captcha_prompt::receive(
                                 &telegram, &http, chat, document, handler, offer, &self.language, *end, cancellation.clone()
                             ) {
@@ -336,8 +339,9 @@ impl Calendar {
             std::thread::sleep(Duration::from_millis(500));
         }
         // The times go with the buttons: the message says why, rather than ending in a heading with nothing below.
+        let closed_at = chosen_at.unwrap_or_else(Instant::now);
         for (chat, (message, end)) in messages {
-            let text = format!("{original}\n\n⌛ {}", tr(closed_reason(Instant::now() >= end), &self.language));
+            let text = format!("{original}\n\n⌛ {}", tr(closed_reason(closed_at >= end), &self.language));
             let _ = telegram.call(
                 &http,
                 "editMessageText",
