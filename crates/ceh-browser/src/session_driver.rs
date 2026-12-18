@@ -1562,4 +1562,19 @@ mod submit_refusal_tests {
         assert!(named >= 15, "the script names its refusals: {named}");
         assert_eq!(super::submit_refusal("checked"), None);
     }
+
+    #[test]
+    fn the_submit_script_takes_the_page_under_any_province_folder_of_the_site() {
+        let script = include_str!("observation/booking-submit.js");
+        let literal = script.lines().find_map(|line| line.trim().strip_prefix("const SITE_PATH = /")?.strip_suffix("/;")).unwrap();
+        let site_path = regex::Regex::new(&literal.replace("\\/", "/")).unwrap();
+        let page = |path: &str| site_path.captures(path).map(|found| found[1].to_owned());
+        for folder in ["icpplus", "icpplustieb", "icpplustiem", "icpco", "icpplustie"] {
+            assert_eq!(page(&format!("/{folder}/acVerificarCita")).as_deref(), Some("acVerificarCita"), "{folder}");
+        }
+        assert_eq!(page("/icpplustiem/acVerificarCita;jsessionid=ABC").as_deref(), Some("acVerificarCita"));
+        assert_eq!(page("/icpplustiem//acGrabarCita/").as_deref(), Some("acGrabarCita"));
+        assert_eq!(page("/acVerificarCita"), None, "a page name needs its folder");
+        assert_eq!(page("/one/two/acVerificarCita"), None, "only one folder");
+    }
 }

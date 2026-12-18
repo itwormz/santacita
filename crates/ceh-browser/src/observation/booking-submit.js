@@ -1,9 +1,13 @@
 (raw, calendarSlot) => {
   const {phase,date,time,radio} = JSON.parse(raw);
   if (location.origin !== "https://icp.administracionelectronica.gob.es") return "foreign_origin";
+  // Each family of provinces has its own first folder (`icpplus`, `icpplustieb`, Madrid's `icpplustiem`, `icpco`, ...)
+  // and the site may add more: the origin is the check, the folder only has to be a single one. A `;jsessionid=…`
+  // after the page name is not part of it.
+  const SITE_PATH = /^\/[^/]+\/+([^/;]+)(?:;[^/]*)?\/?$/;
   const matchesPath = (url, endpoint) => {
     const target = new URL(url, location.href);
-    return target.origin === location.origin && new RegExp("^/icpplus(?:tieb)?/+"+endpoint+"/?$").test(target.pathname);
+    return target.origin === location.origin && SITE_PATH.exec(target.pathname)?.[1] === endpoint;
   };
   const visible = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible"
     && !el.closest("[hidden],[inert],[aria-hidden=true]") && !el.matches(":disabled");
