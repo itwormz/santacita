@@ -277,8 +277,9 @@ impl ProfileLease {
     }
     /// A Firefox that finishes an update when it starts quits and runs again as a process this app did not start: on
     /// this profile, but out of the app's reach. Waits up to `wait` for such a process and ends it (asked to quit
-    /// first), so the profile can be started again. Whether one was ended.
-    pub(crate) fn end_relaunched_firefox(&self, wait: std::time::Duration) -> bool {
+    /// first), so the profile can be started again. Whether one was ended. A Stop ends the wait for one at once; a
+    /// Firefox already found is still ended.
+    pub(crate) fn end_relaunched_firefox(&self, wait: std::time::Duration, cancelled: &std::sync::atomic::AtomicBool) -> bool {
         #[cfg(unix)]
         {
             use std::time::{Duration, Instant};
@@ -303,7 +304,7 @@ impl ProfileLease {
                     }
                     return false;
                 }
-                if Instant::now() >= until {
+                if Instant::now() >= until || cancelled.load(std::sync::atomic::Ordering::Acquire) {
                     return false;
                 }
                 std::thread::sleep(Duration::from_millis(250));
@@ -311,7 +312,7 @@ impl ProfileLease {
         }
         #[cfg(not(unix))]
         {
-            let _ = wait;
+            let _ = (wait, cancelled);
             false
         }
     }
@@ -369,5 +370,15 @@ mod tests {
         child.wait().unwrap();
         assert!(super::process_dead(pid));
         assert!(!super::browser_process(pid, &["firefox"]));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_ends_the_wait_for_a_relaunched_firefox() {
+        let runtime = tempfile::tempdir().unwrap();
+        let profile = super::ProfileLease::temporary(runtime.path()).unwrap();
+        let stopped = std::sync::atomic::AtomicBool::new(true);
+        let started = std::time::Instant::now();
+        assert!(!profile.end_relaunched_firefox(std::time::Duration::from_secs(30), &stopped));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "no wait after a Stop");
     }
 }

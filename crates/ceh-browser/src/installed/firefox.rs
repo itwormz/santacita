@@ -347,7 +347,7 @@ impl OwnedFirefox {
         let first = match Self::start_with(installation, profile, headless, cancelled, None) {
             // Firefox finished an update and runs again outside the app's control: end that one and start once more.
             Err(StartFailure::Relaunched(profile)) => {
-                profile.end_relaunched_firefox(RELAUNCH_WAIT);
+                profile.end_relaunched_firefox(RELAUNCH_WAIT, cancelled);
                 Self::start_with(installation, profile, headless, cancelled, None)
             }
             other => other,
