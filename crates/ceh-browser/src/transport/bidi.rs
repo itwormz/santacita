@@ -575,6 +575,10 @@ const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'
         self.failure
     }
     /// Sanitized rows of the commands sent since the last call (see [`sanitize_command`]).
+    /// The newest row of that log, left in place: after a break, the command it broke on.
+    pub fn last_command(&self) -> Option<&Value> {
+        self.command_log.last()
+    }
     pub fn take_command_log(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.command_log)
     }

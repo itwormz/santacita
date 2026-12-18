@@ -683,7 +683,7 @@ fn run_owned(
                 // Why the connection broke, with the commands up to the break, before the browser may be replaced.
                 if !browser.connection().available() {
                     let cause = browser.connection().failure();
-                    diagnostics.connection_lost(cause, browser.connection(), &mut driver);
+                    diagnostics.connection_lost(root, cause, browser.connection(), &mut driver);
                 }
                 match failures.decide(browser.connection().available(), last_kind, Instant::now()) {
                     crate::restart::FailureStep::Stop => return Err($code),
