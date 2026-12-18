@@ -31,6 +31,8 @@
   "Начать с начала": "Start over",
   "Отказ принят. Проверяю, можно ли продолжить поиск…": "Selection declined. Checking whether the search can resume…",
   "Сита отклонена. Поиск продолжен.": "Appointment declined. Search resumed.",
+  "Выбор закрыт: время на выбор вышло.": "Choice closed: the time to choose ran out.",
+  "Выбор закрыт: страница выбора ситы больше не открыта.": "Choice closed: the appointment selection page is no longer open.",
   "Не удалось подтвердить возобновление поиска. Проверьте статус в /menu.": "Search resumption could not be confirmed. Check /menu for its status.",
   "посмотреть все": "view all",
   "Отказаться от ситы": "Decline appointment",
