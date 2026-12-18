@@ -156,7 +156,7 @@ fn submit_refusal(value: &str) -> Option<&'static str> {
     const REASONS: &[&str] = &[
         "foreign_origin", "no_form", "slot_ambiguous", "code_empty", "form_action_changed",
         "no_calendar_cell", "slot_mismatch", "no_next_button", "next_hidden", "no_reserve_dialog",
-        "reserve_title_changed", "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
+        "no_yes_button", "yes_hidden", "not_review_page", "review_slot_mismatch",
         "no_confirm_box", "box_hidden", "box_unchecked", "no_confirm_button", "confirm_hidden", "target_unread",
     ];
     REASONS.iter().copied().find(|reason| *reason == value)
@@ -1561,5 +1561,20 @@ mod submit_refusal_tests {
         }
         assert!(named >= 15, "the script names its refusals: {named}");
         assert_eq!(super::submit_refusal("checked"), None);
+    }
+
+    #[test]
+    fn the_submit_script_takes_the_page_under_any_province_folder_of_the_site() {
+        let script = include_str!("observation/booking-submit.js");
+        let literal = script.lines().find_map(|line| line.trim().strip_prefix("const SITE_PATH = /")?.strip_suffix("/;")).unwrap();
+        let site_path = regex::Regex::new(&literal.replace("\\/", "/")).unwrap();
+        let page = |path: &str| site_path.captures(path).map(|found| found[1].to_owned());
+        for folder in ["icpplus", "icpplustieb", "icpplustiem", "icpco", "icpplustie"] {
+            assert_eq!(page(&format!("/{folder}/acVerificarCita")).as_deref(), Some("acVerificarCita"), "{folder}");
+        }
+        assert_eq!(page("/icpplustiem/acVerificarCita;jsessionid=ABC").as_deref(), Some("acVerificarCita"));
+        assert_eq!(page("/icpplustiem//acGrabarCita/").as_deref(), Some("acGrabarCita"));
+        assert_eq!(page("/acVerificarCita"), None, "a page name needs its folder");
+        assert_eq!(page("/one/two/acVerificarCita"), None, "only one folder");
     }
 }

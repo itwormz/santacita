@@ -108,10 +108,15 @@ pub fn header_row(header: &SessionHeader) -> Value {
 /// A sanitized transport command (`BidiConnection::take_command_log`) as a timeline row.
 pub fn command_row(raw: &Value) -> Option<Value> {
     let at = raw["t_ms"].as_i64()?;
-    Some(json!({
+    let mut row = json!({
         "t": madrid_text(Some(at)), "kind": "cmd", "method": raw["method"], "summary": raw["summary"],
         "ok": raw["ok"], "duration_ms": raw["duration_ms"],
-    }))
+    });
+    // Why the command broke the connection, when it did (`BidiConnection::failure`).
+    if let Some(error) = raw["error"].as_str() {
+        row["error"] = json!(error);
+    }
+    Some(row)
 }
 pub fn block_row(kind: PageKind, method: RequestMethod, marker: Option<&str>, screenshot: &str) -> Value {
     json!({"page": snake(&kind), "method": snake(&method), "marker": marker, "screenshot": screenshot})

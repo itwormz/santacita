@@ -9,6 +9,8 @@ use std::{
 use tungstenite::{Message, WebSocket, protocol::WebSocketConfig};
 
 const MAX_MESSAGE: usize = 1024 * 1024;
+/// How long one command may take while the page is hidden: a short click there still needs a few seconds.
+const HIDDEN_PAGE_TIMEOUT: Duration = Duration::from_secs(25);
 const MAX_EVENTS: usize = 256;
 const MAX_EVENT_BYTES: usize = 2 * MAX_MESSAGE;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,13 @@ pub fn sanitize_command(method: &str, params: &Value) -> Value {
         _ => json!({}),
     }
 }
+/// Why a command could not be written: the browser did not take it in time, or the socket is gone.
+fn send_failure(error: &tungstenite::Error) -> &'static str {
+    match error {
+        tungstenite::Error::Io(io) if matches!(io.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => "send_timeout",
+        _ => "send_closed",
+    }
+}
 fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -83,7 +92,8 @@ pub struct BidiConnection {
     next: u64,
     pending: Option<(Ticket, Instant)>,
     timeout: Duration,
-    failed: bool,
+    /// Why the connection broke (`None` while it works): a broken connection is never used again.
+    failure: Option<&'static str>,
     /// Best-effort commands given up on at their deadline (`call_or_abandon`): each late answer is skipped once.
     abandoned: Vec<u64>,
     events: Vec<Value>,
@@ -95,6 +105,8 @@ pub struct BidiConnection {
     native_select_commit:bool,
     /// Sanitized rows of the commands sent, drained by the diagnostics timeline.
     command_log: Vec<Value>,
+    /// The row of the command the connection broke on, kept when the log is taken.
+    broken_on: Option<Value>,
     in_flight: Option<(Instant, i64, String, Value)>,
     /// Where the pointer was last left, in viewport coordinates: the next move starts there (a person's
     /// cursor does not jump between actions).
@@ -102,6 +114,10 @@ pub struct BidiConnection {
     /// The pause between wheel notches (the profile's scroll timing), in milliseconds.
     scroll_pause_ms: (u64, u64),
     person_cause: Option<String>,
+    /// While the page reports itself hidden: the command timeout to go back to once it is shown again.
+    page_hidden: Option<Duration>,
+    /// A command that ran out of time while the page was hidden, and until when its late answer is awaited.
+    late: Option<(u64, Instant)>,
 }
 impl BidiConnection {
     pub fn connect(address: SocketAddr, timeout: Duration) -> Result<Self, ProtocolError> {
@@ -135,7 +151,7 @@ impl BidiConnection {
             next: 0,
             pending: None,
             timeout,
-            failed: false,
+            failure: None,
             abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
@@ -144,10 +160,13 @@ impl BidiConnection {
             event_bytes: 0,
             native_select_commit:false,
             command_log: Vec::new(),
+            broken_on: None,
             in_flight: None,
             cursor: None,
             scroll_pause_ms: (15, 40),
             person_cause: None,
+            page_hidden: None,
+            late: None,
         })
     }
     /// Chrome/Brave: connect to the browser websocket named by `DevToolsActivePort` and attach to its page.
@@ -172,7 +191,7 @@ impl BidiConnection {
             next: 0,
             pending: None,
             timeout,
-            failed: false,
+            failure: None,
             abandoned: Vec::new(),
             drop_events_on_overflow: false,
             event_gap: false,
@@ -181,10 +200,13 @@ impl BidiConnection {
             event_bytes: 0,
             native_select_commit: false,
             command_log: Vec::new(),
+            broken_on: None,
             in_flight: None,
             cursor: None,
             scroll_pause_ms: (15, 40),
             person_cause: None,
+            page_hidden: None,
+            late: None,
         })
     }
     /// Chrome: ask the browser to quit cleanly (it flushes its cookie store); a no-op for other connections.
@@ -200,11 +222,14 @@ impl BidiConnection {
     /// A write error is ambiguous: the connection is poisoned, never automatically retried.
     /// Only the write happens here; callers may apply control before receive completes.
     pub fn send(&mut self, method: &str, params: Value) -> Result<Ticket, ProtocolError> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(ProtocolError::Unavailable);
         }
         if self.pending.is_some() {
             return Err(ProtocolError::PendingCommand);
+        }
+        if !self.settle_late() {
+            return Err(ProtocolError::Unavailable);
         }
         if method.is_empty() || method.len() > 128 || !params.is_object() {
             return Err(ProtocolError::InvalidData);
@@ -224,14 +249,29 @@ impl BidiConnection {
             return Ok(ticket);
         }
         let Some(socket) = self.socket.as_mut() else { return Err(ProtocolError::Unavailable) };
-        if socket.send(Message::Text(packet.into())).is_err() {
-            self.failed = true;
+        if let Err(error) = socket.send(Message::Text(packet.into())) {
+            // The command never reached the browser: it is logged here, as no answer will be awaited for it.
+            let cause = send_failure(&error);
+            self.failure = Some(cause);
+            self.pending = None;
+            self.log_command(false, Some(cause));
             return Err(ProtocolError::Unavailable);
         }
         Ok(ticket)
     }
+    /// The command before ran out of time on a hidden page and may still be under way there (a click Firefox performs
+    /// slowly): its answer is awaited first, so nothing new reaches a page that action may still change. `send` does
+    /// it too; a guarded write calls it before taking the dispatch lock, so Pause and Stop are not held up by the wait.
+    /// False when the answer never came: the connection is then poisoned.
+    pub fn settle_late(&mut self) -> bool {
+        let Some((id, until)) = self.late.take() else { return self.failure.is_none() };
+        if !matches!(self.receive_until(Ticket(id), until), Ok(_) | Err(ProtocolError::Rejected)) {
+            self.failure = Some("late_answer_missing");
+        }
+        self.failure.is_none()
+    }
     pub fn receive(&mut self, ticket: Ticket) -> Result<Value, ProtocolError> {
-        if self.failed {
+        if self.failure.is_some() {
             return Err(ProtocolError::Unavailable);
         }
         let Some((pending, deadline)) = self.pending else {
@@ -242,19 +282,45 @@ impl BidiConnection {
         }
         let result = if self.cdp.is_some() { self.receive_cdp(deadline) } else { self.receive_until(ticket, deadline) };
         self.pending = None;
-        if let Some((started, at, method, summary)) = self.in_flight.take() {
-            if self.command_log.len() >= MAX_COMMAND_LOG {
-                self.command_log.remove(0);
-            }
-            self.command_log.push(json!({
-                "t_ms": at, "method": method, "summary": summary, "ok": result.is_ok(),
-                "duration_ms": started.elapsed().as_millis() as u64,
-            }));
-        }
-        if result.is_err() && !matches!(result, Err(ProtocolError::Rejected | ProtocolError::NotPerformed)) {
-            self.failed = true;
+        let timed_out = Instant::now() >= deadline;
+        // A hidden page answers late rather than never: the connection is kept and the next command first waits,
+        // twice as long again, for this answer. Only an answer that never comes poisons it then.
+        let late = result == Err(ProtocolError::Unavailable) && timed_out
+            && self.page_hidden.is_some() && self.cdp.is_none() && self.socket.is_some();
+        let cause = match &result {
+            Ok(_) | Err(ProtocolError::Rejected | ProtocolError::NotPerformed) => None,
+            Err(_) if late => None,
+            Err(ProtocolError::Unavailable) if timed_out => Some("timeout"),
+            Err(ProtocolError::Unavailable) => Some("closed"),
+            Err(ProtocolError::InvalidData) => Some("invalid_data"),
+            Err(ProtocolError::EventOverflow) => Some("event_overflow"),
+            Err(_) => Some("error"),
+        };
+        self.log_command(result.is_ok(), cause);
+        if late {
+            self.late = Some((ticket.0, Instant::now() + 2 * self.timeout));
+        } else if cause.is_some() {
+            self.failure = cause;
         }
         result
+    }
+    /// The command in flight as a sanitized row of the diagnostics log, with why it broke the connection.
+    fn log_command(&mut self, ok: bool, error: Option<&'static str>) {
+        let Some((started, at, method, summary)) = self.in_flight.take() else { return };
+        if self.command_log.len() >= MAX_COMMAND_LOG {
+            self.command_log.remove(0);
+        }
+        let mut row = json!({
+            "t_ms": at, "method": method, "summary": summary, "ok": ok,
+            "duration_ms": started.elapsed().as_millis() as u64,
+        });
+        if let Some(error) = error {
+            row["error"] = json!(error);
+        }
+        if error.is_some() {
+            self.broken_on = Some(row.clone());
+        }
+        self.command_log.push(row);
     }
     fn receive_cdp(&mut self, deadline: Instant) -> Result<Value, ProtocolError> {
         let (method, params) = self.deferred.take().ok_or(ProtocolError::InvalidData)?;
@@ -363,12 +429,31 @@ impl BidiConnection {
         if result == Err(ProtocolError::Unavailable) && Instant::now() >= until && self.socket.is_some()
             && self.abandoned.len() < MAX_ABANDONED
         {
-            self.failed = false;
+            self.failure = None;
             self.abandoned.push(ticket.0);
+            // Its answer is skipped, not awaited: a hidden page's late wait would otherwise expect what it discards.
+            if self.late.is_some_and(|(id, _)| id == ticket.0) {
+                self.late = None;
+            }
         }
         result
     }
-    /// The time one command may take (a hidden window completes a click slowly); applies to the next commands.
+    /// The page reports itself hidden (its window minimised, hidden or on another desktop) or is shown again. While
+    /// hidden, a click takes a short path ([`ceh_core::input::HIDDEN_PAGE_MOVES`]) and a command more time.
+    pub fn set_page_hidden(&mut self, hidden: bool) {
+        match (hidden, self.page_hidden) {
+            (true, None) => {
+                self.page_hidden = Some(self.timeout);
+                self.timeout = HIDDEN_PAGE_TIMEOUT;
+            }
+            (false, Some(normal)) => {
+                self.timeout = normal;
+                self.page_hidden = None;
+            }
+            _ => {}
+        }
+    }
+    /// The time one command may take; applies to the next commands.
     pub fn set_command_timeout(&mut self, timeout: Duration) {
         if !timeout.is_zero() && timeout <= Duration::from_secs(60) {
             self.timeout = timeout;
@@ -378,19 +463,29 @@ impl BidiConnection {
     pub fn cursor(&self) -> Option<(f64, f64)> {
         self.cursor
     }
-    /// Plan a click relative to the tracked pointer and remember its planned endpoint.
+    /// Plan a click relative to the tracked pointer and remember its planned endpoint. Whether the page is hidden is
+    /// read first, for every gesture: a recovery click or a booking asked for from Telegram comes from no step that
+    /// set it, and on a hidden Firefox page the full path outlasts the command timeout.
     pub(crate) fn plan_click(
         &mut self,
+        context: &str,
         seed: u64,
         reach: ceh_core::input::Reach,
         size: ceh_core::input::ElementBox,
         centre: Option<(f64, f64)>,
         pace: f64,
     ) -> ceh_core::input::ClickPlan {
+        if self.cdp.is_none() {
+            let state = self.call("script.evaluate", serde_json::json!({"expression":"document.visibilityState","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}));
+            if let Some(state) = state.ok().as_ref().and_then(|v| v["result"]["value"].as_str()) {
+                self.set_page_hidden(state == "hidden");
+            }
+        }
         let from = centre.zip(self.cursor).map(|((cx, cy), (x, y))| {
             ((x - cx).round() as i32, (y - cy).round() as i32)
         });
         let plan = ceh_core::input::click_plan_at(seed, reach, size, from, pace);
+        let plan = if self.page_hidden.is_some() { plan.condensed(ceh_core::input::HIDDEN_PAGE_MOVES) } else { plan };
         if let Some((cx, cy)) = centre {
             self.cursor = Some((cx + plan.end.0 as f64, cy + plan.end.1 as f64));
         }
@@ -411,12 +506,11 @@ impl BidiConnection {
         let motion = ceh_core::input::idle_motion(seed);
         let position = position?;
         // The page's size is read first: a move outside it is rejected, and a rejected batch would leave the
-        // tracked position behind the real pointer.
+        // tracked position behind the real pointer. A hidden page gets no moves.
         let viewport = self
-            .call("script.evaluate", serde_json::json!({"expression":"[innerWidth,innerHeight].join(',')","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}))
+            .call("script.evaluate", serde_json::json!({"expression":"[innerWidth,innerHeight,document.visibilityState].join(',')","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}))
             .ok()
-            .and_then(|result| result["result"]["value"].as_str().and_then(|text| text.split_once(',').map(|(w, h)| (w.parse::<f64>().ok(), h.parse::<f64>().ok()))))
-            .and_then(|(w, h)| w.zip(h));
+            .and_then(|result| result["result"]["value"].as_str().and_then(ceh_core::input::idle_viewport));
         let Some(viewport) = viewport else { return Some(motion.next_in_ms) };
         let (moves, end) = ceh_core::input::clamp_idle_moves(position, &motion.moves, viewport);
         if moves.is_empty() {
@@ -480,9 +574,18 @@ const s=g.__cehPerson;const seen={restart}?'':s.act?'act:'+s.act:s.look?'look':'
         self.preserve_dialogs = preserve;
     }
     pub fn available(&self) -> bool {
-        !self.failed
+        self.failure.is_none()
+    }
+    /// Why the connection broke: `send_timeout` or `send_closed` (a command that could not be written),
+    /// `timeout`, `closed`, `invalid_data`, `event_overflow` or `late_answer_missing`. `None` while it works.
+    pub fn failure(&self) -> Option<&'static str> {
+        self.failure
     }
     /// Sanitized rows of the commands sent since the last call (see [`sanitize_command`]).
+    /// The row of the command the connection broke on, even after the log was taken for the timeline.
+    pub fn broken_on(&self) -> Option<&Value> {
+        self.broken_on.as_ref()
+    }
     pub fn take_command_log(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.command_log)
     }

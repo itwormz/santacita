@@ -66,6 +66,8 @@ pub fn execute_refresh(
         }
         let mut permit = gate.begin(guard, &fresh.observation, ActionKind::RequestReload)?;
         let mut ticket = None;
+        // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+        connection.settle_late();
         permit.send(&fresh.observation, || {
             match connection.send("ceh.repeatAvailabilityPost", json!({
                 "target":{"realm":fresh.observation.document.as_str()}
@@ -117,6 +119,8 @@ fn repeat_post_firefox(
     };
     let mut permit = gate.begin(guard, &fresh.observation, ActionKind::RequestReload)?;
     let mut reloaded = None;
+    // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+    connection.settle_late();
     permit.send(&fresh.observation, || {
         match connection.call("browsingContext.reload", json!({"context":context,"wait":"none"})) {
             Ok(result) => {

@@ -302,7 +302,16 @@ fn the_cursor_is_never_moved_while_a_person_has_the_page_or_the_search_is_paused
     assert!(!idle_motion_allowed(ControlMode::Paused, true));
 }
 
-use ceh_core::input::clamp_idle_moves;
+use ceh_core::input::{clamp_idle_moves, idle_viewport};
+
+#[test]
+fn a_hidden_page_gets_no_idle_moves() {
+    assert_eq!(idle_viewport("1280,720,visible"), Some((1280.0, 720.0)));
+    assert_eq!(idle_viewport("1280,720,hidden"), None, "a hidden Firefox runs each move a second late");
+    assert_eq!(idle_viewport("1280,720"), None);
+    assert_eq!(idle_viewport("1280,720,visible,x"), None);
+    assert_eq!(idle_viewport("wide,720,visible"), None);
+}
 
 #[test]
 fn idle_moves_never_leave_the_viewport_and_report_where_the_cursor_ends() {
@@ -355,4 +364,22 @@ fn the_field_stays_inside_its_budget_for_every_delay_including_the_ones_near_a_k
             }
         }
     }
+}
+
+#[test]
+fn a_hidden_page_gets_the_same_click_along_a_few_points_of_its_path() {
+    use ceh_core::input::HIDDEN_PAGE_MOVES;
+    for seed in 0..200u64 {
+        let full = click_plan(seed, OPEN, BUTTON, None);
+        let short = full.clone().condensed(HIDDEN_PAGE_MOVES);
+        assert!(short.moves.len() <= HIDDEN_PAGE_MOVES, "seed {seed}: {} moves", short.moves.len());
+        assert_eq!((short.end, short.hover_ms, short.press_ms), (full.end, full.hover_ms, full.press_ms));
+        let last = short.moves.last().unwrap();
+        assert_eq!((last.x, last.y), full.end, "seed {seed}: the short path still ends on the chosen point");
+        assert!(short.moves.iter().all(|step| full.moves.iter().any(|f| (f.x, f.y) == (step.x, step.y))), "seed {seed}: points of the original path");
+        assert!(total(&full).abs_diff(total(&short)) < HIDDEN_PAGE_MOVES as u64, "seed {seed}: the travel keeps its time");
+    }
+    // A path that is already short is left alone.
+    let near = ClickPlan { moves: vec![PointerStep { x: 4, y: 1, ms: 40 }, PointerStep { x: 2, y: 0, ms: 30 }], hover_ms: 20, press_ms: 60, end: (2, 0) };
+    assert_eq!(near.clone().condensed(HIDDEN_PAGE_MOVES), near);
 }

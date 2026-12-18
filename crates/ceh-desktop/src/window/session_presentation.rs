@@ -69,6 +69,8 @@ impl SessionPresentation {
     /// The icon of the last change did not reach the window (a locked or sleeping Mac can refuse it): the next update
     /// sends the current status again instead of taking it as shown.
     pub fn icon_not_shown(&mut self) { self.icon = None; }
+    /// An alert still calls the person (sounding or due to sound again).
+    pub fn calling(&self) -> bool { self.alarm.is_some() }
     /// Controller supplies an increasing sequence and monotonic processing time.
     /// Rejected updates are atomic and cannot resurrect sound after pause/handoff.
     pub fn update(

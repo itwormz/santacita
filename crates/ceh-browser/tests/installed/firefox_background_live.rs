@@ -1,4 +1,5 @@
-//! Real Firefox on a local page, window hidden (macOS): does a pointer action still complete? Run with
+//! Real Firefox on a local page, window hidden (macOS): does a click along the short path of a hidden page still
+//! complete within the command time of a hidden page? Run with
 //! `-- --ignored --nocapture`. Local 127.0.0.1 only.
 use ceh_browser::firefox::{FirefoxInstallation, OwnedFirefox, ProfileLease};
 use serde_json::json;
@@ -38,10 +39,20 @@ fn a_hidden_firefox_still_completes_a_click() {
     std::thread::sleep(std::time::Duration::from_millis(1500));
     let node = connection.call("script.callFunction", json!({"functionDeclaration":"()=>document.getElementById('b')","target":{"context":context},"awaitPromise":false,"arguments":[]})).unwrap();
     let shared = node["result"]["sharedId"].as_str().unwrap().to_owned();
+    // The whole path of a click (as many moves as a visible page gets) cut to the few points a hidden page gets.
+    let plan = ceh_core::input::click_plan(7, ceh_core::input::Reach { left: 40, right: 40, up: 10, down: 10 },
+        ceh_core::input::ElementBox { width: 40.0, height: 20.0 }, None).condensed(ceh_core::input::HIDDEN_PAGE_MOVES);
+    let mut steps: Vec<serde_json::Value> = plan.moves.iter().map(|step| json!({"type":"pointerMove","duration":step.ms,"x":step.x,"y":step.y,
+        "origin":{"type":"element","element":{"sharedId":shared}}})).collect();
+    steps.push(json!({"type":"pointerDown","button":0}));
+    steps.push(json!({"type":"pointerUp","button":0}));
+    connection.set_page_hidden(true);
     let started = Instant::now();
-    let result = connection.call("input.performActions", json!({"context":context,"actions":[{"type":"pointer","id":"p","parameters":{"pointerType":"mouse"},"actions":[
-        {"type":"pointerMove","duration":50,"x":0,"y":0,"origin":{"type":"element","element":{"sharedId":shared}}},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]}));
-    println!("hidden click: {:?} after {} ms", result.is_ok(), started.elapsed().as_millis());
+    let result = connection.call("input.performActions", json!({"context":context,"actions":[{"type":"pointer","id":"p","parameters":{"pointerType":"mouse"},"actions":steps}]}));
+    let started_ms = started.elapsed().as_millis();
+    println!("hidden click: {:?} after {started_ms} ms", result.is_ok());
+    let pressed = connection.call("script.evaluate", json!({"expression":"document.getElementById('b').dataset.n==='1'","target":{"context":context},"awaitPromise":false}))
+        .is_ok_and(|v| v["result"]["value"] == true);
     let state = connection.call("script.evaluate", json!({"expression":"document.visibilityState+':'+document.hasFocus()","target":{"context":context},"awaitPromise":false}));
     println!("state while covered: {:?}", state.map(|v| v["result"]["value"].clone()));
     if std::env::var("COVER").is_ok() {
@@ -49,4 +60,6 @@ fn a_hidden_firefox_still_completes_a_click() {
     }
     let _ = browser.stop();
     assert!(result.is_ok(), "the click did not complete while the window was hidden");
+    assert!(pressed, "the click completed but did not press the button");
+    assert!(started_ms < 25_000, "the click took {started_ms} ms, longer than a hidden page's command may take");
 }

@@ -2,7 +2,7 @@ use ceh_browser::{bidi::BidiConnection, passive, session_driver::{NativeStep, Se
 use crate::session_timeline::{self, SessionHeader, SessionTimeline};
 use ceh_core::profiles::ProfileDraft;
 use ceh_services::diagnostics::ScriptArchive;
-use serde_json::json;
+use serde_json::{Value, json};
 use crate::diagnostic_capture::{CaptureState, capture_if_allowed};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
@@ -114,6 +114,17 @@ impl SearchDiagnostics {
         let _ = driver.set_passive_diagnostics(self.collector.is_some());
         // Python `icp-network.jsonl`: traffic to the appointment site, written next to the session snapshots.
         driver.set_network_journal(Some(Box::new(madrid_text)));
+    }
+
+    /// The connection to the browser broke: why (`BidiConnection::failure`), written with the commands up to the
+    /// break, so the timeline shows them even when no further step follows. The cause and the command it broke on
+    /// (its method, error and duration only) go to the app's events too, which a copied report carries.
+    pub(crate) fn connection_lost(&self, root: &std::path::Path, cause: Option<&str>, connection: &mut BidiConnection, driver: &mut SessionDriver) {
+        crate::app_events::record(root, "connection_lost", lost_connection_event(cause, connection.broken_on()));
+        if self.timeline.is_enabled() {
+            self.flush_timeline(connection, driver);
+            self.timeline.append("connection", json!({"cause": cause}));
+        }
     }
 
     /// A new pass builds a new driver in the same browser: give it the collection that is already running.
@@ -392,9 +403,24 @@ pub(crate) fn append_network_rows(path: &Path, rows: Vec<serde_json::Value>) {
     session_timeline::append_diagnostic_rows(path, &rows, session_timeline::DIAGNOSTIC_FILE_LIMIT);
 }
 
+/// The app event of a broken connection: the cause and the method, error code and duration of the last command; never
+/// its sanitized summary, which belongs to the timeline only.
+fn lost_connection_event(cause: Option<&str>, last: Option<&Value>) -> Value {
+    let command = last.map(|row| json!({"method": row["method"], "error": row["error"], "duration_ms": row["duration_ms"]}));
+    json!({"cause": cause, "command": command})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_broken_connection_reaches_the_app_events_with_its_last_command_but_not_its_summary() {
+        let row = json!({"t_ms": 1, "method": "input.performActions", "summary": {"context": "page-1"}, "ok": false,
+            "duration_ms": 5014, "error": "timeout"});
+        assert_eq!(lost_connection_event(Some("timeout"), Some(&row)), json!({"cause": "timeout",
+            "command": {"method": "input.performActions", "error": "timeout", "duration_ms": 5014}}));
+        assert_eq!(lost_connection_event(Some("send_closed"), None), json!({"cause": "send_closed", "command": null}));
+    }
     #[test]
     fn a_booking_page_is_saved_after_the_ordinary_pages_are_used_up() {
         assert!(page_room(511, false) && !page_room(512, false), "ordinary pages stop at 512");

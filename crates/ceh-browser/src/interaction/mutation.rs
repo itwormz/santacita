@@ -57,6 +57,8 @@ pub(crate) fn perform(
         _ => json!({"realm":fresh.observation.document.as_str()}),
     };
     let mut ticket = None;
+    // A late answer is awaited before the dispatch lock is taken (see `BidiConnection::settle_late`).
+    connection.settle_late();
     let sent=permit.send(&fresh.observation,|| {
   let Some(now)=SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d|u64::try_from(d.as_millis()).ok()) else {return DispatchOutcome::NotDispatched;};
   payload["issuedAt"]=json!(now);

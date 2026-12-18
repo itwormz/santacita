@@ -32,7 +32,8 @@ test('nothing is taken without a number next to the label', () => {
   assert.equal(read('DATOS DE LA CITA\nDía de la cita\t01/01/2027'), null);
 });
 
-test('only the ICP site is read', () => {
+test('only the ICP site is read, under any folder of its provinces', () => {
   assert.equal(read(confirmed, '/icpplus/acGrabarCita', 'https://example.com'), null);
-  assert.equal(read(confirmed, '/other/acGrabarCita'), null);
+  assert.equal(read(confirmed, '/icpplustiem/acGrabarCita'), '7C2E19BA');
+  assert.equal(read(confirmed, '/icpco/acGrabarCita'), '7C2E19BA');
 });

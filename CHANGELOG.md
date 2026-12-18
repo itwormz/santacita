@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.20
+
+### Fixes
+
+- A cita taken from Telegram is booked in provinces whose site lives under another folder, such as Madrid's `/icpplustiem/`: the typed CAPTCHA was left unsent there and the booking number after «Confirmar» was not read.
+- A booking from Telegram no longer stops on small markup changes of the site that do not change which cita is booked.
+- After a cita is handed over to you, the alarm stops at your first click, key or scroll on the page; it used to repeat until the search ended.
+- When the time choice in Telegram closes, the message says why (the time to choose ran out, or the booking page is no longer open) instead of ending at an empty "Available time".
+- The browser is no longer restarted while the search waits in a hidden or minimized window, and a Firefox that relaunched itself to update no longer blocks the start.
+- A copied report says why the connection to the browser broke and which command was the last one.
+
 ## 0.4.19
 
 ### New

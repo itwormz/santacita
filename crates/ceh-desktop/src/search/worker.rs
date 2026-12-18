@@ -534,7 +534,6 @@ fn run_owned(
     let mut learning = learning_root.as_deref().and_then(|root| crate::learning_recorder::LearningRecorder::start(root, profile));
     let mut presenter = crate::session_presentation::SessionPresentation::new(session.clone(), (timings.alert_seconds()*1000.).ceil() as u64);
     let mut certificate_clicked: Option<u64> = None;
-    let mut hidden_before_action = false;
     let mut certificate_rung = false;
     // The participation mark below came from a page that changed under an action, not from the flow.
     let mut stale_attention = false;
@@ -626,6 +625,11 @@ fn run_owned(
         // click pauses the search. `person_watched` is false until the current wait has been looked at once.
         let mut person_watched = false;
         let mut person_at = Instant::now();
+        // A cita handed over calls the person by sound until they are at the page: `handoff_watched` is false until
+        // their input on it has been looked at once since the call or the app's own last input, and `person_seen`
+        // keeps their input found just before such an app input.
+        let mut handoff_watched = false;
+        let mut person_seen = false;
         let mut still_until = Instant::now();
         // The page the search last saw, and the document of an action the browser did not complete: when the page is
         // read again and is still that document, the search starts a new pass (Python `recover_timeout`).
@@ -676,6 +680,11 @@ fn run_owned(
         // new pass; the search used to stop here. `$document`: the page the action was for, when there was one.
         macro_rules! recover_failure {
             ($code:expr, $document:expr) => {{
+                // Why the connection broke, with the commands up to the break, before the browser may be replaced.
+                if !browser.connection().available() {
+                    let cause = browser.connection().failure();
+                    diagnostics.connection_lost(root, cause, browser.connection(), &mut driver);
+                }
                 match failures.decide(browser.connection().available(), last_kind, Instant::now()) {
                     crate::restart::FailureStep::Stop => return Err($code),
                     crate::restart::FailureStep::NewBrowser => {
@@ -792,6 +801,14 @@ fn run_owned(
                         }
                         if let Some(request) = &decline {
                             use ceh_services::notifications::BookingAction;
+                            // The app's clicks and typing for Telegram are trusted input too: the person's own input
+                            // before them is kept, and the watch starts over once they are done.
+                            let app_input = matches!(request.action, BookingAction::Select(_)
+                                | BookingAction::ReadCaptcha { .. } | BookingAction::FillCaptcha { .. });
+                            if app_input && handoff_watched {
+                                person_seen |= browser.connection().person_activity(&context, false)
+                                    != ceh_browser::bidi::PersonActivity::None;
+                            }
                             match &request.action {
                                 BookingAction::Select(offer) => {
                                     let selected = driver.control().mode() == ControlMode::Manual
@@ -802,6 +819,8 @@ fn run_owned(
                                     let _ = request.result.send(selected);
                                     // Saved after the answer: Telegram waits for it only a few seconds.
                                     diagnostics.booking_page(browser.connection(), &context, "slot_selected");
+                                    let _ = browser.connection().person_activity(&context, true);
+                                    handoff_watched = true;
                                     continue;
                                 }
                                 BookingAction::ReadConfirmation(response) => {
@@ -831,6 +850,8 @@ fn run_owned(
                                     {
                                         diagnostics.telegram_booking_stage("captcha_field_approached", Instant::now());
                                     }
+                                    let _ = browser.connection().person_activity(&context, true);
+                                    handoff_watched = true;
                                     continue;
                                 }
                                 BookingAction::FillCaptcha { target, image, code, handoff, chosen } => {
@@ -854,6 +875,8 @@ fn run_owned(
                                     }
                                     let _ = request.result.send(applied);
                                     diagnostics.booking_page(browser.connection(), &context, "after_code");
+                                    let _ = browser.connection().person_activity(&context, true);
+                                    handoff_watched = true;
                                     continue;
                                 }
                                 BookingAction::ReadRecovery(response) => {
@@ -1040,6 +1063,28 @@ fn run_owned(
                 }
                 person_watched = true;
             }
+            // The person's first click, key or scroll on a handed-over page says they are there: the call stops.
+            if !manual || !presenter.calling() {
+                handoff_watched = false;
+                person_seen = false;
+            } else if Instant::now() >= person_at || person_seen {
+                person_at = Instant::now() + Duration::from_millis(700);
+                let seen = browser.connection().person_activity(&context, !handoff_watched);
+                handoff_watched = true;
+                if std::mem::take(&mut person_seen) || seen != ceh_browser::bidi::PersonActivity::None {
+                    sequence = sequence.checked_add(1).ok_or("search_unavailable")?;
+                    if let Ok(change) = presenter.update(
+                        &driver.control(), sequence, mono(),
+                        crate::session_presentation::PresentationFrame {
+                            active: true, browser_retained: true, sound_enabled, ..Default::default()
+                        },
+                        &[FlowEffect::Silence],
+                    ) && let Ok(mut player) = sound.lock()
+                    {
+                        let _ = crate::session_presentation::apply_native(window, root, &mut player, change, Some(&mut presenter));
+                    }
+                }
+            }
             if waiting && Instant::now() >= idle_at && Instant::now() >= still_until {
                 let seed = u64::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..8].try_into().map_err(|_| "search_unavailable")?);
                 idle_at = Instant::now() + Duration::from_millis(driver.idle_motion(browser.connection(), &context, seed).unwrap_or(4000));
@@ -1201,6 +1246,9 @@ fn run_owned(
                 if before.control.mode() == ControlMode::Manual {
                     browser.handoff();
                     browser.connection().set_drop_events_on_overflow(true);
+                    // The watch for the person starts with the handoff, before its call sounds.
+                    let _ = browser.connection().person_activity(&context, true);
+                    handoff_watched = true;
                     manual = true;
                 }
                 if before.preparing{stats.preparation_page(&mut db,&before.observation,ControlMode::Automatic,at,now)}else{stats.page(&mut db,&before.observation,&before.offices,ControlMode::Automatic,at,now)}.map_err(|_|"statistics_unavailable")?;
@@ -1309,12 +1357,10 @@ fn run_owned(
                             | FlowEffect::AcceptCookies { .. }
                     )
                 }) {
-                    // A hidden Firefox window (another app in front, another Space) is slow to complete a click
-                    // (macOS throttles it): give the action more time instead of stopping the search.
-                    hidden_before_action = browser.connection().cdp_target().is_none() && window_hidden(browser.connection(), &context);
-                    if hidden_before_action {
-                        browser.connection().set_command_timeout(Duration::from_secs(25));
-                    }
+                    // A hidden Firefox window (minimised, hidden, on another desktop) runs each pointer move about a
+                    // second late: the click takes a short path and more time instead of stopping the search.
+                    let hidden = browser.connection().cdp_target().is_none() && window_hidden(browser.connection(), &context);
+                    browser.connection().set_page_hidden(hidden);
                     diagnostics.environment("before_action", browser.connection(), &context);
                     let bytes = uuid::Uuid::new_v4();
                     let sample = u64::from_le_bytes(
@@ -1363,10 +1409,9 @@ fn run_owned(
                     certificate_rung = false;
                 }
                 let executed = driver.execute(browser.connection(), step);
-                if hidden_before_action {
-                    browser.connection().set_command_timeout(Duration::from_secs(5));
-                    hidden_before_action = false;
-                }
+                // A click of the step may have found the page hidden too (a recovery click): the next reads get the
+                // usual time again either way.
+                browser.connection().set_page_hidden(false);
                 let after = match executed {
                     Ok(after) => after,
                     Err(ceh_browser::BrowserError::Paused) => {

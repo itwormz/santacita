@@ -31,6 +31,8 @@
   "Начать с начала": "Empezar de nuevo",
   "Отказ принят. Проверяю, можно ли продолжить поиск…": "Selección rechazada. Comprobando si se puede reanudar la búsqueda…",
   "Сита отклонена. Поиск продолжен.": "Cita rechazada. Se reanudó la búsqueda.",
+  "Выбор закрыт: время на выбор вышло.": "Elección cerrada: se agotó el tiempo para elegir.",
+  "Выбор закрыт: страница выбора ситы больше не открыта.": "Elección cerrada: la página de selección de cita ya no está abierta.",
   "Не удалось подтвердить возобновление поиска. Проверьте статус в /menu.": "No se pudo confirmar la reanudación. Consulta el estado en /menu.",
   "посмотреть все": "ver todas",
   "Отказаться от ситы": "Rechazar cita",

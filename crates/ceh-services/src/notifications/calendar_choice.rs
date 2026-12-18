@@ -19,6 +19,16 @@ fn short_date(day: &str) -> String {
     format!("{}.{}", &day[8..], &day[5..7])
 }
 
+/// Why the times were taken off a calendar message: its time ran out, or the page with the choice is gone
+/// (the site ended the session, the search moved on or was stopped).
+fn closed_reason(timed_out: bool) -> &'static str {
+    if timed_out {
+        "Выбор закрыт: время на выбор вышло."
+    } else {
+        "Выбор закрыт: страница выбора ситы больше не открыта."
+    }
+}
+
 pub(super) struct Calendar {
     days: Vec<(String, Vec<String>)>,
     prefix: String,
@@ -238,6 +248,8 @@ impl Calendar {
         if messages.is_empty() {
             return;
         }
+        // When a chosen time closed the choice for everyone: the booking that follows it is not the others' wait.
+        let mut chosen_at = None;
         'offers: while cancellation.current() && messages.values().any(|(_, end)| Instant::now() < *end) {
             if let Ok(updates) = subscription.updates(&telegram, &http, || cancellation.current()) {
                 for update in updates {
@@ -289,6 +301,7 @@ impl Calendar {
                         let _ = telegram.call(&http, "editMessageText",
                             json!({"chat_id":chat,"message_id":message,"text":text,"reply_markup":if selected.is_some() { json!({"inline_keyboard":[]}) } else { keyboard }}), current_message);
                         if let Some(offer) = selected && let Some((handler, document)) = &booking {
+                            chosen_at = Some(Instant::now());
                             if let Some((document, details)) = super::captcha_prompt::receive(
                                 &telegram, &http, chat, document, handler, offer, &self.language, *end, cancellation.clone()
                             ) {
@@ -325,11 +338,14 @@ impl Calendar {
             }
             std::thread::sleep(Duration::from_millis(500));
         }
-        for (chat, (message, _)) in messages {
+        // The times go with the buttons: the message says why, rather than ending in a heading with nothing below.
+        let closed_at = chosen_at.unwrap_or_else(Instant::now);
+        for (chat, (message, end)) in messages {
+            let text = format!("{original}\n\n⌛ {}", tr(closed_reason(closed_at >= end), &self.language));
             let _ = telegram.call(
                 &http,
-                "editMessageReplyMarkup",
-                json!({"chat_id":chat,"message_id":message,"reply_markup":{"inline_keyboard":[]}}),
+                "editMessageText",
+                json!({"chat_id":chat,"message_id":message,"text":text,"reply_markup":{"inline_keyboard":[]}}),
                 || true,
             );
         }
@@ -366,6 +382,12 @@ fn refreshed_offers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_choice_says_whether_its_time_ran_out_or_the_page_is_gone() {
+        assert_eq!(tr(closed_reason(true), "en"), "Choice closed: the time to choose ran out.");
+        assert_eq!(tr(closed_reason(false), "en"), "Choice closed: the appointment selection page is no longer open.");
+    }
 
     #[test]
     fn short_list_combines_dates_and_times_in_direct_pick_buttons() {

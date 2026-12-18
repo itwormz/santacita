@@ -51,6 +51,33 @@ fn browser_process(pid: u32, names: &[&str]) -> bool {
     }
     browser
 }
+/// The processes of `listing` (`ps -axo pid=,command=`) whose command runs a browser on `profile` (`--profile <path>`).
+#[cfg(any(unix, test))]
+fn profile_users(listing: &str, profile: &str) -> Vec<u32> {
+    let flag = format!("--profile {profile}");
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (pid, command) = line.trim_start().split_once(char::is_whitespace)?;
+            let rest = &command[command.find(&flag)? + flag.len()..];
+            // `ps` joins the arguments with spaces: the path ends where the command does or the next flag starts, so
+            // another profile whose path goes on after a space (`firefox-person_1 backup`) is not this one.
+            (rest.is_empty() || rest.starts_with(" -")).then(|| pid.parse().ok()).flatten()
+        })
+        .collect()
+}
+/// The live Firefox processes running on `profile`, other than this app.
+#[cfg(unix)]
+fn firefox_users(profile: &Path) -> Vec<u32> {
+    let Some(profile) = profile.to_str() else { return Vec::new() };
+    let Ok(output) = std::process::Command::new("ps").args(["-axo", "pid=,command="]).stderr(Stdio::null()).output() else {
+        return Vec::new();
+    };
+    profile_users(&String::from_utf8_lossy(&output.stdout), profile)
+        .into_iter()
+        .filter(|pid| *pid != std::process::id() && !process_dead(*pid) && process_name(*pid).is_some_and(|name| browser_name_matches(&name, &["firefox", "camoufox"])))
+        .collect()
+}
 thread_local! {
     static BUSY_HOLDER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
@@ -248,6 +275,47 @@ impl ProfileLease {
     pub fn path(&self) -> &Path {
         &self.path
     }
+    /// A Firefox that finishes an update when it starts quits and runs again as a process this app did not start: on
+    /// this profile, but out of the app's reach. Waits up to `wait` for such a process and ends it (asked to quit
+    /// first), so the profile can be started again. Whether one was ended. A Stop ends the wait for one at once; a
+    /// Firefox already found is still ended.
+    pub(crate) fn end_relaunched_firefox(&self, wait: std::time::Duration, cancelled: &std::sync::atomic::AtomicBool) -> bool {
+        #[cfg(unix)]
+        {
+            use std::time::{Duration, Instant};
+            let until = Instant::now() + wait;
+            loop {
+                let users = firefox_users(&self.path);
+                if !users.is_empty() {
+                    for (signal, grace) in [(libc::SIGTERM, Duration::from_secs(5)), (libc::SIGKILL, Duration::from_secs(2))] {
+                        for pid in &users {
+                            if let Ok(pid) = libc::pid_t::try_from(*pid) {
+                                // SAFETY: a positive pid of a live Firefox running on this app's own profile.
+                                unsafe { libc::kill(pid, signal) };
+                            }
+                        }
+                        let ended = Instant::now() + grace;
+                        while Instant::now() < ended && !users.iter().all(|pid| process_dead(*pid)) {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        if users.iter().all(|pid| process_dead(*pid)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if Instant::now() >= until || cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (wait, cancelled);
+            false
+        }
+    }
 }
 impl Drop for ProfileLease {
     fn drop(&mut self) {
@@ -282,6 +350,18 @@ mod tests {
         assert!(!super::process_dead(0), "0 is a process group");
         assert!(super::browser_process(0, &["firefox"]), "a holder that cannot be identified keeps the profile busy");
     }
+    #[test]
+    fn a_browser_on_the_profile_is_found_by_its_profile_argument() {
+        let profile = "/Users/a/Library/Application Support/SantaCita/browser-profiles/firefox-person_1";
+        let listing = format!(
+            "  101 /Applications/Firefox.app/Contents/MacOS/firefox --no-remote --new-instance --profile {profile} --remote-debugging-port 0 about:blank\n\
+             102 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile}2 about:blank\n\
+             103 /Applications/Firefox.app/Contents/MacOS/firefox\n\
+             104 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile}\n\
+             105 /Applications/Firefox.app/Contents/MacOS/firefox --profile {profile} backup --remote-debugging-port 0\n"
+        );
+        assert_eq!(super::profile_users(&listing, profile), vec![101, 104], "another profile whose path starts the same is not this one");
+    }
     #[cfg(unix)]
     #[test]
     fn a_process_that_is_gone_frees_the_profile() {
@@ -290,5 +370,15 @@ mod tests {
         child.wait().unwrap();
         assert!(super::process_dead(pid));
         assert!(!super::browser_process(pid, &["firefox"]));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_ends_the_wait_for_a_relaunched_firefox() {
+        let runtime = tempfile::tempdir().unwrap();
+        let profile = super::ProfileLease::temporary(runtime.path()).unwrap();
+        let stopped = std::sync::atomic::AtomicBool::new(true);
+        let started = std::time::Instant::now();
+        assert!(!profile.end_relaunched_firefox(std::time::Duration::from_secs(30), &stopped));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "no wait after a Stop");
     }
 }
