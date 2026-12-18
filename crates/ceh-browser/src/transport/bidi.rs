@@ -446,15 +446,24 @@ impl BidiConnection {
     pub fn cursor(&self) -> Option<(f64, f64)> {
         self.cursor
     }
-    /// Plan a click relative to the tracked pointer and remember its planned endpoint.
+    /// Plan a click relative to the tracked pointer and remember its planned endpoint. Whether the page is hidden is
+    /// read first, for every gesture: a recovery click or a booking asked for from Telegram comes from no step that
+    /// set it, and on a hidden Firefox page the full path outlasts the command timeout.
     pub(crate) fn plan_click(
         &mut self,
+        context: &str,
         seed: u64,
         reach: ceh_core::input::Reach,
         size: ceh_core::input::ElementBox,
         centre: Option<(f64, f64)>,
         pace: f64,
     ) -> ceh_core::input::ClickPlan {
+        if self.cdp.is_none() {
+            let state = self.call("script.evaluate", serde_json::json!({"expression":"document.visibilityState","target":{"context":context,"sandbox":"ceh"},"awaitPromise":false}));
+            if let Some(state) = state.ok().as_ref().and_then(|v| v["result"]["value"].as_str()) {
+                self.set_page_hidden(state == "hidden");
+            }
+        }
         let from = centre.zip(self.cursor).map(|((cx, cy), (x, y))| {
             ((x - cx).round() as i32, (y - cy).round() as i32)
         });

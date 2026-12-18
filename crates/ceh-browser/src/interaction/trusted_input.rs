@@ -264,7 +264,7 @@ fn activate(
         gate.begin_preparation(guard, &current.observation, action)?
     };
     let geometry = element_geometry(connection, realm, &shared);
-    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
+    let plan = connection.plan_click(&context, pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(&shared, &plan)}]});
     let mut ticket = None;
     let sent = permit.send(&current.observation, || {
@@ -507,7 +507,7 @@ pub(crate) fn person_click_while(
     if geometry.centre.is_none() || !still() {
         return false;
     }
-    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, pace);
+    let plan = connection.plan_click(context, pointer_seed(), geometry.reach, geometry.size, geometry.centre, pace);
     let params = json!({"context":context,"actions":[{"type":"pointer","id":"ceh-pointer","parameters":{"pointerType":"mouse"},"actions":click_actions(shared, &plan)}]});
     performed(connection, params)
 }
@@ -527,7 +527,7 @@ pub(crate) fn person_hover(connection: &mut BidiConnection, context: &str, realm
     if geometry.centre.is_none() || !in_view {
         return false;
     }
-    let plan = connection.plan_click(pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
+    let plan = connection.plan_click(context, pointer_seed(), geometry.reach, geometry.size, geometry.centre, 1.0);
     let origin = json!({"type":"element","element":{"sharedId":shared}});
     let moves: Vec<Value> = plan.moves.iter()
         .map(|step| json!({"type":"pointerMove","duration":step.ms,"x":step.x,"y":step.y,"origin":origin}))
@@ -672,6 +672,35 @@ mod tests {
     }
 
     use super::*;
+    /// A click no step prepared for (a recovery click, a booking asked for from Telegram) still finds out that the
+    /// page is hidden and takes the short path there.
+    #[test]
+    fn every_click_reads_whether_the_page_is_hidden_before_it_is_planned() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let mut seen = Vec::new();
+            for state in ["visible", "hidden"] {
+                let asked: Value = serde_json::from_str(&ws.read().unwrap().into_text().unwrap()).unwrap();
+                seen.push((asked["method"].as_str().unwrap().to_owned(), asked["params"]["target"]["context"].as_str().unwrap().to_owned()));
+                let answer = json!({"type":"success","id":asked["id"],"result":{"realm":"r","result":{"type":"string","value":state}}});
+                ws.send(tungstenite::Message::Text(answer.to_string().into())).unwrap();
+            }
+            seen
+        });
+        let mut connection = BidiConnection::connect(address, std::time::Duration::from_secs(2)).unwrap();
+        let reach = ceh_core::input::Reach { left: 500, right: 500, up: 500, down: 500 };
+        let size = ceh_core::input::ElementBox { width: 120.0, height: 30.0 };
+        let shown = connection.plan_click("page-1", 42, reach, size, Some((200.0, 90.0)), 1.0);
+        assert!(shown.moves.len() > ceh_core::input::HIDDEN_PAGE_MOVES, "the full path on a shown page");
+        connection.forget_cursor();
+        let hidden = connection.plan_click("page-1", 42, reach, size, Some((200.0, 90.0)), 1.0);
+        assert!(hidden.moves.len() <= ceh_core::input::HIDDEN_PAGE_MOVES, "{} moves on a hidden page", hidden.moves.len());
+        let seen = server.join().unwrap();
+        assert!(seen.iter().all(|(method, context)| method == "script.evaluate" && context == "page-1"), "{seen:?}");
+    }
     #[test]
     fn a_ticking_clock_is_the_only_change_numbers_may_make() {
         assert!(super::only_numbers_differ("Tiempo 9:59 CITA PREVIA", "Tiempo 10:00 CITA PREVIA"));

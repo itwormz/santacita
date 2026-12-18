@@ -534,7 +534,6 @@ fn run_owned(
     let mut learning = learning_root.as_deref().and_then(|root| crate::learning_recorder::LearningRecorder::start(root, profile));
     let mut presenter = crate::session_presentation::SessionPresentation::new(session.clone(), (timings.alert_seconds()*1000.).ceil() as u64);
     let mut certificate_clicked: Option<u64> = None;
-    let mut hidden_before_action = false;
     let mut certificate_rung = false;
     // The participation mark below came from a page that changed under an action, not from the flow.
     let mut stale_attention = false;
@@ -1316,8 +1315,8 @@ fn run_owned(
                 }) {
                     // A hidden Firefox window (minimised, hidden, on another desktop) runs each pointer move about a
                     // second late: the click takes a short path and more time instead of stopping the search.
-                    hidden_before_action = browser.connection().cdp_target().is_none() && window_hidden(browser.connection(), &context);
-                    browser.connection().set_page_hidden(hidden_before_action);
+                    let hidden = browser.connection().cdp_target().is_none() && window_hidden(browser.connection(), &context);
+                    browser.connection().set_page_hidden(hidden);
                     diagnostics.environment("before_action", browser.connection(), &context);
                     let bytes = uuid::Uuid::new_v4();
                     let sample = u64::from_le_bytes(
@@ -1366,10 +1365,9 @@ fn run_owned(
                     certificate_rung = false;
                 }
                 let executed = driver.execute(browser.connection(), step);
-                if hidden_before_action {
-                    browser.connection().set_page_hidden(false);
-                    hidden_before_action = false;
-                }
+                // A click of the step may have found the page hidden too (a recovery click): the next reads get the
+                // usual time again either way.
+                browser.connection().set_page_hidden(false);
                 let after = match executed {
                     Ok(after) => after,
                     Err(ceh_browser::BrowserError::Paused) => {
