@@ -23,7 +23,7 @@ jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
 yaml-rust2 = { version = "=0.13.2", default-features = false }
 num-bigint = "=0.5.1"
 
-rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "backup", "functions"] }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "backup", "functions"] }
 
 # Native distributions: optimized code without debug/symbol payloads.
 [profile.release]
