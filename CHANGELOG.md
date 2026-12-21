@@ -8,6 +8,12 @@
 
 - After the certificate is chosen at sign-in, a page of the appointment site that never finishes loading no longer leaves the search in "Action required" for hours: the alarm stops and the browser is restarted after the usual page timeout.
 
+### Dependencies
+
+- Rust: tokio 1.54.1 → 1.54.2, rusqlite 0.43.0 → 0.44.0, httpdate 1.0.3 → 1.0.4.
+- Interface build: vite 8.4.2 → 8.4.4, svelte 5.60.2 → 5.61.1, svelte-check 4.7.9 → 4.8.1, @tauri-apps/cli 2.13.0 → 2.13.1, @types/node 26.6.11 → 26.6.12.
+- CI: github/codeql-action 4.39.6 → 4.39.7.
+
 ## 0.4.20
 
 ### Fixes
