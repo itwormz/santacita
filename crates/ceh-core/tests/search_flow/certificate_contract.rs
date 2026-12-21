@@ -228,3 +228,30 @@ fn certificate_wait_alerts_once_when_browser_reports_loading() {
     assert_eq!(e.observe(page(PageKind::Loading), 2500).unwrap(), vec![FlowEffect::ReobserveAt(3000)]);
     assert!(e.observe(page(PageKind::Applicant), 3000).unwrap().contains(&FlowEffect::Silence));
 }
+
+#[test]
+fn a_page_of_the_site_that_never_loads_after_the_certificate_ends_the_wait_and_restarts() {
+    let site = PageFacts {
+        recovery: ceh_core::recovery::RecoveryFacts { official_site: true, ..Default::default() },
+        ..Default::default()
+    };
+    let mut e = engine();
+    let guard = select(&mut e);
+    e.certificate_published(&guard, 0).unwrap();
+    assert_eq!(e.observe(page(PageKind::Loading), 2000).unwrap(), vec![FlowEffect::Alert, FlowEffect::ReobserveAt(2500)]);
+    assert_eq!(
+        e.observe_with_facts(page(PageKind::Loading), site, 3000).unwrap(),
+        vec![FlowEffect::Silence, FlowEffect::ReobserveAt(3500)],
+        "back on the site the sign-in is over: the alarm stops and the page timeout starts"
+    );
+    assert_eq!(
+        e.observe_with_facts(page(PageKind::Loading), site, 48_000).unwrap(),
+        vec![FlowEffect::WaitUntil(348_000)],
+        "the page timeout (45 s), then the fixed wait for a site that does not open"
+    );
+    assert!(matches!(
+        e.observe_with_facts(page(PageKind::Loading), site, 348_000).unwrap().as_slice(),
+        [FlowEffect::Recover { action: ceh_core::recovery::RecoveryAction::Restart { .. }, .. }]
+    ));
+    assert_eq!(e.certificate_published(&guard, 348_001), Err(FlowError::StaleCompletion));
+}

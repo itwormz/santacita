@@ -1,7 +1,7 @@
 {
   "name": "ceh-desktop-ui",
   "private": true,
-  "version": "0.4.20",
+  "version": "0.4.21",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -14,12 +14,12 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",
-    "@tauri-apps/cli": "2.13.0",
-    "@types/node": "26.6.11",
-    "svelte": "5.60.2",
-    "svelte-check": "4.7.9",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "26.6.12",
+    "svelte": "5.61.1",
+    "svelte-check": "4.8.1",
     "typescript": "6.0.3",
-    "vite": "8.4.2"
+    "vite": "8.4.4"
   },
   "engines": {
     "node": ">=26 <27"

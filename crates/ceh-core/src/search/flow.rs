@@ -796,6 +796,11 @@ impl FlowEngine {
                         || *stage != kind
                         || (kind == PageKind::Office && facts.office_ready())
                 });
+        // The certificate is chosen while the provider's page is current; a page of the site itself loading
+        // means the sign-in is over, and a load that never ends there is left to the ordinary page timeout.
+        if kind == PageKind::Loading && facts.recovery.official_site && self.certificate_deadline.is_some() {
+            self.clear_certificate_wait();
+        }
         let certificate_loading = kind == PageKind::Loading && self.certificate_deadline.is_some();
         let silence = (self.auth_attention && kind != PageKind::AuthWait && !certificate_loading) || stage_left;
         let stage = (observed.document.clone(), kind);
