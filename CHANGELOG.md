@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.4.21
+
+### Fixes
+
+- After the certificate is chosen at sign-in, a page of the appointment site that never finishes loading no longer leaves the search in "Action required" for hours: the alarm stops and the browser is restarted after the usual page timeout.
+
 ## 0.4.20
 
 ### Fixes
