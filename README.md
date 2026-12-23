@@ -40,14 +40,14 @@ Right now it is practically impossible to get a cita without a digital certifica
 
 SantaCita’s default base budget is **10 checks per day**. This is the app’s planning target. The site enforces its own limits, and SantaCita uses the adaptive budget when an estimate is available.
 
-The service strictly limits attempts: currently **5 cita requests per day per NIE**. After that the NIE is blocked and no cita can be obtained that day. So the bot does not try the form blindly and spends an attempt only when it can succeed:
+The service strictly limits attempts: currently **10 cita requests per day per NIE**. After that the NIE is blocked and no cita can be obtained that day. So the bot does not try the form blindly and spends an attempt only when it can succeed:
 
 1. Signs in with the certificate and reaches the data-entry page **without entering anything**.
 2. Checks that page periodically and waits for the "no appointments" message to go away.
 3. When the message is gone, **walks the whole path again** to the same page to make sure it was not a fluke.
 4. If "no appointments" has not come back, **only then** enters your data and goes on to the cita selection.
 
-This way none of the five daily requests is wasted on empty checks.
+This way none of the ten daily requests is wasted on empty checks.
 
 ### Recogida de TIE
 
@@ -100,7 +100,7 @@ A new profile uses the first Chromium-based browser found (Chrome first), and Fi
 How the bot reacts to "no appointments" is set in the profile:
 
 - **Recheck availability** (on by default). When the message is gone, the bot walks the path again and enters your data only if the message has not returned. With it off, it enters the data at once.
-- **Applicant form.** *Wait on "no appointments"* (default): data is not entered while the message is shown. *Enter and continue*: data is entered even with the message, and that empty check can use one of the five daily requests.
+- **Applicant form.** *Wait on "no appointments"* (default): data is not entered while the message is shown. *Enter and continue*: data is entered even with the message, and that empty check can use one of the ten daily requests.
 - **After "no appointments".** Start a new round or go back through Salir.
 
 <p align="center"><img src="docs/images/monitor-dark.png" width="720" alt="Search monitor"></p>

@@ -40,14 +40,14 @@ Hoy es prácticamente imposible conseguir una cita sin certificado digital o [Cl
 
 El presupuesto base predeterminado de SantaCita es de **10 comprobaciones al día**. Es una referencia para la planificación de la aplicación. El sitio aplica sus propios límites y SantaCita usa el presupuesto adaptativo cuando dispone de una estimación.
 
-El servicio limita estrictamente los intentos: actualmente **5 solicitudes de cita al día por NIE**. Después el NIE queda bloqueado y ese día ya no se puede conseguir cita. Por eso el bot no prueba el formulario a ciegas y gasta un intento solo cuando puede funcionar:
+El servicio limita estrictamente los intentos: actualmente **10 solicitudes de cita al día por NIE**. Después el NIE queda bloqueado y ese día ya no se puede conseguir cita. Por eso el bot no prueba el formulario a ciegas y gasta un intento solo cuando puede funcionar:
 
 1. Accede con el certificado y llega a la página de datos **sin introducir nada**.
 2. Revisa esa página periódicamente y espera a que desaparezca el mensaje de que no hay citas.
 3. Cuando el mensaje desaparece, **repite todo el recorrido** hasta la misma página para comprobar que no fue algo puntual.
 4. Si el mensaje de que no hay citas no ha vuelto, **solo entonces** introduce sus datos y continúa hasta la selección de cita.
 
-Así ninguna de las cinco solicitudes diarias se gasta en comprobaciones vacías.
+Así ninguna de las diez solicitudes diarias se gasta en comprobaciones vacías.
 
 ### Recogida de TIE
 
@@ -100,7 +100,7 @@ Un perfil nuevo usa el primer navegador basado en Chromium que se encuentre (pri
 Cómo reacciona el bot al mensaje de que no hay citas se ajusta en el perfil:
 
 - **Volver a comprobar la disponibilidad** (activado por defecto). Cuando el mensaje desaparece, el bot repite el recorrido y introduce los datos solo si el mensaje no ha vuelto. Si se desactiva, los introduce enseguida.
-- **En el formulario del solicitante.** *Esperar con «no hay citas»* (por defecto): no se introducen datos mientras se vea el mensaje. *Introducir y continuar*: se introducen aunque el mensaje siga visible, y esa comprobación vacía puede gastar una de las cinco solicitudes diarias.
+- **En el formulario del solicitante.** *Esperar con «no hay citas»* (por defecto): no se introducen datos mientras se vea el mensaje. *Introducir y continuar*: se introducen aunque el mensaje siga visible, y esa comprobación vacía puede gastar una de las diez solicitudes diarias.
 - **Tras «no hay citas».** Empezar una nueva ronda o volver mediante Salir.
 
 <p align="center"><img src="docs/images/monitor-dark.png" width="720" alt="Pantalla de búsqueda"></p>
