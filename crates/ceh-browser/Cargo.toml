@@ -45,7 +45,7 @@ name = "measure"
 required-features = ["bidi"]
 
 [target."cfg(unix)".dependencies]
-libc = "=0.2.191"
+libc = "=0.2.192"
 
 [target."cfg(windows)".dependencies]
 winreg = "=0.56.0"
