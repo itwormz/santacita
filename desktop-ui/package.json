@@ -13,7 +13,7 @@
     "@tauri-apps/api": "2.13.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@tauri-apps/cli": "2.13.1",
     "@types/node": "26.6.12",
     "svelte": "5.61.1",
