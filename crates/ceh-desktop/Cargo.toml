@@ -27,7 +27,7 @@ ceh-store = { path = "../ceh-store" }
 ceh-services = { path = "../ceh-services" }
 regex.workspace = true
 zeroize = "=1.9.2"
-uuid = { version = "=1.29.3", features = ["v4"] }
+uuid = { version = "=1.30.0", features = ["v4"] }
 serde.workspace = true
 serde_json.workspace = true
 url = "=2.5.9"
@@ -36,7 +36,7 @@ rfd = { version = "=0.18.0", optional = true }
 arboard = { version = "=3.7.0", optional = true }
 png = "=0.18.1"
 tempfile = "=3.27.0"
-zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
 sys-locale = "=0.3.2"
 
 [build-dependencies]

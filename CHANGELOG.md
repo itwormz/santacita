@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.22
+
+### Dependencies
+
+- Rust: tokio 1.54.2 → 1.55.0, zip 9.9.0 → 9.10.1, uuid 1.29.3 → 1.30.0, libc 0.2.191 → 0.2.192.
+- Interface build: svelte 5.61.1 → 5.63.0, @sveltejs/vite-plugin-svelte 7.3.3 → 7.4.0, svelte-check 4.8.1 → 4.8.2, vite 8.4.4 → 8.4.5.
+
 ## 0.4.21
 
 ### Fixes
