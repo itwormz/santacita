@@ -3,7 +3,8 @@
 //! Purpose: walk one province with the app's own session driver in a fresh temporary Firefox profile,
 //! record the structure of every page (`ceh_browser::learning::read_page`) up to the applicant form, and
 //! for a `same_form` province repeat the walk once per office, noting whether the office offers the
-//! service and the last announced lot. The pacing, 429 backoff, block escalation and retry rules are the
+//! service (`lot` stays null). With `--lots` each office is walked in full up to `acInfo` for its last
+//! announced lot too, at several loads per office instead of one. The pacing, 429 backoff, block escalation and retry rules are the
 //! pure ones in `ceh_cli::recon`; this file is only the browser, driver-loop and file-writing glue.
 //!
 //! Hard limits:
@@ -63,6 +64,8 @@ struct Args {
     browser: Browser,
     out: PathBuf,
     resume: bool,
+    /// Walk every office in full to read its last lot instead of the quick answer on the service page.
+    lots: bool,
     owner: bool,
 }
 
@@ -72,6 +75,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut browser = "firefox";
     let mut out = None;
     let mut resume = false;
+    let mut lots = false;
     let mut owner = false;
     let mut i = 1;
     while i < argv.len() {
@@ -93,6 +97,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
                 out = Some(PathBuf::from(argv.get(i).ok_or("--out needs a value")?));
             }
             "--resume" => resume = true,
+            "--lots" => lots = true,
             "--i-am-the-owner-run" => owner = true,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -110,6 +115,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         browser,
         out,
         resume,
+        lots,
         owner,
     })
 }
@@ -189,6 +195,8 @@ struct Structure {
     layout: String,
     targets: Vec<String>,
     service_label: Option<String>,
+    /// The browser still standing on the service page of a `same_form` province.
+    session: Option<Session>,
 }
 
 /// The shared pacing state of a run: load window, 429 backoff, block escalation, per-office
@@ -215,7 +223,7 @@ const PACE_FILE: &str = ".local/recon/pace.json";
 fn load_pace() -> Pace {
     std::fs::read(PACE_FILE).ok()
         .and_then(|raw| serde_json::from_slice::<Pace>(&raw).ok())
-        .map_or_else(Pace::default, |saved| Pace::with_budget(saved.budget))
+        .unwrap_or_default()
 }
 
 fn save_pace(pace: &Pace) -> Result<(), String> {
@@ -405,7 +413,7 @@ impl Session {
         let mut seen: Option<String> = None;
         let mut recorded: Option<String> = None;
         let mut last_trace = String::new();
-        let result = loop {
+        let mut result = loop {
             if Instant::now() > deadline {
                 return Err(format!("structural pass timeout after {}s", pass_budget(pacing).as_secs()));
             }
@@ -440,11 +448,12 @@ impl Session {
                         layout: "same_form".into(),
                         targets: office_targets(&offices),
                         service_label: service_signature(&services),
+                        session: None,
                     });
                 }
                 // Past the service page without an office select in its form: the office comes later.
                 if endpoint_of(&page) == "acInfo" {
-                    break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None });
+                    break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None, session: None });
                 }
             }
             // A rate limit before the service page: the caller waits and starts again, slower.
@@ -455,14 +464,67 @@ impl Session {
                 break Err("structural pass stopped: the site answered Blocked".to_owned());
             }
             if !may_execute(kind) {
-                break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None });
+                break Ok(Structure { layout: "office_page_separate".into(), targets: Vec::new(), service_label: None, session: None });
             }
             pace(pacing);
             session.driver.execute(session.browser.connection(), step).map_err(|e| format!("execute {kind:?}: {e:?}"))?;
             std::thread::sleep(Duration::from_millis(200));
         };
-        session.close();
+        match &mut result {
+            Ok(structure) if structure.layout == "same_form" => structure.session = Some(session),
+            _ => session.close(),
+        }
         result
+    }
+
+    /// Settle one office on the service page the session already stands on: choose it the way the app does
+    /// (value, `input`, `change`), which redraws the page with that office's services. One load, nothing is
+    /// submitted. `None` when the page did not answer for the office: the caller walks it in full.
+    fn switch_office(&mut self, office: &str, dir: &Path, pacing: &mut Pacing) -> Result<Option<bool>, String> {
+        let target = serde_json::json!({"context": &self.context, "sandbox": "ceh"});
+        let evaluate = |browser: &mut OwnedFirefox, expression: &str| {
+            browser.connection().call("script.evaluate", serde_json::json!({
+                "expression": expression, "target": target, "awaitPromise": false
+            })).ok().map(|answer| answer["result"]["value"].clone())
+        };
+        pace(pacing);
+        let choose = format!(r#"(() => {{
+            const select = document.querySelector('select#sede, select#idSede, select[name=sede], select[name=idSede]');
+            const option = [...(select?.options ?? [])].filter(o => !o.disabled && o.label.replace(/\s+/g, ' ').trim() === {});
+            if (option.length !== 1) return null;
+            if (option[0].selected) return 'chosen';
+            const before = String(performance.timeOrigin);
+            select.value = option[0].value;
+            select.dispatchEvent(new Event('input', {{bubbles: true}}));
+            select.dispatchEvent(new Event('change', {{bubbles: true}}));
+            return before;
+        }})()"#, serde_json::json!(office.split_whitespace().collect::<Vec<_>>().join(" ")));
+        let Some(before) = evaluate(&mut self.browser, &choose).and_then(|v| v.as_str().map(str::to_owned)) else {
+            return Ok(None);
+        };
+        let deadline = Instant::now() + Duration::from_secs(45);
+        loop {
+            if before == "chosen" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            let now = evaluate(&mut self.browser, "document.readyState === 'complete' ? String(performance.timeOrigin) : ''");
+            if now.as_ref().and_then(|v| v.as_str()).is_some_and(|v| !v.is_empty() && v != before) {
+                break;
+            }
+            if Instant::now() > deadline {
+                return Ok(None);
+            }
+        }
+        pacing.load_no += 1;
+        let status = evaluate(&mut self.browser, "performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0");
+        if status.and_then(|v| v.as_u64()) == Some(429) {
+            self.record(dir, 0, pacing.load_no, PageKind::RateLimited)?;
+            return Err(RATE_LIMITED.to_owned());
+        }
+        pacing.pace.on_load(wall_ms());
+        let page = self.record(dir, 0, pacing.load_no, PageKind::Procedure)?;
+        Ok(recon::redrawn_office_service(&page.controls, office))
     }
 }
 
@@ -563,6 +625,56 @@ fn save_summary(province_dir: &Path, progress: &Progress, service_label: Option<
     save_json(&province_dir.join("summary.json"), &Summary { progress, service_label })
 }
 
+/// Walk to the service page, waiting out a 429 or a burst with no room for the walk and one office after it.
+fn open_service_page(args: &Args, dir: &Path, pacing: &mut Pacing) -> Result<Structure, String> {
+    loop {
+        pacing.pace.end_burst_unless_room_for(3);
+        pace(pacing);
+        match Session::structural(&args.province, dir, pacing) {
+            Err(reason) if reason == RATE_LIMITED => {
+                wait_out_rate_limit("structure", pacing)?;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// A 429 never stops the run: lower the budget, keep it for later runs and wait.
+fn wait_out_rate_limit(place: &str, pacing: &mut Pacing) -> Result<(), String> {
+    let secs = pacing.pace.on_rate_limited(wall_ms());
+    save_pace(&pacing.pace)?;
+    println!("{place}: rate limited (429), waiting {secs}s, then bursts of {} loads", pacing.pace.budget);
+    std::thread::sleep(Duration::from_secs(secs));
+    Ok(())
+}
+
+/// The quick answer for one office on the open service page, opened again when it is gone, the burst is over or
+/// it did not answer. `None` after two tries: the office gets the full walk.
+fn quick_office(args: &Args, office: &str, office_dir: &Path, session: &mut Option<Session>, pacing: &mut Pacing) -> Result<Option<bool>, String> {
+    for _ in 0..2 {
+        if !pacing.pace.end_burst_unless_room_for(1) && let Some(mut expired) = session.take() {
+            expired.close();
+        }
+        if session.is_none() {
+            *session = open_service_page(args, &office_dir.join("reopened"), pacing)?.session;
+        }
+        let Some(open) = session.as_mut() else { return Ok(None) };
+        let answer = open.switch_office(office, office_dir, pacing);
+        if let Ok(Some(offered)) = answer {
+            return Ok(Some(offered));
+        }
+        open.close();
+        *session = None;
+        match answer {
+            Err(reason) if reason == RATE_LIMITED => wait_out_rate_limit(office, pacing)?,
+            Err(reason) => return Err(reason),
+            Ok(_) => println!("{office}: no answer on the open page"),
+        }
+    }
+    pacing.pace.end_burst_unless_room_for(4);
+    Ok(None)
+}
+
 fn run(args: &Args) -> Result<(), String> {
     let province_dir = args.out.join(&args.province);
     let structure_dir = province_dir.join("structure");
@@ -579,17 +691,7 @@ fn run(args: &Args) -> Result<(), String> {
         load_no: 0,
     };
 
-    let structure = loop {
-        match Session::structural(&args.province, &structure_dir, &mut pacing) {
-            Err(reason) if reason == RATE_LIMITED => {
-                let secs = pacing.pace.on_rate_limited(wall_ms());
-                save_pace(&pacing.pace)?;
-                println!("structure: rate limited (429), waiting {secs}s, then bursts of {} loads", pacing.pace.budget);
-                std::thread::sleep(Duration::from_secs(secs));
-            }
-            other => break other?,
-        }
-    };
+    let mut structure = open_service_page(args, &structure_dir, &mut pacing)?;
     progress.layout = Some(structure.layout.clone());
     save_progress(&args.out, &progress)?;
     println!("{}: layout {} ({} offices)", args.province, structure.layout, structure.targets.len());
@@ -610,6 +712,18 @@ fn run(args: &Args) -> Result<(), String> {
         }
         let office_dir = province_dir.join("offices").join(number.to_string());
         println!("office {}/{number}: {office}", targets.len());
+        if args.lots {
+            if let Some(mut open) = structure.session.take() {
+                open.close();
+            }
+        } else if let Some(offered) = quick_office(args, office, &office_dir, &mut structure.session, &mut pacing)? {
+            progress.offices.push(OfficeResult {
+                office: office.clone(), service: if offered { "yes" } else { "no" }.into(), lot: None,
+            });
+            save_pace(&pacing.pace)?;
+            save_progress(&args.out, &progress)?;
+            continue;
+        }
         if !office_pass(args, office, &office_dir, &mut progress, &mut pacing)? {
             if pacing.block.browser() == Browser::Camoufox {
                 eprintln!("the site blocked Firefox: Camoufox is not started from recon_probe; progress saved to {}", args.out.join("progress.json").display());
@@ -618,6 +732,9 @@ fn run(args: &Args) -> Result<(), String> {
             }
             return Ok(());
         }
+    }
+    if let Some(session) = &mut structure.session {
+        session.close();
     }
     save_summary(&province_dir, &progress, structure.service_label.as_deref())?;
     println!("done: {} offices recorded under {}", progress.offices.len(), province_dir.display());
@@ -645,6 +762,7 @@ fn main() {
         println!("  browser:  {browser}");
         println!("  out:      {}", args.out.display());
         println!("  resume:   {}", args.resume);
+        println!("  lots:     {}", if args.lots { "read (full walk per office)" } else { "not read (pass --lots)" });
         println!("  pacing:   a load every 12 s (±20 %); a 10 min pause after each burst of {} loads (learned in {PACE_FILE}); a 429 lowers the burst, three clean bursts try one more; a 429 never stops the run", load_pace().budget);
         println!("  blocks:   a block stops the run (Camoufox is not started from recon_probe yet); captcha/server/expired: one retry per office");
         println!("  stops:    never acts on the applicant form or later (recon::may_execute); no headless");

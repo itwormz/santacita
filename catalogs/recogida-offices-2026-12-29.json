@@ -1,0 +1,282 @@
+{
+  "source": "https://icp.administracionelectronica.gob.es/icpplustiem/ — POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)",
+  "checked": "2026-12-29",
+  "provinces": {
+    "Madrid": [
+      "CNP AVDA POBLADOS, Avda. de los Poblados, S/N, MADRID",
+      "CNP COLMENAR VIEJO, Carlos Aragón Cancela, 5, Colmenar Viejo",
+      "CNP Comisaría de Alcalá de Henares, Avda. de Meco, s/n, ALCALÁ DE HENARES (Madrid)",
+      "CNP Comisaría de Alcobendas, Avda. de España, 52, ALCOBENDAS (Madrid)",
+      "CNP Comisaría de Alcorcón, Alfredo Nobel, 10, ALCORCÓN (Madrid)",
+      "CNP Comisaría de Aranjuez, Avda. Príncipe, 40, ARANJUEZ (Madrid)",
+      "CNP Comisaría de Arganda del Rey, Av.Mediterraneo(PoliciaLocal), 7, ARGANDA DEL REY (Madrid)",
+      "CNP Comisaría de Collado Villalba, SAN FERNANDO, 27, COLLADO VILLALBA (Madrid)",
+      "CNP Comisaría de Coslada, Guadalquivir, 16, COSLADA (Madrid)",
+      "CNP Comisaría de Fuenlabrada, Calle de los Ángeles, 9, FUENLABRADA (Madrid)",
+      "CNP Comisaría de Getafe, Churruca, 6, GETAFE (Madrid)",
+      "CNP Comisaría de Las Rozas de Madrid, José Echegaray, 10, Las Rozas de Madrid",
+      "CNP Comisaría de Leganés, Avda. de Universidad, 27, LEGANÉS (Madrid)",
+      "CNP Comisaría de Majadahonda, Ctra.Villanueva del Pardillo, 3, MAJADAHONDA (Madrid)",
+      "CNP Comisaría de Móstoles, Granada, 9, MÓSTOLES (Madrid)",
+      "CNP Comisaría de Parla, Avda. Juan Carlos I, 2, PARLA (Madrid)",
+      "CNP Comisaría de Pozuelo de Alarcón, Camino de las Huertas, 36, POZUELO DE ALARCÓN (Madrid)",
+      "CNP Comisaría de Rivas Vaciamadrid, José Hierro, 82, RIVAS-VACIAMADRID (Madrid)",
+      "CNP Comisaría de Torrejón de Ardoz, Hilados, 15, TORREJÓN DE ARDOZ (Madrid)",
+      "CNP SAN FELIPE TIE, SAN FELIPE, 7, MADRID"
+    ],
+    "Barcelona": [
+      "CNP COMISARIA BADALONA, AVDA. DELS VENTS, 9, BADALONA",
+      "CNP COMISARIA CORNELLA DE LLOBREGAT, AV. SANT ILDEFONS, S/N, CORNELLA DE LLOBREGAT",
+      "CNP COMISARIA EL PRAT DE LLOBREGAT, CENTRE, 4, EL PRAT DE LLOBREGAT",
+      "CNP COMISARIA GRANOLLERS, RICOMA, 65, GRANOLLERS",
+      "CNP COMISARIA IGUALADA, PRAT DE LA RIBA, 13, IGUALADA",
+      "CNP COMISARIA LHOSPITALET DE LLOBREGAT, Rbla. Just Oliveres, 43, L`HOSPITALET DE LLOBREGAT",
+      "CNP COMISARIA MATARO, AV. GATASSA, 15, MATARO",
+      "CNP COMISARIA MONTCADA I REIXAC, MAJOR, 38, MONTCADA I REIXAC",
+      "CNP COMISARIA SABADELL, BATLLEVELL, 115, SABADELL",
+      "CNP COMISARIA SANT ADRIA DEL BESOS, AV. JOAN XXIII, 2, SANT ADRIA DEL BESOS",
+      "CNP COMISARIA SANT BOI DE LLOBREGAT, RIERA BASTÉ, 43, SANT BOI DE LLOBREGAT",
+      "CNP COMISARIA SANT FELIU DE LLOBREGAT, CARRERETES, 9, SANT FELIU DE LLOBREGAT",
+      "CNP COMISARIA SANTA COLOMA DE GRAMENET, IRLANDA, 67, SANTA COLOMA DE GRAMENET",
+      "CNP COMISARIA TERRASSA, BALDRICH, 13, TERRASSA",
+      "CNP COMISARIA VILADECANS, AVDA. BALLESTER, 2, VILADECANS",
+      "CNP COMISARIA VILAFRANCA DEL PENEDES, Avinguda Ronda del Mar, 109, VILAFRANCA DEL PENEDES",
+      "CNP COMISARIA VILANOVA I LA GELTRU, CARRER D`OLÉRDOLA, 47, Vilanova i la Geltrú",
+      "CNP RAMBLA GUIPUSCOA 74, RAMBLA GUIPUSCOA, 74, BARCELONA"
+    ],
+    "Valencia": [
+      "CNP COMISARIA DE ALZIRA, Pere Morell, 4, ALZIRA",
+      "CNP COMISARÍA DE MARÍTIMO EXTRANJERÍA, ERNESTO ANASTASIO , 60, VALENCIA",
+      "CNP COMISARIA DE ONTENIENTE, Plaza de Escura, 2, ONTENIENTE",
+      "CNP COMISARIA DE SAGUNTO, Progreso, 14, SAGUNTO",
+      "CNP COMISARIA PATRAIX EXTRANJERIA, GREMIS, 6, VALENCIA",
+      "CNP GANDIA EXPEDICION TIE, Ciudad de Laval, 5, Gandia"
+    ],
+    "Alicante": [
+      "CNP Alicante TIE, Campo de Mirra, 6, Alicante",
+      "CNP Benidorm TIE, Callosa D`Ensarria, 2, Benidorm",
+      "CNP Denia, Avda Marquesado, 53, Denia",
+      "CNP Elche, El Abeto, 1, Elche",
+      "CNP Elda, Lamberto Amat, 26, Elda",
+      "CNP Orihuela, Sol, 34, Orihuela"
+    ],
+    "Málaga": [
+      "CNP Antequera, Calle Ciudad de Oaxaca, S/N, Antequera",
+      "CNP Benalmadena, Calle Las Flores, 6, Benalmadena",
+      "CNP Estepona, Calle Valle Inclán, 1, Estepona",
+      "CNP Fuengirola, Avenida Condes de San Isidro, 98, Fuengirola",
+      "CNP MÁLAGA Provincial, Plaza de Manuel Azaña (TIES (HUELLAS): ZONA 1, RESTO DE TRÁMITES: ZONA 2), 3, Málaga",
+      "CNP Marbella, Avenida Duque de Lerma, L3, Marbella",
+      "CNP Ronda, Calle Rio Tinto, 2, RONDA",
+      "CNP Torremolinos, Calle Skal, 12, Torremolinos",
+      "CNP Velez Malaga, Calle Puerta del Mar, 4, Torre del Mar"
+    ],
+    "Illes Balears": [
+      "CNP CIUTADELLA MENORCA, REPÚBLICA ARGENTINA , 4, CIUTADELLA MENORCA",
+      "CNP MAHON EXTRANJERIA, MENORCA-MAHON, C/SAN SEBASTIAN, 2, MAHON",
+      "MALLORCA CNP Policía Documentación, Felicià Fuster (p. lateral), 7, Palma de Mallorca"
+    ],
+    "S.Cruz Tenerife": [
+      "CNP EL HIERRO TIE, AV. DACIO DARIAS, 103, (VALVERDE) ISLA DEL HIERRO",
+      "CNP ISLA DE LA PALMA, Calle Pérez Galdós, 16, Santa Cruz de La Palma",
+      "CNP LA GOMERA TIE, PLAZA LAS AMÉRICAS, 2, SAN SEBASTIÁN DE LA GOMERA (ISLA LA GOMERA)",
+      "CNP Playa de las Américas, Av. de los Pueblos, 2, Adeje",
+      "CNP Puerto de la Cruz Los Realejos, Av. José del Campo y Llarena, 3, Puerto de la Cruz",
+      "CNP San Cristobal de LA LAGUNA, CALLE NAVA Y GRIMON, 66, Santa Cruz de Tenerife",
+      "CNP Sta Cruz de TFE ROBAYNA, CALLE ROBAYNA, 23, Santa Cruz de Tenerife",
+      "CNP STA. CRUZ TENERIFE, Ramón Pérez Ayala, 6, Santa Cruz de Tenerife"
+    ],
+    "Las Palmas": [
+      "CNP MASPALOMAS, Avenida de Moya, 4, Maspalomas",
+      "CNP PUERTO ROSARIO, HERBANIA, 28, PUERTO ROSARIO",
+      "CNP SANTA LUCIA DE TIRAJANA, DOCTOR NEGRIN, 10, VECINDARIO",
+      "CNP TUINEJE, PACO HIERRO, S/N, TUINEJE",
+      "COMISARIA CNP ARRECIFE, MASTELERO, S/N, ARRECIFE",
+      "Las Palmas de Gran Canaria, PLAZA DE LA CONCORDIA, 5, Las Palmas de Gran Canaria"
+    ],
+    "Murcia": [
+      "CNP CARTAGENA, MENENDEZ Y PELAYO, 6, CARTAGENA",
+      "CNP LORCA, Pza. Policía Nacional, 1, LORCA",
+      "CNP MOLINA DE SEGURA, CALLE CANÓNIGO MORENO, 11, MOLINA DE SEGURA",
+      "CNP YECLA, RAMBLA, 34, YECLA",
+      "OFICINA DE EXTRANJEROS, CTRA NACIONAL 301, KM.388, 0, MURCIA"
+    ],
+    "Sevilla": [
+      "Documentación de Extranjeros POLICIA , Plaza de España Torre Norte, s/n, Sevilla"
+    ],
+    "A Coruña": [
+      "CNP SANTIAGO COMPOSTELA EXTRANJEROS, C/ Feliciano Barrera Fernández, 9, SANTIAGO DE COMPOSTELA",
+      "CNP COMISARIA A CORUÑA - LONZAS, C\\ Médico Devesa Núñez, 4, A Coruña",
+      "CNP FERROL, AVENIDA DE SAN AMARO, S/N, FERROL"
+    ],
+    "Albacete": [
+      "CNP ALMANSA, Pasaje del Coronel Arteaga , 1, ALMANSA",
+      "CNP HELLIN, FORTUNATO ARIAS, 2, HELLIN",
+      "CNP TARJETAS Expedición, CALDERON DE LA BARCA, 2, ALBACETE"
+    ],
+    "Almería": [
+      "Almería OUE, C/ Marruecos, 1, Almeri­a",
+      "CNP ROQUETAS DE MARDGP UEYD , Avda. Curro Romero, 46, Roquetas de Mar"
+    ],
+    "Araba": [
+      "CNP Comisaría Oficina de tramitación, Olaguibel (excepto manifiestos y entrevistas de asilo que siguen en C/ Oñate), 15, Vitoria-Gasteiz"
+    ],
+    "Asturias": [
+      "CNP AVILES, Río San Martín, 2, AVILES",
+      "CNP GIJÓN, Plaza Máximo Gonzalez, s/n, Gijón",
+      "CNP LUARCA, OLAVARRIETA, 25, LUARCA",
+      "CNP OVIEDO - EXPEDICION TIE, Plaza de España, 3, Planta Baja (POLICÍA), 3, Oviedo"
+    ],
+    "Ávila": [
+      "CNP ÁVILA, PASEO SAN ROQUE, 34, ÁVILA"
+    ],
+    "Badajoz": [
+      "CNP ALMENDRALEJO, Benito Pérez Galdós, S/N, ALMENDRALEJO",
+      "CNP BADAJOZ CITA PREVIA POLICÍA TARJETAS, LA BOMBA, 9, BADAJOZ",
+      "CNP DON BENITO, AVENIDA DE CORDOBA , S/N, DON BENITO",
+      "CNP MÉRIDA TARJETAS, AVENIDA VALHONDO, 8, MÉRIDA-BADAJOZ",
+      "CNP ZAFRA, PLAZA DEL PILAR REDONDO S/N EDIFICIO AYUNTAMIENTO, S/N, ZAFRA"
+    ],
+    "Bizkaia": [
+      "CNP BILBAO JSP del País Vasco, Gordóniz, 8, Bilbao"
+    ],
+    "Burgos": [
+      "CNP ARANDA DE DUERO, SAN FRANCISCO, 92, ARANDA DE DUERO",
+      "CNP COMISARIA POLICÍA UD. DOCUMENTACIÓN, Avenida Castilla y León, 3, BURGOS",
+      "CNP MIRANDA DE EBRO, ANTONIO CABEZON, 14, MIRANDA DE EBRO"
+    ],
+    "Cáceres": [
+      "CNP PLASENCIA, CUEVA DE LA SERRANA, S/N, PLASENCIA",
+      "OFICINA DE EXTRANJERIA EN CACERES, C/Catedrático Antonio Silva, 7, CACERES"
+    ],
+    "Cádiz": [
+      "CÁDIZ OFICINA DE EXTRANJERÍA, Acacias, 2, Cádiz",
+      "CNP ALGECIRAS, AV. FUERZAS ARMADAS, 6, ALGECIRAS",
+      "CNP CHICLANA DE LA FRONTERA, LA FUENTE, 7, CHICLANA DE LA FRONTERA",
+      "CNP LA LINEA CONCEPCIÓN, AVENIDA MENENDEZ PELAYO, S/N, LA LÍNEA DE LA CONCEPCIÓN",
+      "CNP PUERTO SANTA MARIA PUERTO REAL, Tren de Rota, s/n, El Puerto de Santa María, Cádiz",
+      "CNP ROTA, AVENIDA PRINCIPES DE ESPAÑA, 113, ROTA"
+    ],
+    "Cantabria": [
+      "POLICIA CASTRO URDIALES, CAYETANO TUEROS, 8, CASTRO URDIALES",
+      "POLICIA SANTANDER /TOMA DE HUELLA - TIES, JOSÉ RAMÓN LÓPEZ DÓRIGA, 6, SANTANDER"
+    ],
+    "Castellón": [
+      "CNP COMISARIA, PLAZA TEODORO IZQUIERDO, 6, CASTELLÓN DE LA PLANA"
+    ],
+    "Ciudad Real": [
+      "CNP ALCÁZAR DE SAN JUAN, AVENIDA ÁLVAREZ GUERRA, 10, ALCÁZAR DE SAN JUAN",
+      "CNP CIUDAD REAL, RONDA DE TOLEDO, 27, CIUDAD REAL",
+      "CNP PUERTOLLANO, AV. OCHO DE MARZO, S/N, PUERTOLLANO",
+      "CNP TOMELLOSO, ELADIO CABAÑERO, S/N, TOMELLOSO",
+      "CNP VALDEPEÑAS, AMAPOLA, 12, VALDEPEÑAS"
+    ],
+    "Córdoba": [
+      "CNP CÓRDOBA TIE, Av. de los Mozárabes, Local (Entrada por Av. América), 19, Córdoba"
+    ],
+    "Cuenca": [
+      "CNP CUENCA, Hervás y Panduro, 4, Cuenca",
+      "16400 TARANCON, Tras Plaza Ayuntamiento, 1, TARANCON"
+    ],
+    "Gipuzkoa": [
+      "CNP IRUN, Plaza Ensanche, 1, IRUN",
+      "CNP SAN SEBASTIAN, PASEO URUMEA, 17, SAN SEBASTIAN"
+    ],
+    "Girona": [
+      "CNP CAMPRODON, CRTA C38 KM, 11,5, CAMPRODON",
+      "CNP FIGUERES, C/ PEP VENTURA , 8, FIGUERES",
+      "CNP LLORET DE MAR, VIRGEN DE LORETO, 51, LLORET DE MAR",
+      "CNP PORTBOU TIE, CLAUDI PLANAS, S/N, PORTBOU",
+      "CNP PUIGCERDÀ, AVDA. FRANCIA , 2, PUIGCERDÀ",
+      "CNP SANT FELIU DE GUIXOLS, ORTIZ DE LA VEGA, 6-8, SANT FELIU DE GUIXOLS"
+    ],
+    "Granada": [
+      "Comisaría de Motril, Aguas del Hospital, S/N, Motril",
+      "Oficina de Extranjería en Granada, San Agapito, 2, Granada"
+    ],
+    "Guadalajara": [
+      "CNP GUADALAJARA, AVENIDA DEL EJERCITO, 12, GUADALAJARA"
+    ],
+    "Huelva": [
+      "CNP AYAMONTE, AVENIDA NARCISO MARTIN NAVARRO, 20, AYAMONTE",
+      "Oficina de Extranjería Policía, Fernando el Católico, 36, Huelva"
+    ],
+    "Huesca": [
+      "Policía Nacional FRAGA, PLAZA DE ESPAÑA , 1, FRAGA"
+    ],
+    "Jaén": [
+      "CNP LINARES, Hernán Cortés, 16, LINARES",
+      "Oficina Extranjería y TIE Jaén, Plaza de las Batallas, 2, JAEN"
+    ],
+    "La Rioja": [
+      "CALAHORRA, Julio Longinos, 2, Calahorra",
+      "LOGROÑO, AVDA. DE LA SOLIDARIDAD, 72, LOGROÑO"
+    ],
+    "León": [
+      "CNP ASTORGA, PLAZA LOS MARQUESES, S/N, ASTORGA",
+      "CNP PONFERRADA, Río Oza, s/n, PONFERRADA",
+      "CNP SAN ANDRES DEL RABANEDO, GLORIETA DONANTES DE SANGRE , S/N, SAN ANDRES DEL RABANEDO",
+      "Extranjería Expedición LEÓN, C/ de la GUARDIA CIVIL, 6, LEÓN"
+    ],
+    "Lleida": [
+      "CNP LES, SAN JAIME, 58, -",
+      "CNP LLEIDA, DE L`ENSENYANÇA, 2, LLEIDA",
+      "CNP SEO DE URGELL, Avenida Saloria, 100, Seo de Urgell"
+    ],
+    "Lugo": [
+      "CNP COMISARÍA LOCAL MONFORTE DE LEMOS, MIGUEL DE CERVANTES, 1, MONFORTE DE LEMOS",
+      "CNP COMISARÍA LOCAL VIVEIRO, AVDA. RAMÓN CANOSA, S/N, VIVEIRO",
+      "CNP COMISARÍA PROVINCIAL LUGO, RÚA RAMÓN FERREIRO, 16, Lugo"
+    ],
+    "Melilla": [
+      "Oficina Unica de Extranjería, Paseo Alcalde Rafael Ginel , s/n, Melilla"
+    ],
+    "Navarra": [
+      "OFICINA ÚNICA DE EXTRANJERÍA , Avenida Guipúzcoa, 40, Pamplona"
+    ],
+    "Ourense": [
+      "CNP BARCO DE VALDEORRAS, Plaza Do Concello, 2, Barco de Valdeorras",
+      "CNP ORENSE EXTRANJEROS, Mestre Vide, 4A, ORENSE",
+      "CNP VERÍN UNIDAD DE EXTRANJERIA Y DOCUMENTACION, Avenida de Portugal , 17, VERIN"
+    ],
+    "Palencia": [
+      "CNP PALENCIA, AVENIDA SIMON NIETO, 8, PALENCIA"
+    ],
+    "Pontevedra": [
+      "CNP MARIN, LAMEIRA , 27, MARIN",
+      "CNP PONTEVEDRA, FERNÁNDEZ VILLAVERDE, 1, PONTEVEDRA",
+      "CNP SALVATERRA DE MIÑO, RUA MATIAS CANDEIRA, 1, SALVATERRA DE MIÑO",
+      "CNP VILAGARCIA DE AROUSA, AVENIDA DE MARIÑA , 9, VILAGARCÍA DE AROUSA",
+      "Comisaría de Policía Nacional de Vigo, -ALVARO CUNQUEIRO, 6, VIGO"
+    ],
+    "Salamanca": [
+      "OFICINA DE EXTRANJERIA, GRAN VIA , 31, SALAMANCA"
+    ],
+    "Segovia": [
+      "Oficina de Extranjería en Segovia, Plaza Adolfo Suárez , 1, Segovia"
+    ],
+    "Soria": [
+      "Oficina de Extranjería en Soria, Alfonso VIII, 2, Soria"
+    ],
+    "Tarragona": [
+      "CNP Comisaría Local de Reus, General Moragues, 54, Reus",
+      "CNP Comisaría Local de Tortosa, Passeig de Ribera, 21, Tortosa",
+      "CNP Comisaría Local El Vendrell, Camí Reial, 15 - 17, El Vendrell",
+      "CNP Comisaría Provincial de Tarragona, Plaza Orleans, s/n, TARRAGONA"
+    ],
+    "Toledo": [
+      "CNP POLICIA TALAVERA DE LA REINA, CARLOS BARRAL, 2, TALAVERA DE LA REINA",
+      "POLICIA TOLEDO, RONDA DE BUENAVISTA, 57, TOLEDO"
+    ],
+    "Valladolid": [
+      "CNP MEDINA DEL CAMPO, CALLE VALLADOLID, 30, MEDINA DEL CAMPO",
+      "CNP Valladolid, Gerona, s/n, Valladolid"
+    ],
+    "Zamora": [
+      "Subdelegación del Gobierno, Plaza de la Constitución, 2, ZAMORA"
+    ],
+    "Zaragoza": [
+      "CNP Zaragoza Unidad Doc. Extranjeros, C/ Obispo Covarrubias, s/n, ZARAGOZA"
+    ]
+  }
+}
