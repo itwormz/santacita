@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.4.23
+
+### New
+
+- Recogida de TIE now covers 50 provinces with 176 offices instead of 10 provinces with 82, Asturias with its four offices among them (#164). The list has every office where the site offers this service; no office in Ceuta or Teruel does.
+
+### Fixes
+
+- Provinces in a Recogida de TIE profile are listed in the same order as in other profiles.
+
 ## 0.4.22
 
 ### Dependencies
