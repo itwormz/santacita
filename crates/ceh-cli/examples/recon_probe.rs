@@ -3,7 +3,8 @@
 //! Purpose: walk one province with the app's own session driver in a fresh temporary Firefox profile,
 //! record the structure of every page (`ceh_browser::learning::read_page`) up to the applicant form, and
 //! for a `same_form` province repeat the walk once per office, noting whether the office offers the
-//! service and the last announced lot. The pacing, 429 backoff, block escalation and retry rules are the
+//! service (`lot` stays null). With `--lots` each office is walked in full up to `acInfo` for its last
+//! announced lot too, at several loads per office instead of one. The pacing, 429 backoff, block escalation and retry rules are the
 //! pure ones in `ceh_cli::recon`; this file is only the browser, driver-loop and file-writing glue.
 //!
 //! Hard limits:
@@ -63,6 +64,8 @@ struct Args {
     browser: Browser,
     out: PathBuf,
     resume: bool,
+    /// Walk every office in full to read its last lot instead of the quick answer on the service page.
+    lots: bool,
     owner: bool,
 }
 
@@ -72,6 +75,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
     let mut browser = "firefox";
     let mut out = None;
     let mut resume = false;
+    let mut lots = false;
     let mut owner = false;
     let mut i = 1;
     while i < argv.len() {
@@ -93,6 +97,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
                 out = Some(PathBuf::from(argv.get(i).ok_or("--out needs a value")?));
             }
             "--resume" => resume = true,
+            "--lots" => lots = true,
             "--i-am-the-owner-run" => owner = true,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -110,6 +115,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
         browser,
         out,
         resume,
+        lots,
         owner,
     })
 }
@@ -706,7 +712,11 @@ fn run(args: &Args) -> Result<(), String> {
         }
         let office_dir = province_dir.join("offices").join(number.to_string());
         println!("office {}/{number}: {office}", targets.len());
-        if let Some(offered) = quick_office(args, office, &office_dir, &mut structure.session, &mut pacing)? {
+        if args.lots {
+            if let Some(mut open) = structure.session.take() {
+                open.close();
+            }
+        } else if let Some(offered) = quick_office(args, office, &office_dir, &mut structure.session, &mut pacing)? {
             progress.offices.push(OfficeResult {
                 office: office.clone(), service: if offered { "yes" } else { "no" }.into(), lot: None,
             });
@@ -752,6 +762,7 @@ fn main() {
         println!("  browser:  {browser}");
         println!("  out:      {}", args.out.display());
         println!("  resume:   {}", args.resume);
+        println!("  lots:     {}", if args.lots { "read (full walk per office)" } else { "not read (pass --lots)" });
         println!("  pacing:   a load every 12 s (±20 %); a 10 min pause after each burst of {} loads (learned in {PACE_FILE}); a 429 lowers the burst, three clean bursts try one more; a 429 never stops the run", load_pace().budget);
         println!("  blocks:   a block stops the run (Camoufox is not started from recon_probe yet); captcha/server/expired: one retry per office");
         println!("  stops:    never acts on the applicant form or later (recon::may_execute); no headless");
