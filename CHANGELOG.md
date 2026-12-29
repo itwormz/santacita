@@ -12,6 +12,10 @@
 
 - Provinces in a Recogida de TIE profile are listed in the same order as in other profiles.
 
+### Dependencies
+
+- Rust: zbus 5.19.0 → 5.19.1 (RUSTSEC-2026-0724).
+
 ## 0.4.22
 
 ### Dependencies
