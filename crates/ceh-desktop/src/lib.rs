@@ -83,7 +83,7 @@ static CATALOG: LazyLock<ProfileCatalog> = LazyLock::new(|| {
         nationalities: options("nationalities"),
         barcelona_offices: options("barcelona_offices"),
         recoger_offices: serde_json::from_value(
-            serde_json::from_str::<Value>(include_str!("../../../catalogs/recogida-offices-2026-12-09.json"))
+            serde_json::from_str::<Value>(include_str!("../../../catalogs/recogida-offices-2026-12-29.json"))
                 .expect("shipped Recogida catalog")["provinces"]
                 .clone(),
         )
