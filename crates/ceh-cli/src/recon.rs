@@ -2,8 +2,11 @@
 //! No browser session, no network: every function is driven by explicit timestamps and by
 //! page structures already recorded on disk (`ceh_browser::learning::LearningPage` data).
 
-use ceh_browser::learning::LearningControl;
-use ceh_core::model::PageKind;
+use ceh_browser::{
+    learning::LearningControl,
+    selection::{PrefilterDecision, Selection, decide_prefilter},
+};
+use ceh_core::{model::PageKind, recognition::Prefilter};
 use serde::{Deserialize, Serialize};
 
 /// How fast the recon may load pages, learned from the site's answers (one IP, so it carries over
@@ -16,11 +19,11 @@ use serde::{Deserialize, Serialize};
 pub struct Pace {
     #[serde(default = "default_budget")]
     pub budget: u32,
-    #[serde(skip)]
+    #[serde(default)]
     last_load_ms: Option<u64>,
-    #[serde(skip)]
+    #[serde(default)]
     loads_in_burst: u32,
-    #[serde(skip)]
+    #[serde(default)]
     clean_bursts: u32,
 }
 
@@ -70,6 +73,16 @@ impl Pace {
         let spread = 0.8 + 0.4 * unit.clamp(0.0, 1.0);
         let interval = ((BASE_INTERVAL_MS as f64 * spread) as u64).max(BASE_INTERVAL_MS);
         (last + interval).saturating_sub(now_ms)
+    }
+
+    /// Whether the burst has room for `loads` more pages. A page left open through the ten-minute pause expires,
+    /// so a walk that would not fit ends the burst first and waits before it opens anything.
+    pub fn end_burst_unless_room_for(&mut self, loads: u32) -> bool {
+        let room = self.loads_in_burst + loads <= self.budget;
+        if !room {
+            self.loads_in_burst = self.budget;
+        }
+        room
     }
 
     /// A page loaded at `now_ms` without a 429.
@@ -402,6 +415,34 @@ pub fn recorded_prefilter_options(controls: &[LearningControl]) -> Option<(Vec<S
     Some((labels(office), labels(service)))
 }
 
+/// Whether the page shows `office` as the chosen office of the service form and, if so, whether its redrawn
+/// service lists offer Recogida de TIE, by the app's own comparison of the labels. `None`: the page does not
+/// answer for this office.
+pub fn redrawn_office_service(controls: &[LearningControl], office: &str) -> Option<bool> {
+    let (options, _) = recorded_prefilter_options(controls)?;
+    let selected = controls
+        .iter()
+        .filter(|control| {
+            control.tag == "select"
+                && (control.id == "sede" || control.id == "idSede" || control.name == "sede" || control.name == "idSede")
+        })
+        .flat_map(|control| &control.options)
+        .find(|option| option.selected)?
+        .label
+        .clone();
+    let service_options = controls
+        .iter()
+        .filter(|control| control.tag == "select" && control.id.starts_with("tramiteGrupo["))
+        .flat_map(|control| control.options.iter().map(|option| option.label.clone()))
+        .collect();
+    let wanted = Selection::procedure_with_office("recoger", Some(office)).ok()?;
+    match decide_prefilter(&Prefilter { options, selected, service_options }, office, wanted.labels()) {
+        PrefilterDecision::SelectService => Some(true),
+        PrefilterDecision::ServiceMissing => Some(false),
+        PrefilterDecision::SelectOffice | PrefilterDecision::OfficeNotFound => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,8 +514,8 @@ mod tests {
         }
         pace.on_rate_limited(100);
         let saved = serde_json::to_string(&pace).unwrap();
-        assert_eq!(saved, r#"{"budget":13}"#);
         let restored: Pace = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored, pace);
         assert_eq!(restored.budget, 13);
         // A file from the earlier pacing (an interval only) starts from the default budget.
         let old: Pace = serde_json::from_str(r#"{"interval_ms":91125}"#).unwrap();
@@ -666,6 +707,44 @@ mod tests {
         assert_eq!(offices, ["", "Selecciona una sede", "Madrid - Alcobendas"]);
         assert_eq!(services, ["POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"]);
         assert_eq!(office_targets(&offices), ["Madrid - Alcobendas"]);
+    }
+
+    #[test]
+    fn a_redrawn_page_answers_only_for_its_chosen_office_and_the_exact_service() {
+        let page = |chosen: usize, service: &str| {
+            let mut sede = control("select", "sede", "", "/icpplus/acInfo", false, &["Cualquier oficina", "Oviedo", "Gijón"]);
+            sede.options.iter_mut().enumerate().for_each(|(i, option)| option.selected = i == chosen);
+            [
+                sede,
+                control("select", "tramiteGrupo[0]", "", "/icpplus/acInfo", false, &["Otra"]),
+                control("select", "tramiteGrupo[1]", "", "/icpplus/acInfo", false, &[service]),
+            ]
+        };
+        let service = "POLICÍA-RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)";
+        assert_eq!(redrawn_office_service(&page(1, service), "Oviedo"), Some(true), "in the second service group too");
+        assert_eq!(redrawn_office_service(&page(1, "RECOGIDA DE TARJETA (4088)"), "Oviedo"), Some(false));
+        assert_eq!(redrawn_office_service(&page(0, service), "Oviedo"), None, "another office is chosen");
+        assert_eq!(redrawn_office_service(&[], "Oviedo"), None);
+    }
+
+    #[test]
+    fn a_walk_that_does_not_fit_the_burst_waits_before_it_starts() {
+        let mut pace = Pace::with_budget(5);
+        (0..3).for_each(|at| pace.on_load(at * 12_000));
+        assert!(pace.end_burst_unless_room_for(2));
+        assert_eq!(pace.wait_needed(36_000, 0.5), 0, "the ordinary spacing only");
+        assert!(!pace.end_burst_unless_room_for(3));
+        assert_eq!(pace.wait_needed(36_000, 0.5), PAUSE_MS - 12_000);
+    }
+
+    #[test]
+    fn the_pace_of_a_burst_is_kept_between_runs() {
+        let mut pace = Pace::with_budget(5);
+        (0..5).for_each(|at| pace.on_load(at * 12_000));
+        let mut next: Pace = serde_json::from_str(&serde_json::to_string(&pace).unwrap()).unwrap();
+        assert_eq!(next.wait_needed(60_000, 0.5), PAUSE_MS - 12_000, "the next province waits the burst out");
+        let old: Pace = serde_json::from_str(r#"{"budget":11}"#).unwrap();
+        assert_eq!(old, Pace::with_budget(11), "a file of the earlier tool");
     }
 
     #[test]
