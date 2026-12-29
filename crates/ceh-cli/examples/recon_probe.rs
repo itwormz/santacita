@@ -511,6 +511,11 @@ impl Session {
             }
         }
         pacing.load_no += 1;
+        let status = evaluate(&mut self.browser, "performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0");
+        if status.and_then(|v| v.as_u64()) == Some(429) {
+            self.record(dir, 0, pacing.load_no, PageKind::RateLimited)?;
+            return Err(RATE_LIMITED.to_owned());
+        }
         pacing.pace.on_load(wall_ms());
         let page = self.record(dir, 0, pacing.load_no, PageKind::Procedure)?;
         Ok(recon::redrawn_office_service(&page.controls, office))
@@ -621,14 +626,20 @@ fn open_service_page(args: &Args, dir: &Path, pacing: &mut Pacing) -> Result<Str
         pace(pacing);
         match Session::structural(&args.province, dir, pacing) {
             Err(reason) if reason == RATE_LIMITED => {
-                let secs = pacing.pace.on_rate_limited(wall_ms());
-                save_pace(&pacing.pace)?;
-                println!("structure: rate limited (429), waiting {secs}s, then bursts of {} loads", pacing.pace.budget);
-                std::thread::sleep(Duration::from_secs(secs));
+                wait_out_rate_limit("structure", pacing)?;
             }
             other => return other,
         }
     }
+}
+
+/// A 429 never stops the run: lower the budget, keep it for later runs and wait.
+fn wait_out_rate_limit(place: &str, pacing: &mut Pacing) -> Result<(), String> {
+    let secs = pacing.pace.on_rate_limited(wall_ms());
+    save_pace(&pacing.pace)?;
+    println!("{place}: rate limited (429), waiting {secs}s, then bursts of {} loads", pacing.pace.budget);
+    std::thread::sleep(Duration::from_secs(secs));
+    Ok(())
 }
 
 /// The quick answer for one office on the open service page, opened again when it is gone, the burst is over or
@@ -642,12 +653,17 @@ fn quick_office(args: &Args, office: &str, office_dir: &Path, session: &mut Opti
             *session = open_service_page(args, &office_dir.join("reopened"), pacing)?.session;
         }
         let Some(open) = session.as_mut() else { return Ok(None) };
-        if let Some(offered) = open.switch_office(office, office_dir, pacing)? {
+        let answer = open.switch_office(office, office_dir, pacing);
+        if let Ok(Some(offered)) = answer {
             return Ok(Some(offered));
         }
-        println!("{office}: no answer on the open page");
         open.close();
         *session = None;
+        match answer {
+            Err(reason) if reason == RATE_LIMITED => wait_out_rate_limit(office, pacing)?,
+            Err(reason) => return Err(reason),
+            Ok(_) => println!("{office}: no answer on the open page"),
+        }
     }
     pacing.pace.end_burst_unless_room_for(4);
     Ok(None)
