@@ -27,7 +27,7 @@ const riskMessages=['Пока сайт сообщает, что сит нет, �
 const RECOGER_HIDDEN=new Set(['daily_target','adaptive_target','distribute_attempts','retry_after_office']);
 const recoger=$derived(draft.procedure==='recoger');
 const shownProtection=$derived(protectionFields.filter(field=>!(recoger&&RECOGER_HIDDEN.has(field.key))));
-const recogerProvinces=untrack(()=>Object.keys(model.recoger_offices??{}));
+const recogerProvinces=untrack(()=>model.provinces.filter(province=>model.recoger_offices?.[province]));
 const recogerOffices=$derived(model.recoger_offices?.[draft.province]??[]);
 const risk=$derived(searchRisk(draft.applicant_no_slots_mode==='continue'||draft.no_slots_mode==='repeat',Object.fromEntries(shownProtection.filter(field=>field.kind==='flag').map(field=>[field.key,flagOn(field)]))));
 const [plannedFrom,plannedUntil]=untrack(()=>(model.protection.working_hours||'08:00-20:00').split('-'));
