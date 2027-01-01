@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.4.24
+
+### New
+
+- A Telegram bot saved without a recipient says that messages have nowhere to go and offers to add one. Saving is not blocked.
+- When the search cannot start, the work screen says why and has a button that creates or opens the profile.
+- In a low window the work screen is set closer, so the journal stays in sight.
+- Menus and the profile list work from the keyboard, and a closed dialog returns the focus to where it was.
+
+### Fixes
+
+- Escape no longer drops unsaved changes of a profile, webhook parameters or booking details without asking.
+- A rejected timing or limit is outlined and the profile editor opens at it; the reason a profile was not saved stays visible on a long tab.
+- Warnings, errors and captions are readable in both the light and the dark theme.
+- The journal menu closes on a click outside and stays inside the window; an open list closes when its field scrolls away.
+- The next step is shown in full in a small window, and a long chosen value is shown in full in its tooltip.
+- Timing units follow the interface language.
+- About names Recogida de TIE among the supported procedures.
+- Main buttons have one colour, neighbouring buttons one height, and misplaced help marks, journal times and the profile choice of the statistics are aligned.
+
 ## 0.4.23
 
 ### New
