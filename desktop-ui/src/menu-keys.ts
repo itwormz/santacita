@@ -12,5 +12,8 @@ export function menuKeys(node:HTMLElement,close:()=>void){
   if(next<0)return;event.preventDefault();list[next]?.focus();
  };
  node.addEventListener('keydown',key);
- return{destroy(){clearTimeout(timer);node.removeEventListener('keydown',key);if(node.contains(document.activeElement))opener?.focus();}};
+ // The popup may already be out of the page, its focused button with it: the focus is then on the body. A press outside moves the
+ // focus once more after this, so look again when it is over; a control that took the focus keeps it.
+ const giveBack=()=>{const now=document.activeElement;if(!now||now===document.body||node.contains(now))opener?.focus();};
+ return{destroy(){clearTimeout(timer);node.removeEventListener('keydown',key);giveBack();setTimeout(giveBack);}};
 }
