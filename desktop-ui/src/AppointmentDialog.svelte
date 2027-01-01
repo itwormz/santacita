@@ -11,7 +11,7 @@ function officeKey(e:KeyboardEvent){if(e.key==='Escape'){e.preventDefault();e.st
 function editTime(e:Event){const input=e.currentTarget as HTMLInputElement;const count=input.value.slice(0,input.selectionStart??input.value.length).replace(/\D/g,'').length;draft.time=maskTime(input.value);input.value=draft.time;let cursor=count+(count>=2?1:0);input.setSelectionRange(cursor,cursor);}
 function timeKey(e:KeyboardEvent){const input=e.currentTarget as HTMLInputElement;if(e.key==='Backspace'&&input.selectionStart===input.selectionEnd&&input.selectionStart===3){e.preventDefault();draft.time=maskTime(input.value.slice(0,1)+input.value.slice(3));input.value=draft.time;input.setSelectionRange(1,1);}}
 </script>
-<svelte:window onpointerdown={e=>{if(open&&!officeRoot?.contains(e.target as Node))open=false;}}/>
+<svelte:window onpointerdown={e=>{if(open&&!officeRoot?.contains(e.target as Node))open=false;}} onscrollcapture={e=>{if(!officePopup?.contains(e.target as Node))open=false;}} onresize={()=>open=false}/>
 <dialog class="appointment-dialog" bind:this={dialog} oncancel={e=>{e.preventDefault();if(!busy)onclose();}}>
 <form onsubmit={e=>{e.preventDefault();void save();}}>
 <h2><Icon name="calendar"/>{t(saved?'Исправить данные записи':'Подтвердить запись')}</h2><p class="muted intro">{t('Сохранить запись для напоминания в календаре.')}</p>
