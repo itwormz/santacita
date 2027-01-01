@@ -1365,7 +1365,6 @@
   "Сохранено": "Guardado",
   "Текст публикации": "Texto de la publicación",
   "Формат публикации": "Formato de la publicación",
-  "Помощник для поиска сит в Extranjería: отпечатки пальцев / TIE и Autorización de regreso.": "Asistente para buscar citas de Extranjería: toma de huellas / TIE y autorización de regreso.",
   "Проверка обновлений ещё не подключена в Rust Preview.": "La comprobación de actualizaciones aún no está conectada en Rust Preview.",
   "Не удалось открыть ссылку": "No se pudo abrir el enlace",
   "Копия старых данных": "Copia de datos anteriores",
@@ -1607,5 +1606,6 @@
   "Продолжить редактирование": "Seguir editando",
   "Профиль не выбран": "Ningún perfil seleccionado",
   "Профиль не готов": "El perfil no está listo",
-  "Исправить профиль": "Corregir el perfil"
+  "Исправить профиль": "Corregir el perfil",
+  "Помощник для поиска сит в Extranjería: отпечатки пальцев / TIE, Autorización de regreso и Recogida de TIE.": "Asistente para buscar citas de Extranjería: toma de huellas / TIE, autorización de regreso y recogida de TIE."
 }
