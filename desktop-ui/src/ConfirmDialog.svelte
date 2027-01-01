@@ -1,8 +1,8 @@
 <script lang="ts">
-import {onMount} from 'svelte';
+import {openModal} from './modal';import {onMount} from 'svelte';
 let {title,text,confirm,cancel,onconfirm,oncancel}:{title:string;text:string;confirm:string;cancel:string;onconfirm:()=>void;oncancel:()=>void}=$props();
 let dialog:HTMLDialogElement;let keep:HTMLButtonElement;
-onMount(()=>{dialog.showModal();keep.focus();return()=>dialog.close();});
+onMount(()=>{const close=openModal(dialog);keep.focus();return close;});
 </script>
 <dialog class="confirm-dialog" aria-labelledby="confirm-title" bind:this={dialog} oncancel={event=>{event.preventDefault();oncancel();}}>
 <h2 id="confirm-title">{title}</h2><p class="muted">{text}</p>

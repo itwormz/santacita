@@ -1,5 +1,5 @@
 <script lang="ts">
-import {onMount,tick,untrack} from 'svelte';
+import {openModal} from './modal';import {onMount,tick,untrack} from 'svelte';
 import {loadNotificationEditor,saveProfile,loadBudget,setDailyTarget,loadBrowsers,type ProfileEditorData,type InstalledBrowser} from './bridge';import {browserChoices,fallbackBrowser,preferredBrowser} from './browsers';import {openPublicLink} from './bridge';
 import {protectionFields,searchRisk,type ProtectionField} from './protection';import {validateProtection,plannedDayValid,type Protection} from './validation';import {parseDailyTarget,budgetLine,sourceKey,type BudgetSummary} from './budget';import DailyBudgetDialog from './DailyBudgetDialog.svelte';import ConfirmDialog from './ConfirmDialog.svelte';
 import {timingInputs,parseTimingInputs,timingValid,timingGroups,timingTitles,type Timings} from './timings';
@@ -61,7 +61,7 @@ function procedureChanged(service:string){
  lastProcedure=service;
 }
 const choices=(values:string[])=>values.map(value=>({value,label:value}));
-onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)original.browser=draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});dialog.showModal();dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;dialog.close();};});
+onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)original.browser=draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});const close=openModal(dialog);dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;close();};});
 /** Opens the tab with the rejected value and puts the cursor there. */
 async function showInvalid(){tab='timings';await tick();dialog.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();}
 const delayInvalid=$derived((parseDailyTarget(bannerDelay)??3601)>3600);

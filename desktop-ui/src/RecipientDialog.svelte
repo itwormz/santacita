@@ -1,5 +1,5 @@
 <script lang="ts">
-import {SerialWrites} from './serial';
+import {openModal} from './modal';import {SerialWrites} from './serial';
 import {onMount,onDestroy,tick} from 'svelte';import {notificationAction} from './bridge';import {notificationError,pairingLinkHint,type PairTicket,type Recipient} from './notifications';import Icon from './Icon.svelte';import Field from './Field.svelte';
 let {token,t,onclose,onadd}:{token:string;t:(key:string)=>string;onclose:()=>void;onadd:(recipient:Recipient)=>void}=$props();
 const pairing=new SerialWrites();let dialog:HTMLDialogElement;let group=$state(false);let mode=$state('pair');let ticket=$state<PairTicket|null>(null);let found=$state<Recipient|null>(null);let chosen=$state(false);let name=$state('');let chat=$state('');let busy=$state(false);let error=$state('');let copied=$state(false);let generation=0;let alive=true;let timer:ReturnType<typeof setTimeout>|undefined;
@@ -9,7 +9,7 @@ async function begin(){cancel();const version=generation;const selectedGroup=gro
 function setMode(next:string){cancel();busy=false;mode=next;found=null;chosen=false;error='';if(next==='pair')void begin();else void tick().then(()=>dialog.querySelector<HTMLInputElement>('input')?.focus());}
 async function link(action:'open_pair'|'copy_pair'){if(!ticket)return;try{await notificationAction({action,id:ticket.id});copied=action==='copy_pair';}catch(reason){error=notificationError(reason,t);}}
 async function check(){const version=++generation;busy=true;error='';found=null;chosen=false;try{const recipient=await notificationAction<Recipient>({action:'chat',token,chat_id:chat.trim()});if(alive&&generation===version){found=recipient;name=recipient.label;chosen=true;}}catch(reason){if(alive&&generation===version)error=notificationError(reason,t);}finally{if(alive&&generation===version)busy=false;}}
-onMount(()=>{dialog.showModal();void begin();});onDestroy(()=>{alive=false;cancel();dialog?.close();});
+let closeModal=()=>{};onMount(()=>{closeModal=openModal(dialog);void begin();});onDestroy(()=>{alive=false;cancel();closeModal();});
 </script>
 <dialog bind:this={dialog} class="profile-editor recipient-dialog" oncancel={event=>{event.preventDefault();onclose();}}><form onsubmit={event=>{event.preventDefault();if(found&&chosen)onadd({...found,label:name.trim()||found.label});}}><h1>{t('Добавить получателя')}</h1><div class="editor-scroll recipient-content">
 {#if mode==='pair'}<div class="mode-buttons"><button type="button" class:selected={!group} onclick={()=>{if(group){group=false;void begin();}}}><Icon name="user"/>{t('Личный чат')}</button><button type="button" class:selected={group} onclick={()=>{if(!group){group=true;void begin();}}}><Icon name="office"/>{t('Группа')}</button></div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-import {onMount,tick} from 'svelte';import AppointmentChase from './AppointmentChase.svelte';import DeveloperPanel from './DeveloperPanel.svelte';import {developerClick} from './developer-entry';import Icon from './Icon.svelte';import {copyDiagnosticReport,openPublicLink,updateDownload,updateStatus,updateCancel,updateInstall,type UpdateJob} from './bridge';
+import {openModal} from './modal';import {onMount,tick} from 'svelte';import AppointmentChase from './AppointmentChase.svelte';import DeveloperPanel from './DeveloperPanel.svelte';import {developerClick} from './developer-entry';import Icon from './Icon.svelte';import {copyDiagnosticReport,openPublicLink,updateDownload,updateStatus,updateCancel,updateInstall,type UpdateJob} from './bridge';
 let {version,language,t,update=null,updateState='idle',oncheck=()=>{},onclose}:{version:string;language:string;t:(key:string)=>string;update?:{latest:string|null;available:boolean}|null;updateState?:'idle'|'checking'|'failed';oncheck?:()=>void;onclose:()=>void}=$props();
 let job=$state<UpdateJob>({phase:'idle',percent:0,error:null});let jobError=$state(false);let poll:ReturnType<typeof setInterval>|undefined;
 async function refreshJob(){try{job=await updateStatus();if(job.phase!=='downloading'&&poll){clearInterval(poll);poll=undefined;}}catch{/* preview without the native side */}}
@@ -14,7 +14,7 @@ function versionClick(){clicks++;if(clicks===5){clicks=0;chase=true;}}
 // Three clicks on the small wrench within a second and a half open the developer window.
 let developer=$state(false);let wrenchClicks:number[]=[];
 function wrenchClick(){const next=developerClick(wrenchClicks,Date.now());wrenchClicks=next.history;if(next.open)developer=true;}
-onMount(()=>{void refreshJob();dialog.showModal();dialog.querySelector<HTMLButtonElement>('.github-link')?.focus();return()=>{dialog.close();if(poll)clearInterval(poll);clearTimeout(reportTimer);};});
+onMount(()=>{void refreshJob();const close=openModal(dialog);dialog.querySelector<HTMLButtonElement>('.github-link')?.focus();return()=>{close();if(poll)clearInterval(poll);clearTimeout(reportTimer);};});
 async function back(){chase=false;await tick();dialog.querySelector<HTMLButtonElement>('.github-link')?.focus();}
 async function open(target:'github'|'readme'|'issues'|'releases'){failed=false;try{await openPublicLink(target,language);}catch{failed=true;}}
 </script>
