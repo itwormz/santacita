@@ -22,6 +22,10 @@
 - About names Recogida de TIE among the supported procedures.
 - Main buttons have one colour, neighbouring buttons one height, and misplaced help marks, journal times and the profile choice of the statistics are aligned.
 
+### Dependencies
+
+- Rust: zbus 5.19.1 → 5.19.3, zvariant 5.15.1 → 5.15.3 (RUSTSEC-2026-0740, RUSTSEC-2026-0741, RUSTSEC-2026-0752).
+
 ## 0.4.23
 
 ### New
