@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';import assert from 'node:assert/strict';import {countdown,pages,statuses,searchErrors} from '../src/work-state.ts';import {catalogs} from '../src/i18n.ts';
 test('countdown never goes negative and distinguishes no deadline',()=>{assert.equal(countdown(null,1000),'—');assert.equal(countdown(1001,1000),'00:01');assert.equal(countdown(1000,2000),'00:00');assert.equal(countdown(61000,1000),'01:00');});
 test('all browser stages and public errors are translated',()=>{for(const text of [...Object.values(pages),...Object.values(statuses),...Object.values(searchErrors)])for(const [lang,catalog] of Object.entries(catalogs))if(!['CAPTCHA','HTTP 429'].includes(text))assert.ok(catalog[text],`${lang}: ${text}`);});
@@ -66,4 +67,13 @@ test('every command of the search shows as taken at once and ends when the real 
  assert.equal(pendingControl({command:'takeover',since:1000},manual,2000),'takeover');
  assert.equal(pendingControl({command:'takeover',since:1000},open,2000),null);
  assert.equal(pendingControl({command:'takeover',since:1000},manual,1000+PENDING_CONTROL_MS),null);
+});
+const readLocale=code=>readFileSync(new URL(`../../assets/locales/${code}.json`,import.meta.url),'utf8');
+test('the work screen names what keeps the search from starting',async()=>{
+ const {startBlock,startBlockText}=await import('../src/work-state.ts');
+ assert.equal(startBlock([],undefined),'none');
+ assert.equal(startBlock([{}],undefined),'unselected');
+ assert.equal(startBlock([{}],{valid:false}),'invalid');
+ assert.equal(startBlock([{}],{valid:true}),null);
+ for(const {status,next} of Object.values(startBlockText))for(const code of ['en','es','zh']){const catalog=JSON.parse(readLocale(code));assert.ok(catalog[status]&&catalog[next],`${code}: ${status} / ${next}`);}
 });

@@ -50,3 +50,10 @@ test('timing fields show two decimals like the Python spin boxes, with the langu
  assert.deepEqual(parseTimingInputs(timingInputs(values,{decimals:2,comma:true}),values),values);
  assert.deepEqual(timingInputs(values).action_delay_seconds,['0.3','0.8'],'without options the old plain format is kept');
 });
+test('one timing is valid exactly when it can be saved',async()=>{
+ const {timingValid}=await import('../src/timings.ts');
+ const shape={reload_seconds:[30,60],blocked_seconds:610,expired_seconds:[0,30],switch_browser_on_block:true};
+ const fields={reload_seconds:['30','60,5'],blocked_seconds:['x'],expired_seconds:['0, 30'],switch_browser_on_block:['true']};
+ assert.deepEqual(Object.keys(shape).filter(key=>!timingValid(fields,key,shape)),['blocked_seconds']);
+ assert.equal(timingValid({...fields,reload_seconds:['30','']},'reload_seconds',shape),false);
+});

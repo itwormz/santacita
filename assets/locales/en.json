@@ -1365,7 +1365,6 @@
   "Сохранено": "Saved",
   "Текст публикации": "Post text",
   "Формат публикации": "Post format",
-  "Помощник для поиска сит в Extranjería: отпечатки пальцев / TIE и Autorización de regreso.": "An assistant for finding Extranjería appointments: fingerprints / TIE and Autorización de regreso.",
   "Проверка обновлений ещё не подключена в Rust Preview.": "Update checks are not connected in Rust Preview yet.",
   "Не удалось открыть ссылку": "Could not open the link",
   "Копия старых данных": "Legacy data copy",
@@ -1600,5 +1599,16 @@
   "😕 Свободных нет ни в один день.": "😕 Nothing free on any day.",
   "⚠️ Новую CAPTCHA отправить не удалось. Завершите запись в браузере.": "⚠️ The new CAPTCHA could not be sent. Finish the booking in the browser.",
   "Пауза: вы действовали в браузере — нажмите «Продолжить»": "Paused: you acted in the browser — press “Resume”",
-  "Поиск на паузе — нажмите «Продолжить»": "Search paused — press “Resume”"
+  "Поиск на паузе — нажмите «Продолжить»": "Search paused — press “Resume”",
+  "Закрыть без сохранения?": "Close without saving?",
+  "Изменения профиля не сохранены.": "The profile changes are not saved.",
+  "Закрыть без сохранения": "Close without saving",
+  "Продолжить редактирование": "Continue editing",
+  "Профиль не выбран": "No profile chosen",
+  "Профиль не готов": "The profile is not ready",
+  "Исправить профиль": "Fix the profile",
+  "Помощник для поиска сит в Extranjería: отпечатки пальцев / TIE, Autorización de regreso и Recogida de TIE.": "An assistant for finding Extranjería appointments: fingerprints / TIE, Autorización de regreso and Recogida de TIE.",
+  "мс": "ms",
+  "Уведомления пока никому не приходят. Добавьте себя или другого получателя. Профиль можно сохранить и без этого.": "Notifications do not go to anyone yet. Add yourself or another recipient. You can save the profile without it.",
+  "Изменения не сохранены.": "The changes are not saved."
 }

@@ -1,8 +1,8 @@
 <script lang="ts">
-import {onMount} from 'svelte';import {legacyImport} from './bridge';import {searchErrors} from './work-state';
+import {openModal} from './modal';import {onMount} from 'svelte';import {legacyImport} from './bridge';import {searchErrors} from './work-state';
 let {name,t,onclose,onimported}:{name:string;t:(key:string)=>string;onclose:()=>void;onimported:()=>void}=$props();
 let dialog:HTMLDialogElement;let busy=$state(false);let failed=$state('');
-onMount(()=>{dialog.showModal();return()=>dialog.close();});
+onMount(()=>openModal(dialog));
 async function run(){if(busy)return;busy=true;failed='';try{await legacyImport(name);onimported();onclose();}catch(e){failed=searchErrors[String(e)]??'Не удалось импортировать данные.';}finally{busy=false;}}
 </script>
 <dialog class="import-offer" bind:this={dialog} oncancel={e=>{e.preventDefault();if(!busy)onclose();}}>

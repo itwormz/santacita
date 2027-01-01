@@ -1,8 +1,8 @@
 <script lang="ts">
-import {onMount,untrack} from 'svelte';
+import {openModal} from './modal';import {onMount,tick,untrack} from 'svelte';
 import {loadNotificationEditor,saveProfile,loadBudget,setDailyTarget,loadBrowsers,type ProfileEditorData,type InstalledBrowser} from './bridge';import {browserChoices,fallbackBrowser,preferredBrowser} from './browsers';import {openPublicLink} from './bridge';
-import {protectionFields,searchRisk,type ProtectionField} from './protection';import {validateProtection,plannedDayValid,type Protection} from './validation';import {parseDailyTarget,budgetLine,sourceKey,type BudgetSummary} from './budget';import DailyBudgetDialog from './DailyBudgetDialog.svelte';
-import {timingInputs,parseTimingInputs,timingGroups,timingTitles,type Timings} from './timings';
+import {protectionFields,searchRisk,type ProtectionField} from './protection';import {validateProtection,plannedDayValid,type Protection} from './validation';import {parseDailyTarget,budgetLine,sourceKey,type BudgetSummary} from './budget';import DailyBudgetDialog from './DailyBudgetDialog.svelte';import ConfirmDialog from './ConfirmDialog.svelte';
+import {timingInputs,parseTimingInputs,timingValid,timingGroups,timingTitles,type Timings} from './timings';
 import NotificationPanel from './NotificationPanel.svelte';
 import {notificationError,type NotificationDraft} from './notifications';
 import {profileErrors} from './validation';
@@ -38,6 +38,8 @@ function addHot(){const value=hotDraft.trim();if(!/^([01][0-9]|2[0-3]):[0-5][0-9
 function removeHot(value:string){hotMoments=hotMoments.filter(v=>v!==value);protectionDirty=true;}
 // An approximate picture of the day for the strip under the settings: the exact times are chosen by the search.
 const clockMinutes=(text:string)=>{const match=/^(\d\d):(\d\d)$/.exec(text.trim());return match&&Number(match[2])<60&&Number(match[1])*60+Number(match[2])<=1440?Number(match[1])*60+Number(match[2]):null;};
+/** The hours are rejected together when the start is not before the end. */
+const hoursReversed=$derived.by(()=>{const from=clockMinutes(hoursFrom),until=clockMinutes(hoursUntil);return from!==null&&until!==null&&from>=until;});
 const dayMarks=$derived.by(()=>{
  const from=clockMinutes(hoursFrom),until=clockMinutes(hoursUntil),target=Math.min(10,parseDailyTarget(protectionText.daily_target??'')??10);
  if(from===null||until===null||from>=until)return null;
@@ -46,6 +48,9 @@ const dayMarks=$derived.by(()=>{
  return {from,until,marks:[...hot,...Array.from({length:rest},(_,i)=>({at:from+(until-from)*(2*i+1)/(2*rest),hot:false}))]};
 });
 let access=$state(draft.access_mode==='certificate'?'certificate':draft.access_mode==='clave'?draft.clave_method:'unconfigured');
+// Escape closes an untouched editor at once and asks first when there are edits to lose; the browser picked by itself is not an edit.
+const original=untrack(()=>({...$state.snapshot(draft)}));const originalAccess=untrack(()=>access);let leaving=$state(false);
+const edited=()=>timingsDirty||protectionDirty||notificationsDirty||access!==originalAccess||(Object.keys(original) as (keyof typeof original)[]).some(key=>draft[key]!==original[key]);
 let lastDocument=draft.document_type;let regresoDocument=draft.document_type;const documentDrafts=new Map([[draft.document_type,draft.document_number]]);
 function documentChanged(type:string){documentDrafts.set(lastDocument,draft.document_number);draft.document_number=documentDrafts.get(type)??'';draft.document_type=type;lastDocument=type;}
 let lastProcedure=draft.procedure;
@@ -58,8 +63,11 @@ function procedureChanged(service:string){
  lastProcedure=service;
 }
 const choices=(values:string[])=>values.map(value=>({value,label:value}));
-onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});dialog.showModal();dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;dialog.close();};});
-async function save(){if(saving||notificationLoading)return;if(draft.procedure!=='recoger'&&!['certificate','movil','permanente'].includes(access)){errors=[t('Выбрать способ авторизации')];return;}let timings:Timings|null=null;if(timingsDirty){try{timings=parseTimingInputs($state.snapshot(timingFields),model.timings);}catch{errors=[t('Проверить значения интервалов')];tab='timings';return;}}
+onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)original.browser=draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});const close=openModal(dialog);dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;close();};});
+/** Opens the tab with the rejected value and puts the cursor there. */
+async function showInvalid(){tab='timings';await tick();dialog.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();}
+const delayInvalid=$derived((parseDailyTarget(bannerDelay)??3601)>3600);
+async function save(){if(saving||notificationLoading)return;if(draft.procedure!=='recoger'&&!['certificate','movil','permanente'].includes(access)){errors=[t('Выбрать способ авторизации')];tab='data';return;}let timings:Timings|null=null;if(timingsDirty){try{timings=parseTimingInputs($state.snapshot(timingFields),model.timings);}catch{errors=[t('Проверить значения интервалов')];void showInvalid();return;}}
  const candidate:Record<string,unknown>={...$state.snapshot(protection)};for(const field of protectionFields)if(field.kind==='int'&&field.source==='protection')candidate[field.key]=parseDailyTarget(protectionText[field.key]??'')??NaN;
  if(protectionDirty&&draft.applicant_no_slots_mode==='wait'){
   candidate.applicant_after_banner=afterBanner;
@@ -67,16 +75,16 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  }
  if(draft.procedure==='recoger'){
   candidate.working_hours=`${hoursFrom.trim()}-${hoursUntil.trim()}`;candidate.hot_moments=hotMoments.join(' ');
-  if(!plannedDayValid(candidate)){errors=[t('Проверить расписание попыток')];tab='timings';return;}
+  if(!plannedDayValid(candidate)){errors=[t('Проверить расписание попыток')];void showInvalid();return;}
  }else{candidate.working_hours='';candidate.hot_moments='';}
  if(protectionDirty){
   const invalid=validateProtection(candidate);
-  if(invalid.length){errors=[t(invalid.includes('applicant_banner_delay_seconds')?'Пауза перед обновлением должна быть от 1 до 3600 секунд.':'Проверить значения защиты от бана')];return;}
+  if(invalid.length){errors=[t(invalid.includes('applicant_banner_delay_seconds')?'Пауза перед обновлением должна быть от 1 до 3600 секунд.':'Проверить значения защиты от бана')];void showInvalid();return;}
  }
  saving=true;errors=[];if(draft.procedure==='recoger'){draft.access_mode='without_clave';draft.fill_mode='manual';}else{draft.access_mode=access==='certificate'?'certificate':'clave';if(access!=='certificate')draft.clave_method=access;}
  try{const result=await saveProfile(editingId,draft,model.revision,timings,notificationsDirty&&notifications?$state.snapshot(notifications):null,protectionDirty?candidate as unknown as Protection:null);onsaved(result.id);}catch(error){const failure=error as {code?:string;errors?:string[]};errors=failure?.code?.startsWith('secrets_')?[notificationError(failure,t)]:failure?.code==='validation'?profileErrors(failure.errors??['unknown'],t):[t(failure?.code==='conflict'?'Файл изменён извне. Перед сохранением открыть настройки заново.':'Не удалось сохранить профиль')];}finally{saving=false;}}
 </script>
-<dialog class="profile-editor" bind:this={dialog} oncancel={event=>{event.preventDefault();if(!saving)onclose();}}>
+<dialog class="profile-editor" bind:this={dialog} oncancel={event=>{event.preventDefault();if(saving)return;if(edited())leaving=true;else onclose();}}>
 <form novalidate use:guardProfileSubmit onsubmit={event=>{event.preventDefault();void save();}}>
  <h1>{t(editingId?'Редактирование профиля':'Новый профиль')}</h1>
  <div class="editor-tabs" role="tablist" aria-label={t('Настройки профиля')}><button type="button" role="tab" aria-selected={tab==='data'} class:selected={tab==='data'} onclick={()=>tab='data'}>{t('Данные')}</button><button type="button" role="tab" aria-selected={tab==='timings'} class:selected={tab==='timings'} onclick={()=>tab='timings'}>{t('Тайминги и повторы')}</button><button type="button" role="tab" aria-selected={tab==='notifications'} class:selected={tab==='notifications'} onclick={()=>void notificationTab()}>{t('Уведомления')}</button></div>
@@ -99,8 +107,8 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  </div>{:else if tab==='timings'}
  <div class="timings-grid">
  {#if recoger}<h2>{t('Расписание попыток')}</h2>
- <div class="timing-field" title={t('Не больше 10: столько попыток в день сайт даёт на один NIE и один IP.')}><span>{t('Попыток в день')}</span><div class="timing-values"><input aria-label={t('Попыток в день')} inputmode="numeric" maxlength="2" value={protectionText.daily_target??'10'} oninput={event=>{protectionText.daily_target=event.currentTarget.value;protectionDirty=true;}}/><small>{t('из 10')}</small></div></div>
- <div class="timing-field"><span>{t('Рабочее время (Мадрид)')}</span><div class="timing-values"><input aria-label={t('Начало рабочего времени')} inputmode="numeric" maxlength="5" bind:value={hoursFrom} oninput={()=>protectionDirty=true}/><span class="muted">—</span><input aria-label={t('Конец рабочего времени')} inputmode="numeric" maxlength="5" bind:value={hoursUntil} oninput={()=>protectionDirty=true}/></div></div>
+ <div class="timing-field" title={t('Не больше 10: столько попыток в день сайт даёт на один NIE и один IP.')}><span>{t('Попыток в день')}</span><div class="timing-values"><input aria-label={t('Попыток в день')} inputmode="numeric" maxlength="2" value={protectionText.daily_target??'10'} aria-invalid={(parseDailyTarget(protectionText.daily_target??'10')??11)>10||hotMoments.length>hotLimit} oninput={event=>{protectionText.daily_target=event.currentTarget.value;protectionDirty=true;}}/><small>{t('из 10')}</small></div></div>
+ <div class="timing-field"><span>{t('Рабочее время (Мадрид)')}</span><div class="timing-values"><input aria-label={t('Начало рабочего времени')} inputmode="numeric" maxlength="5" bind:value={hoursFrom} aria-invalid={clockMinutes(hoursFrom)===null||hoursReversed} oninput={()=>protectionDirty=true}/><span class="muted">—</span><input aria-label={t('Конец рабочего времени')} inputmode="numeric" maxlength="5" bind:value={hoursUntil} aria-invalid={clockMinutes(hoursUntil)===null||hoursReversed} oninput={()=>protectionDirty=true}/></div></div>
  <div class="timing-field wide"><span>{t('Важные моменты: 2 попытки, через 30 с и через 2:30 после')}</span><div class="hot-moments">{#each hotMoments as moment}<span class="hot-chip">{moment}<button type="button" class="icon-button" aria-label={t('Убрать')} onclick={()=>removeHot(moment)}><Icon name="close" size={13}/></button></span>{/each}{#if hotMoments.length<hotLimit}<input class="hot-input" aria-label={t('Новый важный момент')} placeholder="09:00" inputmode="numeric" maxlength="5" bind:value={hotDraft} onkeydown={event=>{if(event.key==='Enter'){event.preventDefault();addHot();}}}/><button type="button" class="hot-add" onclick={addHot}><Icon name="plus" size={14}/>{t('Добавить')}</button>{/if}</div></div>
  {#if dayMarks}<div class="day-strip wide" aria-hidden="true"><div class="day-bar"></div><div class="day-work" style:left={`${dayMarks.from/14.4}%`} style:width={`${(dayMarks.until-dayMarks.from)/14.4}%`}></div>{#each dayMarks.marks as mark}<div class="day-mark" class:hot={mark.hot} style:left={`${mark.at/14.4}%`}></div>{/each}{#each [0,6,12,18,24] as hour}<span class="day-hour" style:left={`${hour*100/24}%`}>{String(hour).padStart(2,'0')}</span>{/each}</div>{/if}
  <small class="muted wide">{t('Сайт даёт 10 попыток в день на NIE и на IP. Попытки с этого NIE или этого IP, сделанные в другом месте, тоже расходуют лимит. Попытка — нажатие «Solicitar Cita» с данными; проход до формы попытку не тратит.')}</small>
@@ -110,19 +118,19 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  {#if draft.applicant_no_slots_mode==='wait'}
  <div class="banner-preference" class:with-delay={afterBanner==='reload'}>
   <Choice label={t('Когда плашка исчезла')} icon="restart" value={afterBanner} onchange={value=>{if(value==='restart'||value==='reload'||value==='fill'){afterBanner=value;protectionDirty=true;}}} options={[{value:'restart',label:t('Начать заново')},{value:'reload',label:t('Обновить после паузы')},{value:'fill',label:t('Заполнить форму')}]}/>
-  {#if afterBanner==='reload'}<div class="timing-field" title={t('Пауза перед обновлением текущей формы')}><span>{t('Пауза')}</span><div class="timing-values"><input aria-label={t('Пауза перед обновлением в секундах')} inputmode="numeric" bind:value={bannerDelay} oninput={()=>protectionDirty=true}/><small>{t('с')}</small></div></div>{/if}
+  {#if afterBanner==='reload'}<div class="timing-field" title={t('Пауза перед обновлением текущей формы')}><span>{t('Пауза')}</span><div class="timing-values"><input aria-label={t('Пауза перед обновлением в секундах')} inputmode="numeric" bind:value={bannerDelay} aria-invalid={delayInvalid} oninput={()=>protectionDirty=true}/><small>{t('с')}</small></div></div>{/if}
  </div>
  {/if}
  <h2>{t('Ответ на запрос ситы')}</h2>
  <div class="wide"><Choice label={t('Если сайт ответил «Сит нет»')} icon="restart" bind:value={draft.no_slots_mode} options={[{value:'reload',label:t('Начать поиск с начала')},{value:'salir',label:t('Нажать Salir')},{value:'repeat',label:t('Повторить запрос')}]}/></div>
  {#if draft.no_slots_mode==='repeat'}<small class="muted wide">{t('Повторная отправка данных расходует одну попытку.')}</small>{/if}
  <h2>{t('Защита от бана')}</h2>
- {#each shownProtection as field}{#if field.kind==='flag'}<div class="protection-card" class:locked={flagLocked(field)} title={t(flagLocked(field)?'Нужен второй браузер: Chrome, Brave, Chromium или Firefox.':field.description)}><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><button type="button" class="switch" role="switch" aria-label={t(field.title)} aria-checked={flagOn(field)&&!flagLocked(field)} disabled={flagLocked(field)} onclick={()=>setFlag(field,!flagOn(field))}><span></span></button></div>{:else if field.kind==='timing'}<div class="timing-field with-icon" title={t(field.description)}><i class="lead"><Icon name="shield" size={17}/></i><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values"><input aria-label={t(field.title)} inputmode="decimal" autocomplete="off" spellcheck="false" bind:value={timingFields[field.key][0]} oninput={()=>timingsDirty=true}/><small>s</small></div></div>{:else}<div class="timing-field" title={t(field.description)}><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values"><input aria-label={t(field.title)} inputmode="numeric" maxlength="10" value={protectionText[field.key]} aria-invalid={parseDailyTarget(protectionText[field.key]??'')===null} oninput={event=>{protectionText[field.key]=event.currentTarget.value;protectionDirty=true;}}/>{#if field.unit}<small>{t(field.unit)}</small>{/if}</div></div>{/if}{/each}
+ {#each shownProtection as field}{#if field.kind==='flag'}<div class="protection-card" class:locked={flagLocked(field)} title={t(flagLocked(field)?'Нужен второй браузер: Chrome, Brave, Chromium или Firefox.':field.description)}><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><button type="button" class="switch" role="switch" aria-label={t(field.title)} aria-checked={flagOn(field)&&!flagLocked(field)} disabled={flagLocked(field)} onclick={()=>setFlag(field,!flagOn(field))}><span></span></button></div>{:else if field.kind==='timing'}<div class="timing-field with-icon" title={t(field.description)}><i class="lead"><Icon name="shield" size={17}/></i><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values"><input aria-label={t(field.title)} inputmode="decimal" autocomplete="off" spellcheck="false" bind:value={timingFields[field.key][0]} aria-invalid={!timingValid(timingFields,field.key,model.timings)} oninput={()=>timingsDirty=true}/><small>{t('с')}</small></div></div>{:else}<div class="timing-field" title={t(field.description)}><span>{t(field.title)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values"><input aria-label={t(field.title)} inputmode="numeric" maxlength="10" value={protectionText[field.key]} aria-invalid={parseDailyTarget(protectionText[field.key]??'')===null} oninput={event=>{protectionText[field.key]=event.currentTarget.value;protectionDirty=true;}}/>{#if field.unit}<small>{t(field.unit)}</small>{/if}</div></div>{/if}{/each}
  {#if budgetNote&&!recoger}<div class="budget-note"><span class="muted">{budgetLine(budgetNote,t).split('\n')[0]} · {t(sourceKey(budgetNote))}</span><button type="button" class="icon-button" title={t('Изменить на сегодня')} aria-label={t('Изменить на сегодня')} onclick={()=>budgetDialog=true}><Icon name="pencil" size={16}/></button></div>{/if}
  <div class="search-behavior" class:risk={risk.risk}><Icon name={risk.risk?'shield':'check'} size={18}/><div><strong>{t(risk.risk?'Возможны блокировки':'Рекомендуется для обычного поиска')}</strong><p>{t(riskMessages[risk.message])}</p></div></div>
  <small class="muted wide">{t('Выбор поведения не меняет интервалы и паузы восстановления.')}</small>
  {#each timingGroups as group}<h2>{t(group.title)}</h2>{#each group.fields as [key,label]}
- <div class="timing-field with-icon" title={t(timingTitles[key]??label)}><i class="lead"><Icon name={key==='alert_seconds'?'bell':key==='reload_seconds'?'globe':'info'} size={17}/></i><span>{t(label)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values">{#each timingFields[key] as _,index}{#if index>0}<span class="muted">—</span>{/if}<input aria-label={t(label)+(timingFields[key].length===2?(index===0?' · min':' · max'):'')} inputmode="decimal" autocomplete="off" spellcheck="false" bind:value={timingFields[key][index]} oninput={()=>timingsDirty=true}/>{/each}<small>{key.endsWith('_ms')?'ms':'s'}</small></div></div>
+ <div class="timing-field with-icon" title={t(timingTitles[key]??label)}><i class="lead"><Icon name={key==='alert_seconds'?'bell':key==='reload_seconds'?'globe':'info'} size={17}/></i><span>{t(label)}</span><i class="help"><Icon name="info" size={13}/></i><div class="timing-values">{#each timingFields[key] as _,index}{#if index>0}<span class="muted">—</span>{/if}<input aria-label={t(label)+(timingFields[key].length===2?(index===0?' · min':' · max'):'')} inputmode="decimal" autocomplete="off" spellcheck="false" bind:value={timingFields[key][index]} aria-invalid={!timingValid(timingFields,key,model.timings)} oninput={()=>timingsDirty=true}/>{/each}<small>{t(key.endsWith('_ms')?'мс':'с')}</small></div></div>
  {/each}{/each}
  </div>{:else}{#if notificationLoading}<p role="status" class="muted">{t('Загрузка…')}</p>{:else if notifications}<NotificationPanel bind:draft={notifications} {t} {language} profile={draft.label} province={draft.province} onchange={()=>notificationsDirty=true}/>{:else}<p class="notification-error" role="alert">{notificationFailure}</p><button type="button" onclick={()=>void notificationTab()}>{t('Повторить')}</button>{/if}{/if}</fieldset></div>
  <p class="editor-note muted">{t('Пароли и подтверждения — только в браузере.')}</p>
@@ -130,6 +138,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  <div class="editor-actions"><button type="button" disabled={saving} onclick={onclose}><Icon name="close"/>{t('Отмена')}</button><button class="primary" type="submit" disabled={saving||notificationLoading}><Icon name="check"/>{t('Сохранить профиль')}</button></div>
 </form>
 {#if budgetDialog&&budgetNote}<DailyBudgetDialog budget={budgetNote} {t} onclose={()=>budgetDialog=false} onsave={async target=>{await setDailyTarget(target,editingId);budgetNote=await loadBudget(editingId!);budgetDialog=false;}}/>{/if}
+{#if leaving}<ConfirmDialog title={t('Закрыть без сохранения?')} text={t('Изменения профиля не сохранены.')} confirm={t('Закрыть без сохранения')} cancel={t('Продолжить редактирование')} onconfirm={onclose} oncancel={()=>leaving=false}/>{/if}
 </dialog>
 
 <style>
@@ -142,7 +151,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
 .hot-moments{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .hot-chip{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--strong);border-radius:14px;padding:1px 2px 1px 10px;font-family:PlexMono,monospace;font-size:12px}
 .hot-chip .icon-button{width:22px;height:22px;min-height:22px;padding:3px}
-.hot-input{width:64px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);font:inherit;padding:2px 4px;outline:none}
+.hot-input{width:64px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);font:inherit;height:26px;padding:2px 4px;outline:none}
 .hot-add{min-height:26px;padding:2px 10px;border-style:dashed;color:var(--accent-text);background:none;gap:4px}
 .day-strip{position:relative;height:44px;margin:2px 0}
 .day-bar{position:absolute;left:0;right:0;top:12px;height:8px;border-radius:4px;background:var(--surface);border:1px solid var(--line)}

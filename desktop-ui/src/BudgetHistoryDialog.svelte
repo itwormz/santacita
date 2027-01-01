@@ -1,8 +1,8 @@
 <script lang="ts">
-import {onMount} from 'svelte';import {historyLines,type BudgetSummary} from './budget';
+import {openModal} from './modal';import {onMount} from 'svelte';import {historyLines,type BudgetSummary} from './budget';
 let {budget,t,onclose}:{budget:BudgetSummary;t:(key:string)=>string;onclose:()=>void}=$props();
 let dialog:HTMLDialogElement;const lines=$derived(historyLines(budget,t));
-onMount(()=>{dialog.showModal();return()=>dialog.close();});
+onMount(()=>openModal(dialog));
 </script>
 <dialog class="budget-history" bind:this={dialog} oncancel={e=>{e.preventDefault();onclose();}}>
 <h2>{t('История возможных ограничений')}</h2>
