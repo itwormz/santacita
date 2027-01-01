@@ -16,6 +16,8 @@ export function parseTimingInputs(fields:TimingInputs,shape:Timings):Timings{
   return [key,Array.isArray(value)?numbers:numbers[0]];
  }));
 }
+/** Whether the text of one timing can be saved, by the rules of `parseTimingInputs`. */
+export function timingValid(fields:TimingInputs,key:string,shape:Timings):boolean{try{parseTimingInputs(fields,{[key]:shape[key]});return true;}catch{return false;}}
 export const timingGroups=[
  {title:'Ввод данных',fields:[['action_delay_seconds','Между действиями'],['typing_ms','Ввод NIE и имени'],['contact_typing_ms','Ввод контактов'],['scroll_ms','Прокрутка']]},
  {title:'Интервалы проверки',fields:[['bootstrap_seconds','Начальная загрузка / F5'],['reload_seconds','Интервал проверки'],['navigation_seconds','Таймаут страницы']]},
