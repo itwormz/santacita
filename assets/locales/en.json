@@ -1604,5 +1604,8 @@
   "Закрыть без сохранения?": "Close without saving?",
   "Изменения профиля не сохранены.": "The profile changes are not saved.",
   "Закрыть без сохранения": "Close without saving",
-  "Продолжить редактирование": "Continue editing"
+  "Продолжить редактирование": "Continue editing",
+  "Профиль не выбран": "No profile chosen",
+  "Профиль не готов": "The profile is not ready",
+  "Исправить профиль": "Fix the profile"
 }

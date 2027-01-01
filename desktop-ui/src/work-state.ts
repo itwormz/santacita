@@ -10,6 +10,11 @@ export function budgetErrorText(failure: unknown): string {
   return known.includes(code) ? searchErrors[code] : 'Не удалось сохранить бюджет на сегодня';
 }
 
+/** Why «Запустить» cannot be pressed: there is no profile, none is chosen or the chosen one is not filled in correctly. */
+export type StartBlock='none'|'unselected'|'invalid';
+export function startBlock(profiles:unknown[],chosen:{valid:boolean}|undefined):StartBlock|null{return !profiles.length?'none':!chosen?'unselected':chosen.valid?null:'invalid';}
+export const startBlockText:Record<StartBlock,{status:string;next:string}>={none:{status:'Профиль не выбран',next:'Создать профиль'},unselected:{status:'Профиль не выбран',next:'Выбрать профиль'},invalid:{status:'Профиль не готов',next:'Исправить профиль'}};
+
 /** Which action button is the primary one: the browser while the user must act or a kept browser is open. */
 export function promotedControl(search:{active:boolean;manual:boolean;attention:boolean;browser_pid:number|null}|null):'start'|'browser'{
  if(!search)return 'start';

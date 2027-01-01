@@ -1604,5 +1604,8 @@
   "Закрыть без сохранения?": "¿Cerrar sin guardar?",
   "Изменения профиля не сохранены.": "Los cambios del perfil no se han guardado.",
   "Закрыть без сохранения": "Cerrar sin guardar",
-  "Продолжить редактирование": "Seguir editando"
+  "Продолжить редактирование": "Seguir editando",
+  "Профиль не выбран": "Ningún perfil seleccionado",
+  "Профиль не готов": "El perfil no está listo",
+  "Исправить профиль": "Corregir el perfil"
 }
