@@ -1600,5 +1600,9 @@
   "😕 Свободных нет ни в один день.": "😕 No hay huecos libres en ningún día.",
   "⚠️ Новую CAPTCHA отправить не удалось. Завершите запись в браузере.": "⚠️ No se pudo enviar el nuevo CAPTCHA. Termina la reserva en el navegador.",
   "Пауза: вы действовали в браузере — нажмите «Продолжить»": "En pausa: actuó en el navegador — pulse «Continuar»",
-  "Поиск на паузе — нажмите «Продолжить»": "Búsqueda en pausa — pulse «Continuar»"
+  "Поиск на паузе — нажмите «Продолжить»": "Búsqueda en pausa — pulse «Continuar»",
+  "Закрыть без сохранения?": "¿Cerrar sin guardar?",
+  "Изменения профиля не сохранены.": "Los cambios del perfil no se han guardado.",
+  "Закрыть без сохранения": "Cerrar sin guardar",
+  "Продолжить редактирование": "Seguir editando"
 }

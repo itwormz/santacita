@@ -1,7 +1,7 @@
 <script lang="ts">
 import {onMount,untrack} from 'svelte';
 import {loadNotificationEditor,saveProfile,loadBudget,setDailyTarget,loadBrowsers,type ProfileEditorData,type InstalledBrowser} from './bridge';import {browserChoices,fallbackBrowser,preferredBrowser} from './browsers';import {openPublicLink} from './bridge';
-import {protectionFields,searchRisk,type ProtectionField} from './protection';import {validateProtection,plannedDayValid,type Protection} from './validation';import {parseDailyTarget,budgetLine,sourceKey,type BudgetSummary} from './budget';import DailyBudgetDialog from './DailyBudgetDialog.svelte';
+import {protectionFields,searchRisk,type ProtectionField} from './protection';import {validateProtection,plannedDayValid,type Protection} from './validation';import {parseDailyTarget,budgetLine,sourceKey,type BudgetSummary} from './budget';import DailyBudgetDialog from './DailyBudgetDialog.svelte';import ConfirmDialog from './ConfirmDialog.svelte';
 import {timingInputs,parseTimingInputs,timingGroups,timingTitles,type Timings} from './timings';
 import NotificationPanel from './NotificationPanel.svelte';
 import {notificationError,type NotificationDraft} from './notifications';
@@ -46,6 +46,9 @@ const dayMarks=$derived.by(()=>{
  return {from,until,marks:[...hot,...Array.from({length:rest},(_,i)=>({at:from+(until-from)*(2*i+1)/(2*rest),hot:false}))]};
 });
 let access=$state(draft.access_mode==='certificate'?'certificate':draft.access_mode==='clave'?draft.clave_method:'unconfigured');
+// Escape closes an untouched editor at once and asks first when there are edits to lose; the browser picked by itself is not an edit.
+const original=untrack(()=>({...$state.snapshot(draft)}));const originalAccess=untrack(()=>access);let leaving=$state(false);
+const edited=()=>timingsDirty||protectionDirty||notificationsDirty||access!==originalAccess||(Object.keys(original) as (keyof typeof original)[]).some(key=>draft[key]!==original[key]);
 let lastDocument=draft.document_type;let regresoDocument=draft.document_type;const documentDrafts=new Map([[draft.document_type,draft.document_number]]);
 function documentChanged(type:string){documentDrafts.set(lastDocument,draft.document_number);draft.document_number=documentDrafts.get(type)??'';draft.document_type=type;lastDocument=type;}
 let lastProcedure=draft.procedure;
@@ -58,7 +61,7 @@ function procedureChanged(service:string){
  lastProcedure=service;
 }
 const choices=(values:string[])=>values.map(value=>({value,label:value}));
-onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});dialog.showModal();dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;dialog.close();};});
+onMount(()=>{loadBrowsers().then(value=>{if(!alive)return;browsers=value;const next=editingId===null?preferredBrowser(value):fallbackBrowser(value,draft.browser);if(next&&next!==draft.browser)original.browser=draft.browser=next;}).catch(()=>{});if(editingId)loadBudget(editingId).then(value=>{if(alive)budgetNote=value;}).catch(()=>{});dialog.showModal();dialog.querySelector<HTMLInputElement>('input')?.focus();return()=>{alive=false;notifications=null;dialog.close();};});
 async function save(){if(saving||notificationLoading)return;if(draft.procedure!=='recoger'&&!['certificate','movil','permanente'].includes(access)){errors=[t('Выбрать способ авторизации')];return;}let timings:Timings|null=null;if(timingsDirty){try{timings=parseTimingInputs($state.snapshot(timingFields),model.timings);}catch{errors=[t('Проверить значения интервалов')];tab='timings';return;}}
  const candidate:Record<string,unknown>={...$state.snapshot(protection)};for(const field of protectionFields)if(field.kind==='int'&&field.source==='protection')candidate[field.key]=parseDailyTarget(protectionText[field.key]??'')??NaN;
  if(protectionDirty&&draft.applicant_no_slots_mode==='wait'){
@@ -76,7 +79,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  saving=true;errors=[];if(draft.procedure==='recoger'){draft.access_mode='without_clave';draft.fill_mode='manual';}else{draft.access_mode=access==='certificate'?'certificate':'clave';if(access!=='certificate')draft.clave_method=access;}
  try{const result=await saveProfile(editingId,draft,model.revision,timings,notificationsDirty&&notifications?$state.snapshot(notifications):null,protectionDirty?candidate as unknown as Protection:null);onsaved(result.id);}catch(error){const failure=error as {code?:string;errors?:string[]};errors=failure?.code?.startsWith('secrets_')?[notificationError(failure,t)]:failure?.code==='validation'?profileErrors(failure.errors??['unknown'],t):[t(failure?.code==='conflict'?'Файл изменён извне. Перед сохранением открыть настройки заново.':'Не удалось сохранить профиль')];}finally{saving=false;}}
 </script>
-<dialog class="profile-editor" bind:this={dialog} oncancel={event=>{event.preventDefault();if(!saving)onclose();}}>
+<dialog class="profile-editor" bind:this={dialog} oncancel={event=>{event.preventDefault();if(saving)return;if(edited())leaving=true;else onclose();}}>
 <form novalidate use:guardProfileSubmit onsubmit={event=>{event.preventDefault();void save();}}>
  <h1>{t(editingId?'Редактирование профиля':'Новый профиль')}</h1>
  <div class="editor-tabs" role="tablist" aria-label={t('Настройки профиля')}><button type="button" role="tab" aria-selected={tab==='data'} class:selected={tab==='data'} onclick={()=>tab='data'}>{t('Данные')}</button><button type="button" role="tab" aria-selected={tab==='timings'} class:selected={tab==='timings'} onclick={()=>tab='timings'}>{t('Тайминги и повторы')}</button><button type="button" role="tab" aria-selected={tab==='notifications'} class:selected={tab==='notifications'} onclick={()=>void notificationTab()}>{t('Уведомления')}</button></div>
@@ -130,6 +133,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
  <div class="editor-actions"><button type="button" disabled={saving} onclick={onclose}><Icon name="close"/>{t('Отмена')}</button><button class="primary" type="submit" disabled={saving||notificationLoading}><Icon name="check"/>{t('Сохранить профиль')}</button></div>
 </form>
 {#if budgetDialog&&budgetNote}<DailyBudgetDialog budget={budgetNote} {t} onclose={()=>budgetDialog=false} onsave={async target=>{await setDailyTarget(target,editingId);budgetNote=await loadBudget(editingId!);budgetDialog=false;}}/>{/if}
+{#if leaving}<ConfirmDialog title={t('Закрыть без сохранения?')} text={t('Изменения профиля не сохранены.')} confirm={t('Закрыть без сохранения')} cancel={t('Продолжить редактирование')} onconfirm={onclose} oncancel={()=>leaving=false}/>{/if}
 </dialog>
 
 <style>
