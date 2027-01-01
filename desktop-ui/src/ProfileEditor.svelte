@@ -149,7 +149,7 @@ async function save(){if(saving||notificationLoading)return;if(draft.procedure!=
 .hot-moments{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .hot-chip{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--strong);border-radius:14px;padding:1px 2px 1px 10px;font-family:PlexMono,monospace;font-size:12px}
 .hot-chip .icon-button{width:22px;height:22px;min-height:22px;padding:3px}
-.hot-input{width:64px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);font:inherit;padding:2px 4px;outline:none}
+.hot-input{width:64px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);font:inherit;height:26px;padding:2px 4px;outline:none}
 .hot-add{min-height:26px;padding:2px 10px;border-style:dashed;color:var(--accent-text);background:none;gap:4px}
 .day-strip{position:relative;height:44px;margin:2px 0}
 .day-bar{position:absolute;left:0;right:0;top:12px;height:8px;border-radius:4px;background:var(--surface);border:1px solid var(--line)}
